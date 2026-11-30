@@ -17,6 +17,4 @@ RUN useradd --system --uid 10001 --home-dir /data app && mkdir /data && chown ap
 USER app
 VOLUME /data
 EXPOSE 8090
-HEALTHCHECK --interval=1m --timeout=5s \
-    CMD python -m agent_artifacts.healthcheck
 CMD ["agent-artifacts", "serve", "--host", "0.0.0.0", "--port", "8090"]
