@@ -13,7 +13,7 @@ def test_docker_probe_sends_workspace_authority_over_loopback(tmp_path, monkeypa
     config = Config(data_dir=tmp_path, public_url="https://app.example:8443",
                     workspace=WorkspaceConfig("client", "secret", "company.example"))
     monkeypatch.setenv("AA_PUBLIC_URL", config.public_url)
-    assert "CMD python -m agent_artifacts.healthcheck" in Path("Dockerfile").read_text()
+    assert "agent_artifacts.healthcheck" in Path("compose.yaml").read_text()
     with TestClient(create_app(config), base_url="http://127.0.0.1:8090") as client:
         assert client.get("/health").status_code == 400
         calls = []
