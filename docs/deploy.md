@@ -288,6 +288,20 @@ for missing (a restore in progress, an unmounted volume), removes none and
 logs the error `N of M files are missing; none removed: check the files
 folder`. Put `files/` back.
 
+## Service releases
+
+The service uses Semantic Versioning (`MAJOR.MINOR.PATCH`) for its documented
+HTTP API and CLI. Use a patch for compatible fixes and a minor release for
+compatible features. While the service is at `0.x`, use a minor release for
+breaking changes and describe the migration in the changelog. From `1.0.0`
+on, breaking changes require a major release.
+
+For each release, update `project.version` in `pyproject.toml`, run
+`uv lock`, and add a dated heading with the same version to
+[CHANGELOG.md](../CHANGELOG.md). After the changes merge, tag the released
+commit as `vMAJOR.MINOR.PATCH` and deploy that commit. Check the version
+under **Settings…** in the running service.
+
 ## Upgrade
 
 ```bash

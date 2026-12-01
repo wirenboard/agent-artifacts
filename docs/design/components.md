@@ -113,6 +113,9 @@ scrim or Escape closes. Use the [shared action and field styles](#buttons).
 
 Settings controls apply at once; there is no Cancel.
 
+The lower left corner, across from **Done**,
+shows the service version in muted secondary text (e.g. `Service v0.2.0`).
+
 ## Toast
 
 One per page, white text on `--ink`, radius 20, min h 36, max w 440, blur 20.

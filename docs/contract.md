@@ -388,7 +388,8 @@ The menu holds, top to bottom:
     preview's agent pin carries the dot.
 
   It says "Saved in this browser."; **Done** closes it. Without storage
-  the settings last as long as the page.
+  the settings last as long as the page. The footer shows the installed
+  service release version, shared by the viewer and the project page.
 - **Account**, when accounts are enabled: open `/account` in a new tab so the
   file and unsent review text stay open. The account route uses its existing
   sign-in or device connection flow if needed.

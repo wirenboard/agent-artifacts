@@ -58,6 +58,7 @@ flowchart LR
 | [Agent setup](docs/agent-setup.md) | you are an agent asked to connect to the service or deploy it |
 | [Admin guide](docs/admin-guide.md) | you invite people, check who uses how much, or change limits |
 | [Deploy](docs/deploy.md) | you install, configure, back up or upgrade the service |
+| [Changelog](CHANGELOG.md) | you want to see what changed in a service release |
 | [Contract](docs/contract.md) | you need the exact API, file types, limits or the security model |
 | [Design](docs/design/README.md) | you design or change the interface: tokens, components, pins, icons, words |
 | [Plans](docs/plans/README.md) | you want to know what is agreed but not built yet |

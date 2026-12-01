@@ -10,6 +10,7 @@ import json
 from collections.abc import Iterable, Iterator
 from dataclasses import asdict
 from datetime import UTC, datetime
+from importlib.metadata import version
 from pathlib import Path
 from typing import TYPE_CHECKING, BinaryIO
 
@@ -43,7 +44,7 @@ def _static_url(name: str) -> str:
     return f"/static/{name}?v={digest}"
 
 
-_env.globals.update(kind_of=kinds.get, iso=iso)
+_env.globals.update(kind_of=kinds.get, iso=iso, service_version=version("agent-artifacts"))
 
 _env.globals["static"] = {
     n: _static_url(n)
