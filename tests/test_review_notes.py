@@ -39,7 +39,7 @@ class NotesDocs(AtomicDocs):
 
 @pytest.mark.parametrize("env", [False], indirect=True)
 def test_one_verified_notes_doc_across_rounds_versions_and_completion(env, tmp_path):
-    client, _, cloud, keys, config, first, second = env
+    client, store, cloud, keys, config, first, second = env
     cloud.docs = NotesDocs()
     owner = keys["author"]
     path = urlsplit(first["url"]).path
@@ -141,3 +141,39 @@ def test_one_verified_notes_doc_across_rounds_versions_and_completion(env, tmp_p
     assert client.post(path + "/review", headers=headers, json=submission(second, "e", text="Late")).status_code == 201
     assert client.get(notes + "/source", headers=owner).status_code == 404
     assert cloud.appends == 4
+
+    previous_body = cloud.docs.text.rstrip("\n")
+    previous_links = list(cloud.docs.link_spans)
+    closure = {"closure": "d" * 22}
+    assert client.get(path + "/comments", headers=headers).headers["X-Review-Reopen"] == closure["closure"]
+    assert client.post(path + "/review/reopen", headers=headers | {"X-Workspace-Session": "stale"},
+                       json=closure).status_code == 409
+    assert client.post(path + "/review/reopen", headers=headers, json=closure).status_code == 200
+    assert client.post(path + "/review/reopen", headers=headers, json=closure).status_code == 200
+    assert state() == "closable:notes:doc"
+    n3 = round_("f", second)
+    newest = {"submission_id": "f" * 22, "summary": "Second-cycle evidence", "threads": [n3]}
+    assert client.post(notes, headers=owner, json=newest).json() == expect
+    assert cloud.docs.text.startswith(previous_body + "\n\n")
+    assert cloud.docs.link_spans[:len(previous_links)] == previous_links
+    assert cloud.creates == 1
+    assert client.post(finish, headers=owner, json=final).json()["status"] == "already_finalized"
+    now = [store.clock()]
+    store.clock = lambda: now[0]
+    assert client.post(path + "/review", headers=headers,
+                       json=submission(second, "g", close=True, undo=True)).status_code == 202
+    now[0] += 10
+    store.publish_due_review_finishes()
+    second_source = client.get(endpoint(first, "source"), headers=owner).json()
+    assert second_source["id"] == "g" * 22
+    assert [row["threads"] for row in second_source["versions"]] == [[n3]]
+    second_final = {"closure_id": second_source["id"],
+                    "outcome": {"chosen": None, "alternatives": []},
+                    "rows": [{"version_id": version(second), "decision": "Not recorded", "reason": None}]}
+    assert client.post(finish, headers=owner, json=second_final).json() == {
+        "status": "finalized", "report_url": doc}
+    assert cloud.docs.text.startswith(previous_body + "\n\n")
+    assert cloud.docs.link_spans[:len(previous_links)] == previous_links
+    assert newest["summary"] in cloud.docs.text
+    assert cloud.creates == 1 and cloud.appends == 6
+    assert client.post(path + "/review/reopen", headers=headers, json=closure).status_code == 409

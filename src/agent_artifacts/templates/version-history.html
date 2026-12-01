@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% import "icons.html" as icon %}
+{% block body %}
+<header>
+  <div class="name">
+    <h1 title="{{ a.name }}">{{ a.name }}</h1>
+    <div class="meta">Version {{ number }} · Read only</div>
+  </div>
+  <div class="actions"><a class="sq" href="{{ download }}" aria-label="Download file" title="Download file">{{ icon.download() }}</a></div>
+</header>
+<div class="stage{% if kind.pin %} zooms{% endif %}">
+  {% include "viewer-content.html" %}
+  <aside id="version-history" class="sheet history-panel" data-pos="m" data-pin="{{ kind.pin or '' }}" aria-label="Version history">
+    <div class="sbody">
+      <div class="head history-head"><h2 class="ttl">History</h2><a class="btn history-latest" href="/a/{{ a.id }}">Open latest</a></div>
+      <details open>
+        <summary class="sec-fold">Versions</summary>
+        <div class="history-versions" role="region" aria-label="Version list" tabindex="0">
+        {% for version in history.versions %}
+        <a class="it{% if version.version_id == history.selected_version_id %} cur{% endif %}" href="/a/{{ a.id }}/versions/{{ version.version_id }}"{% if version.version_id == history.selected_version_id %} aria-current="page"{% endif %}>
+          <span class="tx"><span class="main">Version {{ history.versions|length - loop.index0 }}</span><span class="st">{{ version.name }}</span></span>
+          {% if version.version_id == history.latest_version_id %}<span class="st">Latest</span>{% endif %}
+        </a>
+        {% endfor %}
+        </div>
+      </details>
+      <details id="historical-discussion"{% if threads %} open{% endif %}>
+        <summary class="sec-fold">Comments{% if threads %} · {{ threads|length }}{% endif %}</summary>
+        {% if threads %}
+        <p class="note">Recorded in review rounds for this version. Read only.</p>
+        {% for thread in threads %}
+        <article class="history-thread" id="history-comment-{{ thread.n }}" aria-labelledby="history-author-{{ thread.n }}" tabindex="-1">
+          <div class="msg"><div class="bd">
+            <span class="who" id="history-author-{{ thread.n }}">#{{ thread.n }} · {{ thread.author }}</span><div class="text">{{ thread.text }}</div>
+            {% if thread.n in history.marks %}<span class="st">From version {{ history.marks[thread.n].origin }} · {{ history.marks[thread.n].extra }} later {% if history.marks[thread.n].extra == 1 %}version{% else %}versions{% endif %}</span>{% endif %}
+            {% if thread.anchor %}<button type="button" class="btn historical-spot" data-comment="c{{ thread.n }}">Show on file</button><p class="st" id="place-c{{ thread.n }}" hidden>Spot not found</p>{% endif %}
+          </div></div>
+          {% for reply in thread.replies %}<div class="msg"><div class="bd"><span class="who">{% if reply.by_agent %}Agent{% else %}{{ reply.author }}{% endif %}</span><div class="text">{{ reply.text }}</div></div></div>{% endfor %}
+        </article>
+        {% endfor %}
+        {% else %}<p class="empty">No visible comments for this version.</p>{% endif %}
+      </details>
+    </div>
+  </aside>
+</div>
+<script type="application/json" id="historical-pins">{{ pins|tojson }}</script>
+{% endblock %}

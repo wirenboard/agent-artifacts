@@ -8,7 +8,7 @@ import sqlite3
 from contextlib import closing, suppress
 from pathlib import Path
 
-_SCHEMA_VERSIONS = (14, 15, 16, 17, 18, 19)
+_SCHEMA_VERSIONS = (14, 15, 16, 17, 18, 19, 20, 21, 22)
 _LIST_VERSION = {"renames": 15, "project_renames": 16, "pending_review_closures": 17, "moves": 19}
 _MAX_ROWS = 100_000
 
@@ -29,7 +29,8 @@ _LISTS = {
                         "WHERE confirmed_at IS NULL ORDER BY sequence"),
     "pending_review_closures": ("SELECT s.artifact_id,s.version_id,s.request_id FROM review_submissions s "
                                 "WHERE s.closing=1 AND NOT EXISTS (SELECT 1 FROM review_operations o "
-                                "WHERE o.artifact_id=s.artifact_id AND o.kind='close' AND o.confirmed_at IS NOT NULL) "
+                                "WHERE o.artifact_id=s.artifact_id AND o.operation_key='browser-' || s.request_id "
+                                "AND o.confirmed_at IS NOT NULL) "
                                 "ORDER BY s.sequence"),
     "renames": "SELECT artifact_id,operation_id,file_id,revision_id,folder_id,sent FROM drive_renames ORDER BY artifact_id",
     "project_renames": ("SELECT project_id,operation_id,root_id,folder_id,sent FROM drive_project_renames "

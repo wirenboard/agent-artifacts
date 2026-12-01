@@ -15,6 +15,7 @@ from test_workspace_web import MAIN, page_marker
 
 from agent_artifacts.drive_recovery import inventory
 from agent_artifacts.google_oidc import GoogleIdentity
+from agent_artifacts.review_submissions import SubmissionUnavailable
 from agent_artifacts.store import Store
 from agent_artifacts.web import create_app
 from agent_artifacts.workspace_auth import SESSION_COOKIE, WorkspaceAuthStore
@@ -33,6 +34,62 @@ def browser(client, config, path, subject="author"):
 
 def submission(item, key, *, close=False, **fields):
     return {"submission": {"id": key * 22, "version": version(item), "close": close}, **fields}
+
+
+def test_finish_undo_window_survives_restart_and_publishes_only_after_deadline(env):
+    client, store, _, keys, config, first, second = env
+    path = urlsplit(first["url"]).path
+    owner = keys["author"]
+    headers = browser(client, config, path)
+    now = [store.clock()]
+    store.clock = lambda: now[0]
+    draft = client.post(path + "/drafts", headers=headers, json={"text": "Draft to preserve"}).json()
+    payload = submission(second, "u", close=True, text="Closing note", undo=True)
+    stage = client.post(path + "/review", headers=headers, json=payload)
+    assert stage.status_code == 202
+    assert stage.json() == {"id": "u" * 22, "state": "pending", "undo_ms": 10000}
+    assert client.post(path + "/review", headers=headers, json=payload).json() == stage.json()
+    assert client.get(endpoint(first, "source"), headers=owner).status_code == 404
+    assert client.get(path + "/drafts", headers=headers).json() == [draft]
+    pending = path + "/review/finish/" + "u" * 22
+    with pytest.raises(SubmissionUnavailable):
+        store.undo_review_finish(first["id"], "0" * 64, "u" * 22)
+    first_undo = client.delete(pending, headers=headers)
+    assert first_undo.json()["text"] == "Closing note"
+    assert client.delete(pending, headers=headers).json() == first_undo.json()
+    assert client.post(path + "/review", headers=headers, json=payload).status_code == 409
+    assert client.get(path + "/drafts", headers=headers).json() == [draft]
+    final = client.post(path + "/review", headers=headers,
+                        json=submission(second, "z", close=True, text="Closing note", undo=True)).json()
+    reopened = Store(config.data_dir, max_total_bytes=100000, clock=lambda: now[0])
+    now[0] += 9
+    reopened.publish_due_review_finishes()
+    assert client.get(endpoint(first, "source"), headers=owner).status_code == 404
+    now[0] += 1
+    reopened.publish_due_review_finishes()
+    assert client.get(endpoint(first, "source"), headers=owner).json()["id"] == final["id"]
+    assert client.get(path + "/drafts", headers=headers).json() == []
+    assert client.delete(path + "/review/finish/" + final["id"], headers=headers).status_code == 409
+    texts = [row["text"] for row in client.get(path + "/comments", headers=headers).json()]
+    assert texts.count("Draft to preserve") == texts.count("Closing note") == 1
+
+
+def test_changing_draft_during_undo_window_keeps_text_and_aborts_close(env):
+    client, store, _, keys, config, first, second = env
+    path = urlsplit(first["url"]).path
+    headers = browser(client, config, path)
+    now = [store.clock()]
+    store.clock = lambda: now[0]
+    draft = client.post(path + "/drafts", headers=headers, json={"text": "Original"}).json()
+    payload = submission(second, "u", close=True, text="Closing note", undo=True)
+    assert client.post(path + "/review", headers=headers, json=payload).status_code == 202
+    assert client.patch(path + "/drafts/" + draft["id"], headers=headers, json={"text": "Edited"}).status_code == 200
+    now[0] += 10
+    store.publish_due_review_finishes()
+    state = client.get(path + "/review/finish/" + "u" * 22, headers=headers).json()
+    assert state == {"id": "u" * 22, "state": "failed", "undo_ms": 0, "text": "Closing note"}
+    assert client.get(endpoint(first, "source"), headers=keys["author"]).status_code == 404
+    assert client.get(path + "/drafts", headers=headers).json()[0]["text"] == "Edited"
 
 
 def test_source_keeps_reviewed_versions_at_closure_and_later_discussion_stays_open(env, tmp_path):
@@ -92,7 +149,7 @@ def test_source_keeps_reviewed_versions_at_closure_and_later_discussion_stays_op
     with store._conn() as current, closing(sqlite3.connect(backup)) as copy:
         current.backup(copy)
     state = inventory(backup)
-    assert state["metadata_schema"] == 19
+    assert state["metadata_schema"] == 22
     assert state["pending_review_closures"] == [{"artifact_id": first["id"], "version_id": version(second),
                                                   "request_id": "b" * 22}]
     assert "Later discussion" not in str(state) and "Still private" not in str(state)
@@ -140,8 +197,17 @@ def test_evidence_is_bound_to_the_closed_thread_even_when_late_replies_share_its
     # Opening a v17 copy must not reconstruct the closed reply set using
     # today's replies. Its known version references still exist.
     with store._conn(write=True) as db:
+        db.execute("DROP TABLE draft_pin_origins")
+        db.execute("DROP TABLE comment_pin_origins")
         db.execute("DROP TABLE drive_moves")
         db.execute("ALTER TABLE review_submissions DROP COLUMN evidence")
+        db.execute("DROP TABLE review_finish_requests")
+        db.execute("DROP INDEX review_submissions_one_close")
+        db.execute("ALTER TABLE review_submissions DROP COLUMN reopened_after")
+        db.execute("CREATE UNIQUE INDEX review_submissions_one_close ON review_submissions(artifact_id) WHERE closing=1")
+        db.execute("DROP TRIGGER artifact_revision_insert")
+        db.execute("DROP TRIGGER artifact_revision_replace")
+        db.execute("ALTER TABLE artifacts DROP COLUMN revision")
         db.execute("PRAGMA user_version=17")
     migrated = Store(config.data_dir, max_total_bytes=100_000)
     with TestClient(create_app(config, migrated), base_url=MAIN) as restored:
@@ -292,6 +358,9 @@ def test_one_native_summary_requires_closure_and_keeps_captured_versions_and_evi
     with store._conn() as db:
         assert db.execute("SELECT kind,sent,confirmed_at IS NOT NULL FROM review_operations").fetchall() == [("close", 1, 1)]
     assert cloud.creates == cloud.docs.compact_posts == 1
+    assert "X-Review-Reopen" not in client.get(path + "/comments", headers=headers).headers
+    assert client.post(path + "/review/reopen", headers=headers,
+                       json={"closure": body["closure_id"]}).status_code == 404
 
 
 def test_close_requires_the_linked_workspace_user_and_a_matching_version(env, monkeypatch):

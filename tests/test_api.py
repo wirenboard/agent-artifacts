@@ -43,6 +43,39 @@ def upload(client, key, filename, data, artifact_id=None, **fields):
     return method(url, headers=auth(key), files={"file": (filename, data)}, data=fields)
 
 
+def test_agent_download_and_guarded_replace_keep_the_same_snapshot(env):
+    client, store, keys = env
+    # The revision changes even for distinct writes with the same timestamp.
+    store.clock = lambda: 1000.0
+    alice = auth(keys["alice"])
+    original = upload(client, keys["alice"], "report.txt", b"first").json()
+    path = f"/api/v1/artifacts/{original['id']}/content"
+    assert client.get(path).status_code == 401
+    assert client.get(path, headers=auth(keys["bob"])).status_code == 404
+    response = client.get(path, headers=alice)
+    assert response.content == b"first"
+    assert response.headers["x-artifact-revision"] == original["revision"]
+    assert client.head(path, headers=alice).content == b""
+    files = {"file": ("report.txt", b"second")}
+    assert client.put(path, headers=alice, files=files).status_code == 428
+    assert client.put(path, headers=alice | {"If-Match": "*"}, files=files).status_code == 400
+    assert client.patch(path.removesuffix("/content"), headers=alice,
+                        json={"title": "Annual report"}).json()["revision"] == original["revision"]
+    snapshot, opened = store.open_owned_content(original["id"], owner="alice")
+    headers = alice | {"If-Match": '"' + snapshot.revision + '"'}
+    with opened:
+        replaced = client.put(path, headers=headers, files=files)
+        assert replaced.status_code == 200 and replaced.json()["revision"] != snapshot.revision
+        assert replaced.json()["url"] == original["url"]
+        assert replaced.json()["title"] == "Annual report"
+        assert opened.read() == b"first"
+    conflict = client.put(path, headers=headers, files={"file": ("report.txt", b"stale edit")})
+    assert conflict.status_code == 412 and conflict.json()["error"] == "revision_conflict"
+    current = client.get(path, headers=alice)
+    assert current.content == b"second"
+    assert current.headers["x-artifact-revision"] == replaced.json()["revision"]
+
+
 def test_upload_view_download(env):
     client, _, keys = env
     r = upload(client, keys["alice"], "report.html", b"<h1 id=x>Hi</h1>")
@@ -544,9 +577,9 @@ def test_viewer_page_has_every_element_its_scripts_use(env):
         name: set(re.findall(r'\$\("([\w-]+)"\)', (static / name).read_text()))
         for name in ("comments.js", "viewer.js", "menu-dialogs.js")
     }
-    # The data the comments script reads from the sheet.
+    # The sheet data, including the editor state set by the script.
     datasets = set(re.findall(r"sheet\.dataset\.(\w+)", (static / "comments.js").read_text()))
-    assert datasets == {"artifact", "count", "kind", "pin", "pos", "reviewState", "version",
+    assert datasets == {"artifact", "count", "fullEditor", "kind", "pin", "pos", "reviewState", "version",
                         "workspaceAuthor", "workspaceMarker"}
     # Shown only for images, or only for pages in a frame.
     image_only = {"image", "image-box", "image-link", "pins"}
@@ -853,6 +886,8 @@ def test_viewer_page_has_comments_on_every_type(env):
             r'<script src="/static/links\.js\?v=[0-9a-f]{12}"></script>\n'
             r'<script src="/static/zoom\.js\?v=[0-9a-f]{12}"></script>\n'
             r'<script src="/static/comments-pins\.js\?v=[0-9a-f]{12}"></script>\n'
+            r'<script src="/static/marked\.umd\.js\?v=[0-9a-f]{12}"></script>\n'
+            r'<script src="/static/comment-markdown\.js\?v=[0-9a-f]{12}"></script>\n'
             r'<script src="/static/comments\.js\?v=[0-9a-f]{12}"></script>',
             page.text,
         ), name
@@ -862,6 +897,8 @@ def test_viewer_page_has_comments_on_every_type(env):
     assert client.get("/static/comments-model.js").status_code == 200
     assert client.get("/static/sheet-drag.js").status_code == 200
     assert client.get("/static/comments-pins.js").status_code == 200
+    assert client.get("/static/marked.umd.js").status_code == 200
+    assert client.get("/static/comment-markdown.js").status_code == 200
     assert client.get("/static/links.js").status_code == 200
     pin_css = re.search(r'<link rel="stylesheet" href="(/static/pin\.css\?v=[0-9a-f]{12})">\n<link rel="stylesheet" href="/static/site\.css', page.text)
     assert pin_css and client.get(pin_css.group(1)).status_code == 200

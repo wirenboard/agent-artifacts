@@ -5,7 +5,7 @@ const vm = require('node:vm');
 const source = fs.readFileSync(require('node:path').join(__dirname, '../../src/agent_artifacts/static/comments.js'), 'utf8');
 const section = source.slice(source.indexOf('  class ApiError'), source.indexOf('  // --- Items'));
 function setup(fetch) {
-  const c = { fetch, artifact: 'fixture', asAuthor: {} };
+  const c = { fetch, artifact: 'fixture', asAuthor: {}, sheet: { dataset: {} } };
   vm.createContext(c); vm.runInContext(section, c); return c;
 }
 const response = (status, data) => ({ status, ok: status >= 200 && status < 300, headers: {}, json: async () => { if (data instanceof Error) throw data; return data; } });
@@ -43,8 +43,11 @@ test('exchange uses only explicit safe copy and narrowly recognizes name refusal
 });
 
 function reviewAction(context) {
+  context.foot = { querySelectorAll: () => [] };
+  if (context.finishButton) context.finishButton.setAttribute = () => {};
+
   const block = (a, b) => source.slice(source.indexOf(a), source.indexOf(b, source.indexOf(a)));
-  vm.runInContext(block('  const canFinishReview', '  // Where the review goes'), context);
+  vm.runInContext(block('  const sendLabel', '  // Where the review goes'), context);
   vm.runInContext(block('  async function finish(closing)', '  // --- Fields'), context);
 }
 
@@ -88,6 +91,44 @@ test('load failure shows safe copy and a later load recovers', async () => {
   failing = false;
   await c.load();
   assert.equal(c.S.comments[0].n, 1); assert.equal(c.S.drafts[0].id, 'saved'); assert.equal(renders, 1);
+});
+
+test('comment polling asks about the displayed version without adopting head', async () => {
+  const old = 'a'.repeat(22), next = 'b'.repeat(22), calls = [];
+  const c = setup(async url => {
+    calls.push(url);
+    return { ...response(200, []), headers: { get: name => name === 'X-Artifact-Version' ? next : null } };
+  });
+  c.sheet.dataset.version = old;
+  let found;
+  c.noteFile = (_, latest) => { found = latest; };
+  await c.fetchComments();
+  assert.deepEqual(calls, [`/a/fixture/comments?version=${old}`]);
+  assert.equal(found, next);
+  assert.equal(c.sheet.dataset.version, old);
+});
+
+test('saving a placed pin sends the version kept with the spot, not the new head', async () => {
+  const old = 'a'.repeat(22), next = 'b'.repeat(22), requests = [];
+  const field = { value: '', focus() {} }, anchor = { type: 'point', x: .1, y: .4 };
+  const c = { S: { mode: true, drafts: [], pos: 'm' }, fields: { compose: field },
+    pinVersion: old, sheet: { dataset: { version: old } }, savingDraft: false,
+    name: 'Viewer', sendButton: {}, go() {}, revealSoon() {}, changed() {}, render() {},
+    strip: { classList: { add() {}, remove() {} } },
+    call: async (method, path, data) => { requests.push({ method, path, data }); return { id: 'saved' }; } };
+  vm.createContext(c);
+  vm.runInContext(source.slice(source.indexOf('  function place(anchor)'), source.indexOf('  // --- Decisions and replies')), c);
+  c.place(anchor);
+  c.pinVersion = null;
+  c.sheet.dataset.version = next;
+  c.place({ ...anchor, x: .8 }); // The old frame may be visible during Show.
+  assert.equal(c.S.compose.anchor, anchor);
+  c.pinVersion = next;
+  field.value = 'Kept at the old spot';
+  assert.equal(await c.addDraft(), true);
+  assert.match(JSON.stringify(requests), new RegExp(`"version":"${old}"`));
+  assert.equal(requests[0].data.anchor, anchor);
+  assert.equal(requests[0].path, '/drafts');
 });
 
 test('finish failure retains saved draft and text, enables retry, then publishes', async () => {
@@ -140,6 +181,15 @@ test('stale Workspace review sends the page marker, preserves text and never ret
   assert.match(notices.at(-1), /Sign-in changed.*Copy.*reload/);
 });
 
+function refreshAction(context) {
+  context.document.addEventListener ??= () => {};
+  context.setTimeout ??= setTimeout;
+  context.clearTimeout ??= clearTimeout;
+  context.AbortController = AbortController;
+  vm.createContext(context);
+  vm.runInContext(source.slice(source.indexOf('  let showing = false;'), source.indexOf('  let pollSeq')), context);
+}
+
 test('file refresh never adopts another session marker or reloads old input', async () => {
   let reloaded = false, notice = '';
   const fresh = { getElementById: () => ({ dataset: { workspaceMarker: 'new-session', kind: 'html' } }) };
@@ -151,9 +201,7 @@ test('file refresh never adopts another session marker or reloads old input', as
     location: { pathname: '/a/fixture', reload: () => { reloaded = true; } },
     ApiError: class {}, errorCopy: () => 'Sign-in changed. Copy text and reload.',
     toast: text => { notice = text; } };
-  vm.createContext(c);
-  vm.runInContext(source.slice(source.indexOf('  async function showNewFile()'),
-    source.indexOf('  function noteFile')), c);
+  refreshAction(c);
   await c.showNewFile();
   assert.equal(c.sessionChanged, true); assert.equal(reloaded, false);
   assert.equal(c.sheet.dataset.workspaceMarker, 'old-session');
@@ -163,6 +211,14 @@ test('file refresh never adopts another session marker or reloads old input', as
   await c.showNewFile();
   assert.equal(c.sessionChanged, true); assert.equal(reloaded, false);
   assert.match(notice, /Sign-in changed.*Copy.*reload/);
+  assert.equal(c.signedOut, false);
+  c.sessionChanged = false;
+  c.fetch = async () => ({ ok: true, redirected: true, text: async () => 'sign in' });
+  fresh.querySelector = selector => selector === 'form[action="/auth/start"]' ? {} : null;
+  await c.showNewFile();
+  assert.equal(c.sessionChanged, true);
+  assert.equal(c.signedOut, true);
+  assert.equal(reloaded, false);
 });
 
 test('file refresh 404 preserves unsent text and reports that the file is gone', async () => {
@@ -174,9 +230,7 @@ test('file refresh 404 preserves unsent text and reports that the file is gone',
     sheet: { dataset: { kind: 'html', workspaceMarker: 'old-session' } },
     location: { pathname: '/a/fixture', reload: () => { reloaded = true; } },
     toast: text => { notice = text; } };
-  vm.createContext(c);
-  vm.runInContext(source.slice(source.indexOf('  async function showNewFile()'),
-    source.indexOf('  function noteFile')), c);
+  refreshAction(c);
   await c.showNewFile();
   assert.equal(calls, 1); assert.equal(reloaded, false); assert.equal(c.sessionChanged, false);
   assert.equal(c.fields.general.value, 'unsent review');
@@ -184,23 +238,122 @@ test('file refresh 404 preserves unsent text and reports that the file is gone',
   assert.doesNotMatch(notice, /sign-in changed/i);
 });
 
+test('Show retries transient failures silently, honours Retry-After and waits for the visible tab and its drafts', async () => {
+  let now = 0, calls = 0, drafts = 0, serial = 0, onVisibility, swapped = null;
+  const timers = new Map(), notices = [], old = 'a'.repeat(22), next = 'b'.repeat(22);
+  const advance = async ms => {
+    now += ms;
+    for (const [id, timer] of timers) {
+      if (timer.at > now) continue;
+      timers.delete(id);
+      await timer.callback();
+    }
+  };
+  const frame = { dataset: {}, addEventListener() {},
+    contentWindow: { location: { replace: url => { swapped = url; } } } };
+  const document = { visibilityState: 'visible', querySelector: sel => sel === 'main iframe' ? frame : null,
+    addEventListener: (event, callback) => { assert.equal(event, 'visibilitychange'); onVisibility = callback; } };
+  const sheet = { dataset: { kind: 'html', version: old } };
+  const c = {
+    document, sheet, workspaceMarker: null, artifact: 'fixture', banner: { hidden: false }, sending: false,
+    S: { comments: [] },
+    reviewCount: () => drafts, fields: { general: { value: '' }, finalNote: { value: '' }, reply: { value: '' } },
+    location: { pathname: '/a/fixture' }, Date: { now: () => now, parse: Date.parse },
+    $: () => null, toast: text => notices.push(text), load() {},
+    setTimeout: (callback, delay) => { timers.set(++serial, { at: now + delay, callback }); return serial; },
+    clearTimeout: id => timers.delete(id),
+    fetch: async (_, init) => {
+      assert.equal(init.cache, 'no-store');
+      assert(init.signal instanceof AbortSignal);
+      if (++calls === 1) throw TypeError('connection reset');
+      if (calls === 2) return { ok: false, status: 503, headers: new Headers({ 'Retry-After': '5' }) };
+      return { ok: true, status: 200, text: async () => '' };
+    },
+    DOMParser: class { parseFromString() { return { querySelector: () => null,
+      getElementById: () => ({ dataset: { kind: 'html', version: next } }) }; } },
+  };
+  refreshAction(c);
+
+  await c.showNewFile();
+  assert.equal(calls, 1);
+  await c.showNewFile();
+  await advance(999);
+  assert.equal(calls, 1);
+  await advance(1);
+  assert.equal(calls, 2);
+  assert.equal(sheet.dataset.version, old);
+  assert.equal(c.banner.hidden, false);
+  assert.equal(swapped, null);
+  assert.deepEqual(notices, []);
+  await advance(4999);
+  assert.equal(calls, 2);
+  document.visibilityState = 'hidden';
+  onVisibility();
+  await advance(1);
+  assert.equal(calls, 2);
+  drafts = 1;
+  document.visibilityState = 'visible';
+  onVisibility();
+  await advance(0);
+  assert.equal(calls, 2);
+  drafts = 0;
+  await advance(3000);
+  assert.equal(calls, 3);
+  assert.equal(swapped, `/a/fixture/versions/${next}/raw`);
+  assert.equal(sheet.dataset.version, next);
+  assert.equal(c.banner.hidden, true);
+  assert.deepEqual(notices, []);
+  assert.equal(timers.size, 0);
+});
+
+test('Show aborts a stalled viewer request and schedules a retry', async () => {
+  const timers = new Map(), notices = [];
+  let calls = 0, serial = 0;
+  const c = {
+    document: { visibilityState: 'visible', querySelector: () => null },
+    location: { pathname: '/a/fixture' }, $: () => null, toast: text => notices.push(text),
+    setTimeout: (callback, delay) => { timers.set(++serial, {callback, delay}); return serial; },
+    clearTimeout: id => timers.delete(id),
+    fetch: async (_, { signal }) => {
+      calls++;
+      await new Promise((_, reject) => {
+        signal.addEventListener('abort', () => reject(signal.reason), {once:true});
+      });
+    },
+  };
+  refreshAction(c);
+  const pending = c.showNewFile();
+  await c.showNewFile();
+  assert.equal(calls, 1);
+  assert.equal(timers.size, 1);
+  const [timeout] = timers.values();
+  assert.equal(timeout.delay, 8000);
+  timeout.callback();
+  await pending;
+  assert.deepEqual(notices, []);
+  assert.equal(timers.size, 1);
+  assert([...timers.values()][0].delay <= 1000);
+});
+
 test('Show adopts the new Drive revision and download only after the open review has no drafts', async () => {
   const old = 'a'.repeat(22), next = 'b'.repeat(22), calls = [];
-  let pendingDrafts = 1;
-  const frame = { dataset: {}, contentWindow: { location: { replace: url => calls.push(url) } } };
+  let pendingDrafts = 1, loaded;
+  const frame = { dataset: {}, contentWindow: { location: { replace: url => calls.push(url) } },
+    addEventListener: (type, callback, options) => { assert.equal(type, 'load'); assert(options.once); loaded = callback; } };
   const download = { href: `/a/fixture/versions/${old}/download` };
+  const versions = { href: `/a/fixture/versions/${old}` };
   const sheet = { dataset: { workspaceMarker: 'session', kind: 'html', version: old } };
   const fresh = { querySelector: () => null,
     getElementById: id => id === 'comments' ? { dataset: { ...sheet.dataset, version: next } } : null };
   const c = { sheet, workspaceMarker: 'session', artifact: 'fixture', showing: false, sending: false,
-    S: {}, reviewCount: () => pendingDrafts, fields: { general: { value: '' }, finalNote: { value: '' }, reply: { value: '' } },
+    pinVersion: old, S: { comments: [{ pin_history: { origin: 1, extra: 2 } }] },
+    reviewCount: () => pendingDrafts, fields: { general: { value: '' }, finalNote: { value: '' }, reply: { value: '' } },
     banner: { hidden: true }, fileAt: null, placeBanner() {}, toast: message => calls.push(message),
     location: { pathname: '/a/fixture' }, load() {}, $: id => id === 'share-download' ? download : null,
-    document: { querySelector: sel => sel === 'main iframe' ? frame : null },
+    document: { querySelector: sel => ({ 'main iframe': frame, '[data-versions-link]': versions })[sel] || null },
     fetch: async () => ({ ok: true, text: async () => 'fresh' }),
     DOMParser: class { parseFromString() { return fresh; } } };
-  vm.createContext(c);
-  vm.runInContext(source.slice(source.indexOf('  async function showNewFile()'), source.indexOf('  let pollSeq')), c);
+  refreshAction(c);
   c.noteFile('same-second', next);
   assert.equal(c.banner.hidden, false); // the first poll already detects a newer ID
   await c.showNewFile();
@@ -213,6 +366,11 @@ test('Show adopts the new Drive revision and download only after the open review
   assert.equal(sheet.dataset.version, next);
   assert.equal(frame.dataset.reviewRaw, `/a/fixture/versions/${next}/raw`);
   assert.equal(download.href, `/a/fixture/versions/${next}/download`);
+  assert.equal(versions.href, `/a/fixture/versions/${next}`);
+  assert.equal(c.pinVersion, null);
+  assert.equal(c.S.comments[0].pin_history, undefined);
+  loaded();
+  assert.equal(c.pinVersion, next);
   assert.equal(c.banner.hidden, true);
 });
 
@@ -240,7 +398,8 @@ test('Finish review reuses its own submission ID, preserves the regular note and
   assert.equal(c.S.reviewState, 'pending');
   assert.equal(messages.at(-1), 'Review closed');
   assert.deepEqual(requests[0], requests[1]);
-  assert.deepEqual(Object.keys(requests[0]).sort(), ['author', 'submission', 'text']);
+  assert.deepEqual(Object.keys(requests[0]).sort(), ['author', 'submission', 'text', 'undo']);
+  assert.equal(requests[0].undo, true);
   assert.equal(requests[0].text, 'final');
   assert.equal(c.fields.finalNote.value, '');
   assert.equal(c.fields.general.value, 'separate');

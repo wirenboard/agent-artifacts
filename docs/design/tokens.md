@@ -128,6 +128,7 @@ theme.
 | `--pri` | `--fg` | `--blue-fill` | primary button: dark in the light theme, blue in the dark |
 | `--seg-on` | `--bg` | `--faint` | selected segment |
 | Undo in the toast | `--blue` 60% with `--on-color` | same | the toast is dark in both themes, so its blue is lightened |
+| Workspace session notice | `--orange` 84% with `--on-color` | same | notice and link on the dark toast ground |
 
 ### Where tokens do not reach
 
@@ -266,7 +267,7 @@ component instead of setting every visible control to 44 px.
 | List row | min h 44 | the row |
 | Folded group title | min h 44 | the row |
 | Project row | min h 60 | the row |
-| Toast Undo | h 30 | h 44 |
+| Toast action | h 30 | h 44 |
 | Banner Show | h 32 | h 44 |
 | Dialog or account text field / sheet textarea | min h 40, padding 10 12; a pill changes the horizontal padding | the field |
 | General comment | min h 60 | the field |

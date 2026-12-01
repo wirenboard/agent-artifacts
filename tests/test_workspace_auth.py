@@ -116,7 +116,7 @@ def test_login_callback_cookie_pkce_and_session(harness):
     cookie = cookie_header(response, SESSION_COOKIE)
     assert cookie["secure"] and cookie["httponly"] and cookie["samesite"] == "lax"
     assert cookie["path"] == "/" and not cookie["domain"]
-    assert cookie["max-age"] == str(SESSION_TTL)
+    assert cookie["max-age"] == str(72 * 3600)
     assert cookie_header(response, LOGIN_COOKIE)["max-age"] == "0"
     exchange, on_event_loop = harness.google.exchanges[-1]
     assert not on_event_loop
@@ -189,8 +189,30 @@ def test_session_expiry_logout_and_csrf(harness):
     assert harness.main.get("/me").json() is None
     _, state = harness.start()
     harness.callback(state)
-    harness.now[0] += SESSION_TTL
+    harness.now[0] += 8 * 3600
+    assert harness.main.get("/me").json() == "stable-sub"
+    harness.now[0] += SESSION_TTL - 8 * 3600 - 1
+    assert harness.main.get("/me").json() == "stable-sub"
+    harness.now[0] += 1
     assert harness.main.get("/me").json() is None
+
+
+def test_devices_keep_legacy_issue_time_and_record_the_new_one(harness):
+    old_token = "a" * 43
+    old_issued = harness.now[0] - 100
+    with sqlite3.connect(harness.store.path) as db:
+        db.execute("INSERT INTO sessions VALUES (?, ?, ?, ?, ?, ?)",
+                   (harness.store._hash(old_token), MAIN, "stable-sub", "person@company.example",
+                    "Person", old_issued + 8 * 3600))
+    _, state = harness.start()
+    harness.callback(state)
+    token = harness.main.cookies.get(SESSION_COOKIE)
+    old, current = harness.store.devices(token, MAIN, "stable-sub")
+    assert old.created_at == old_issued and not old.current
+    assert current.created_at == harness.now[0] and current.current
+    harness.main.post("/auth/logout", headers={"Origin": MAIN})
+    with sqlite3.connect(harness.store.path) as db:
+        assert db.execute("SELECT COUNT(*) FROM session_issued").fetchone() == (0,)
 
 
 def test_separate_origin_binding(harness):

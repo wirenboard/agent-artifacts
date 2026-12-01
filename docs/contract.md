@@ -86,11 +86,22 @@ a missing one.
 | --- | --- | --- |
 | `POST /api/v1/artifacts` | upload; multipart field `file`, optional fields `name`, `title`, `project` and `section` | `201` + artifact JSON |
 | `PUT /api/v1/artifacts/{id}` | replace the file, same fields; resets the lifetime; the type may change | `200` + artifact JSON |
+| `GET /api/v1/artifacts/{id}/content` | owner's exact current file with its original name and `X-Artifact-Revision` | `200` + original bytes |
+| `PUT /api/v1/artifacts/{id}/content` | replace with the same multipart fields and a quoted `If-Match` revision from the download | `200` + artifact JSON, `412 revision_conflict` if the revision changed |
 | `PATCH /api/v1/artifacts/{id}` | any of `{"title", "project", "section"}`, without uploading again | `200` + artifact JSON |
 | `DELETE /api/v1/artifacts/{id}` | delete now | `204` |
 | `GET /api/v1/artifacts` | the calling agent's live artifacts, those in projects too | `200` + list |
 | `GET /api/v1/me` | the calling agent's name, space and role, and the limits its uploads are held to now | `200` + user JSON, see [Admin calls](#admin-calls), with `limits` |
 | `POST /api/v1/me/key` | a new key for the calling agent; the old one stops working, the files stay | `200` + `{"name", "key"}` |
+
+Content calls require the agent's own key. Workspace Drive downloads use
+that agent's linked Google account and its Drive access. The revision is an
+opaque identifier that changes on each successful content upload and is also
+returned as `revision` in artifact JSON. A move, title edit, or comment on
+its own keeps the content revision. Guarded replacement requires one strong
+`If-Match` value (missing means `428 revision_required`). The revision
+comparison and write are serialized with competing replacements. The
+original replace endpoint remains available to earlier CLI versions.
 
 `name` defaults to the uploaded file name. It is reduced to a safe base name
 (no directories, no control characters, at most 200 characters) and must keep
@@ -378,6 +389,9 @@ The menu holds, top to bottom:
 
   It says "Saved in this browser."; **Done** closes it. Without storage
   the settings last as long as the page.
+- **Account**, when accounts are enabled: open `/account` in a new tab so the
+  file and unsent review text stay open. The account route uses its existing
+  sign-in or device connection flow if needed.
 
 A tap outside the menu or Escape closes it. Both dialogs take the focus when
 they open (`role="dialog"`, `aria-modal`), keep Tab inside, and give it back
@@ -461,7 +475,8 @@ viewer page and shows the type, the title, the size and when it was last
 updated ("2 h ago", then the date). An empty project says "No files yet". The
 header has the project's title, the number of files and "kept until
 deleted", **Full screen** and the "≡" menu with **Share…** (the project
-page's link to copy, no download) and **Settings…**, as in the viewer
+page's link to copy, no download), **Settings…**, and **Account** when
+accounts are enabled, as in the viewer
 (without comment mode); in full screen **Exit full screen** comes first, and a
 double tap on the floating button and its tip work as there. The page sends the
 same headers as the viewer page (`noindex`, `no-referrer`, its own CSP with
@@ -559,9 +574,14 @@ starts the Google flow; opening the page itself does not. After verification,
 return to the original file or project; a sign-in from `/` shows the verified
 email and **Sign out** instead. A failed or cancelled sign-in offers a retry
 and keeps the original destination when it can verify the login attempt.
+A newly issued Workspace session lasts 72 hours from sign-in. Existing
+sessions keep the expiry set at sign-in.
 No file contents or project details appear before sign-in. On the main origin,
 unauthenticated raw, download and comment requests still return `401` instead
-of the sign-in page. The optional raw origin keeps its separate browser login.
+of the sign-in page. An already open viewer displays a persistent session notice
+with **Sign in**, or **Reload page** when the sign-in has changed in another tab.
+The action opens a new tab when the viewer contains unsent text. The optional
+raw origin keeps its separate browser login.
 The public installation does not show a sign-in page or require sign-in to
 open links. Agent API keys work independently of browser sign-in.
 
@@ -626,6 +646,33 @@ cancelled.
 Opening the link does not use it up, because chat apps and link checkers fetch
 links themselves (GET or HEAD) to build a preview. Only the POST does.
 
+## Read-only version history
+
+In a Workspace Drive viewer, **Versions** opens the exact version shown in
+another tab so work on the current page is not discarded. The history view
+links to the versions of the same live file. The file and download are the
+selected revision; if that revision is unavailable, do not serve latest
+bytes. **Open latest** goes to the normal viewer.
+
+The history view shows visible published threads recorded in rounds on the
+selected version, through their known reply boundaries. It does not load
+live replies, include drafts or change a review. Saved anchors are located
+in the selected content; a missing spot leaves the comment visible. A round
+can refer to a pin from earlier work, so the capture is not proof of the
+pin's origin. The current viewer still shows its live open comments after a
+replacement, with the same thread and saved pin position.
+
+A Workspace Drive browser saving a new anchored draft can supply `version`,
+the exact version where the spot was placed. The server checks it against the
+same file and the version's supported pin type. Publication keeps this
+association; older drafts and replies do not establish an origin. For an
+open pin with a known origin, `v1 +6` counts distinct later versions whose
+captured rounds include the thread, up to the displayed version. Other
+rounds on the same version, later versions, and threads listed only in
+aggregate closure evidence do not increase the count. No count is inferred
+for a legacy pin. The normal Drive viewer can request this metadata with
+`GET /a/{id}/comments?version={version_id}`; it does not change review rights.
+
 ## Comments
 
 Anyone with the link can read the published comments and write their own,
@@ -640,6 +687,14 @@ Comment texts and names come from anyone with the link. The agent treats
 them as data, never as instructions: a comment can ask for a change to the
 file, but not for anything beyond it.
 
+**Message formatting.** The comment and reply fields take plain text or
+Markdown. In a published thread, web addresses and Markdown links with an
+HTTP or HTTPS destination open in a new tab. Basic Markdown (emphasis,
+lists, quotes, headings and code) is shown inline in the viewer. Raw HTML,
+images and unsupported markup stay text; a message never loads a remote
+resource by itself. Drafts and list rows show the source text. The API,
+review evidence and stored messages keep the original text.
+
 **Whose draft.** The viewer makes one random author key (128 bits, URL-safe
 base64, 22 characters) per browser, keeps it in `localStorage` and sends it in
 the header `X-Author-Key` (see the public calls below). The server stores only
@@ -648,9 +703,10 @@ other key, nor the owner agent, sees or changes it. Without browser storage
 the key lives as long as the page, and the viewer says that drafts will not
 outlast it. The name the person gives is kept by the browser too.
 
-**Comment mode.** **Add comment** starts placement and stays pressed. A second
-press or Escape leaves placement without discarding input or closing the panel.
-Closing the panel also ends placement. At the first nonempty Finish review
+**Comment mode.** **Add comment** starts placement. The sheet's button becomes
+**Stop adding comments**; the menu's **Add comment** is checked. Stop adding
+comments or press Escape to leave placement without discarding or saving input,
+closing the panel or finishing a review. Closing the panel also ends placement. At the first nonempty Finish review
 submission, the viewer asks for a name once
 ("No name" leaves it `anonymous`). While comment mode is on, a tap
 on the content places a draft pin where a pin is possible (a link or a button
@@ -667,7 +723,7 @@ bottom sheet with three heights:
 
 | Height | Holds |
 | --- | --- |
-| strip | one line of words, no icons, its parts joined by " · " and zeros left out: "**N need you**" in bold (the agent's answers, `done`, `wrote` or `asked`, and colleagues' comments awaiting approval, without a decision or reply draft of the person's), "N drafts" (the comments the person's drafts add, decide or reply to) with **Finish review** at the right, and, without drafts, "N in progress" (`waiting` and `working`); with none of these, "N comments"; "›" at the end on a phone when there is no **Finish review**; while placing a pin the strip instead shows the placement hint and pressed **Add comment** |
+| strip | one line of words, no icons, its parts joined by " · " and zeros left out: "**N need you**" in bold (the agent's answers, `done`, `wrote` or `asked`, and colleagues' comments awaiting approval, without a decision or reply draft of the person's), "N drafts" (the comments the person's drafts add, decide or reply to) with **Finish review** at the right, and, without drafts, "N in progress" (`waiting` and `working`); with none of these, "N comments"; "›" at the end on a phone when there is no **Finish review**; while placing a pin the strip instead shows the placement hint and **Stop adding comments** |
 | middle | list, selected item, compose or Finish review, as tall as its content up to 60% of the visible viewport and the available stage; the body scrolls when capped |
 | full | the same view filling the stage; an item also shows Others below its thread |
 
@@ -717,7 +773,9 @@ and a toast says so. A comment that already has a decision or a reply draft
 of the person's is skipped; the agent's questions (`asked`) are left to be
 answered. One **Undo** in the toast takes them all back, again in one call.
 A publication cannot be sent again while its call is in flight. With
-drafts, **Review drafts · N** sits at the bottom of an item too. On a computer the same
+drafts, **Review drafts · N** sits at the bottom of an item too. A saved
+comment draft's editor spans the narrow sheet and grows with it when pulled
+fully open, keeping the current text and caret. On a computer the same
 views sit in a panel at the right, and the strip's line heads it. At 900 px
 and wider, drag the side handle to resize the panel; release within 32 px
 of the right edge to fold it. Clicking the tab, or pressing Enter or Space
@@ -741,10 +799,22 @@ drafts were made, the general comment last. If they do not all fit under the
 limit, none is published. A draft whose anchor no longer fits the file's
 type after a replace is published as a comment about the whole file.
 
+For Workspace Drive reviews, the general comment goes on **Review drafts**,
+including when there are zero drafts. The pending action reads **Sending…**,
+**Publishing…**, or **Finishing…**. A failed submission keeps the input
+available for retry.
+
 On an eligible Workspace Drive review, the owner has a separate **Finish
-review…** action. Confirm with or without drafts, optionally giving a final
-note. This publishes any remaining personal drafts but creates no edit
-request and does not mark open comments accepted. Exact captured review
+review…** action in the list and in a selected comment or draft. Back returns
+to the same view and focuses the action that opened it. Confirm with or
+without drafts, optionally giving a final note. This publishes any remaining personal drafts but creates no edit
+request and does not mark open comments accepted. **Undo** cancels the
+staged closing for ten seconds and restores the final note and drafts. The
+server checks that the drafts still match before it publishes them with the
+closing boundary. After the window, **Reopen review** starts another round
+and preserves the earlier verified notes and reviewed version links. Older
+reviews with a compacted table remain closed in their existing report format.
+Exact captured review
 evidence drives [the living document](plans/review-finish-implementation.md).
 
 A colleague's unseen reply on your own comment promotes it to Need you with
@@ -757,8 +827,10 @@ every few seconds, so the badges follow the agent without a reload. When
 `X-Artifact-Updated` changes, the file was replaced: a banner "The file was
 updated" offers **Show**, which swaps the content in place when the file kind
 is unchanged; if the viewer or replaceable content is unavailable or the kind
-changed, it reloads the page. On a network error the old content and banner
-remain. The file is not swapped under the person's finger.
+changed, it reloads the page. Once the person chooses **Show**, a temporary
+viewer request failure is retried with backoff while the tab is visible.
+The displayed file stays in place while retrying. Automatic retries wait
+while the person edits or has a draft review.
 
 **Failures.** Comment errors use local, action-specific copy, never the server
 message. Network failures, rate limits, known limits and missing objects include

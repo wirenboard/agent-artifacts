@@ -53,7 +53,7 @@ const commentsPins = ({
       // by shape too, and the dot's colour.
       const look = document.documentElement.classList;
       tell({ type: "pins", pins: shown, big: look.contains("pins-big"), shaped: look.contains("pins-shaped"),
-        dot: document.documentElement.dataset.dot || "red", hold: hold() });
+        dot: document.documentElement.dataset.dot || "red", textSize: document.documentElement.dataset.textSize, hold: hold() });
       return;
     }
     if (pinType !== "point") return;
@@ -62,12 +62,14 @@ const commentsPins = ({
       pin.className = `pin${TONES[p.tone] || ""}${p.fill !== "solid" ? ` ${p.fill}` : ""}${p.lit ? " lit" : ""}`;
       pin.append(inside(p.label));
       if (p.badge) pin.append(badgeEl(p.badge));
+      const tag = pinMarks.historyTagText(p.history);
+      if (tag) pin.append(pinMarks.historyTag(tag));
       pin.type = "button";
       pin.dataset.key = p.key;
       // Percentages of the layer, which is the size of the image.
       pin.style.left = `${p.anchor.x * 100}%`;
       pin.style.top = `${p.anchor.y * 100}%`;
-      pin.setAttribute("aria-label", nameOf(p.label));
+      pin.setAttribute("aria-label", nameOf(p.label, p.history));
       return pin;
     });
     pinLayer.replaceChildren(...drawn);
@@ -93,6 +95,8 @@ const commentsPins = ({
       pin.classList.toggle("left", x * width + lit > width && x * width >= lit);
       pin.classList.toggle("down", y * height < lit);
     }
+    const r = imageBox.getBoundingClientRect();
+    pinMarks.fitHistory(pinLayer.children, { left: r.left, top: r.top, right: r.right, bottom: r.bottom });
   }
 
   const LIT = 36;

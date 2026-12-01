@@ -25,7 +25,15 @@ from . import accounts, kinds, trash
 from .credentials import NAME_RE as NAME_RE, hash_key as hash_key, new_key as _new_key
 from .drive_layout import SCHEMA as DRIVE_LAYOUT_SCHEMA, DriveLayout, display_name, project_scope
 from .drive_storage import DriveError, DriveRevision, DriveStorage
-from .review_submissions import SCHEMA as REVIEW_SUBMISSIONS_SCHEMA, ReviewSubmission, browser_state
+from .review_finish_queue import SCHEMA as REVIEW_FINISH_SCHEMA, UNDO_SECONDS, draft_digest
+from .review_submissions import (
+    SCHEMA as REVIEW_SUBMISSIONS_SCHEMA,
+    ReviewSubmission,
+    SubmissionConflict,
+    SubmissionUnavailable,
+    browser_state,
+    review_close_for_owner,
+)
 from .storage import DiskStorage
 
 log = logging.getLogger(__name__)
@@ -342,6 +350,36 @@ def _migrate_to_v19(db: sqlite3.Connection) -> None:
         db.execute(statement)
 
 
+def _migrate_to_v20(db: sqlite3.Connection) -> None:
+    from .pin_history import SCHEMA
+
+    for statement in _statements(SCHEMA):
+        db.execute(statement)
+
+
+def _migrate_to_v21(db: sqlite3.Connection) -> None:
+    db.execute("ALTER TABLE artifacts ADD COLUMN revision TEXT")
+    db.execute("UPDATE artifacts SET revision = lower(hex(randomblob(16)))")
+    # Keep issuing revisions if an older server writes after a rollback.
+    for event, operation in (("insert", "INSERT"), ("replace", "UPDATE OF replaced_at")):
+        db.execute(
+            f"CREATE TRIGGER artifact_revision_{event} AFTER {operation} ON artifacts "
+            "BEGIN UPDATE artifacts SET revision = lower(hex(randomblob(16))) WHERE id = NEW.id; END"
+        )
+
+
+def _migrate_to_v22(db: sqlite3.Connection) -> None:
+    for statement in _statements(REVIEW_FINISH_SCHEMA):
+        db.execute(statement)
+    db.execute("ALTER TABLE review_submissions ADD COLUMN reopened_after INTEGER")
+    db.execute("DROP INDEX review_submissions_one_close")
+    db.execute("CREATE UNIQUE INDEX review_submissions_one_close ON review_submissions(artifact_id) "
+               "WHERE closing=1 AND reopened_after IS NULL")
+    db.execute("DROP INDEX one_review_closure")
+    db.execute("CREATE UNIQUE INDEX one_review_closure ON review_operations(artifact_id) "
+               "WHERE kind='close' AND substr(operation_key,1,8)<>'browser-'")
+
+
 def _repair_comment_seq(db: sqlite3.Connection) -> None:
     """A counter behind its comments (added to a database that had comments,
     or comments written by an older version after a rollback) would hand out
@@ -376,6 +414,9 @@ _MIGRATIONS: tuple[Callable[[sqlite3.Connection], None], ...] = (
     _migrate_to_v17,
     _migrate_to_v18,
     _migrate_to_v19,
+    _migrate_to_v20,
+    _migrate_to_v21,
+    _migrate_to_v22,
 )
 
 
@@ -428,6 +469,7 @@ class Artifact:
     title: str = ""
     project: str | None = None
     section: str | None = None
+    revision: str = field(default="", compare=False)
     version_id: str | None = field(default=None, compare=False)
 
 
@@ -438,7 +480,7 @@ _ARTIFACT_SQL = (
     "(SELECT COUNT(*) FROM comments c WHERE c.artifact_id = a.id AND c.resolved_at IS NULL), "
     "COALESCE(a.replaced_at, a.created_at), "
     # Rows written by older code after a rollback have no title.
-    "COALESCE(a.title, a.name), a.project, a.section "
+    "COALESCE(a.title, a.name), a.project, a.section, a.revision "
     "FROM visible_artifacts a"
 )
 
@@ -561,6 +603,10 @@ class DraftRefused(Exception):
 
 class StorageFull(Exception):
     pass
+
+
+class RevisionConflict(Exception):
+    """The caller is editing an older published revision."""
 
 
 class DriveConflict(Exception):
@@ -912,6 +958,7 @@ class Store:
         title: str | None = None,
         project: str | None = None,
         section: str | None = None,
+        if_revision: str | None = None,
     ) -> Artifact | None:
         """Store a new artifact, or replace ``artifact_id`` if ``owner`` owns
         it. Returns None when there is no such artifact of ``owner``'s.
@@ -929,6 +976,12 @@ class Store:
                     (new_id, owner, now),
                 ).fetchone():
                     raise DriveArtifactError("Drive artifact requires Drive replacement")
+                if if_revision is not None:
+                    current = self._artifact(db, new_id, owner, now=now)
+                    if current is None:
+                        return None
+                    if current.revision != if_revision:
+                        raise RevisionConflict
                 artifact = self._put_metadata(
                     db, new_id, owner, name, kind, size, title, project, section,
                     replacing=artifact_id is not None, now=now, allow_expired=True,
@@ -956,19 +1009,35 @@ class Store:
         self, artifact_id: str, *, owner: str | None = None,
     ) -> tuple[Artifact, DriveRevision | None] | None:
         """Read artifact metadata and optional committed revision in one statement."""
+        with self._conn() as db:
+            return self._get_with_drive(db, artifact_id, owner)
+
+    def _get_with_drive(
+        self, db: sqlite3.Connection, artifact_id: str, owner: str | None,
+    ) -> tuple[Artifact, DriveRevision | None] | None:
         sql = _ARTIFACT_SQL.replace(
             " FROM visible_artifacts a", " , d.file_id, d.revision_id FROM visible_artifacts a "
             "LEFT JOIN drive_refs d ON d.artifact_id = a.id",
         )
-        with self._conn() as db:
-            row = db.execute(
-                sql + " WHERE a.id = ? AND (a.expires_at IS NULL OR a.expires_at > ?) "
-                "AND (? IS NULL OR a.owner = ?)",
-                (artifact_id, self.clock(), owner, owner),
-            ).fetchone()
+        row = db.execute(
+            sql + " WHERE a.id = ? AND (a.expires_at IS NULL OR a.expires_at > ?) "
+            "AND (? IS NULL OR a.owner = ?)",
+            (artifact_id, self.clock(), owner, owner),
+        ).fetchone()
         if row is None:
             return None
         return Artifact(*row[:-2]), DriveRevision(*row[-2:]) if row[-2] is not None else None
+
+    def open_owned_content(
+        self, artifact_id: str, *, owner: str,
+    ) -> tuple[Artifact, DriveRevision | BinaryIO] | None:
+        """Pin the disk file descriptor under the same lock as replacement."""
+        with self._conn(write=True) as db:
+            snapshot = self._get_with_drive(db, artifact_id, owner)
+            if snapshot is None:
+                return None
+            artifact, revision = snapshot
+            return artifact, revision if revision is not None else self.storage.open(artifact_id)
 
     def get_drive(
         self, artifact_id: str, *, owner: str | None = None,
@@ -1059,6 +1128,7 @@ class Store:
         self, drive: DriveStorage, src: BinaryIO, *, owner: str, name: str, kind: str,
         size: int, artifact_id: str | None = None, title: str | None = None,
         project: str | None = None, section: str | None = None,
+        if_revision: str | None = None,
     ) -> Artifact | None:
         """Publish the exact Drive revision after an unlocked remote write.
 
@@ -1073,12 +1143,14 @@ class Store:
             if snapshot is None:
                 return None
             old_artifact, expected = snapshot
+            if if_revision is not None and old_artifact.revision != if_revision:
+                raise RevisionConflict
 
         def preflight(db: sqlite3.Connection) -> tuple[str | None, str | None, float | None]:
             now = self.clock()
             if expected is not None:
                 row = db.execute(
-                    "SELECT d.file_id, d.revision_id FROM drive_refs d "
+                    "SELECT d.file_id, d.revision_id, a.revision FROM drive_refs d "
                     "JOIN visible_artifacts a ON a.id = d.artifact_id "
                     "WHERE a.id = ? AND a.owner = ? "
                     "AND (a.expires_at IS NULL OR a.expires_at > ?)",
@@ -1086,7 +1158,9 @@ class Store:
                 ).fetchone()
                 if row is None:
                     raise _DrivePreflightMissing
-                if row != (expected.file_id, expected.revision_id):
+                if if_revision is not None and row[2] != if_revision:
+                    raise RevisionConflict
+                if row[:2] != (expected.file_id, expected.revision_id):
                     raise DriveConflict("published Drive revision changed")
                 if db.execute("SELECT 1 FROM drive_renames WHERE artifact_id=? UNION ALL "
                               "SELECT 1 FROM drive_moves WHERE artifact_id=?", (new_id, new_id)).fetchone():
@@ -1162,7 +1236,7 @@ class Store:
             now = self.clock()
             if expected is not None:
                 row = db.execute(
-                    "SELECT d.file_id, d.revision_id FROM drive_refs d "
+                    "SELECT d.file_id, d.revision_id, a.revision FROM drive_refs d "
                     "JOIN visible_artifacts a ON a.id = d.artifact_id "
                     "WHERE a.id = ? AND a.owner = ? "
                     "AND (a.expires_at IS NULL OR a.expires_at > ?)",
@@ -1170,7 +1244,9 @@ class Store:
                 ).fetchone()
                 if row is None:
                     return None
-                if row != (expected.file_id, expected.revision_id):
+                if if_revision is not None and row[2] != if_revision:
+                    raise RevisionConflict
+                if row[:2] != (expected.file_id, expected.revision_id):
                     raise DriveConflict("published Drive revision changed")
             artifact = self._put_metadata(
                 db, new_id, owner, name, kind, size, title, project, section,
@@ -1683,6 +1759,7 @@ class Store:
         anchor: str | None,
         kind: str = "comment",
         of_n: int | None = None,
+        pin_version: str | None = None,
     ) -> Draft | None:
         """A new draft; None if the artifact is gone. A reply or a decision
         is about the open comment ``of_n``; a decision replaces the key's
@@ -1692,7 +1769,17 @@ class Store:
         with self._conn(write=True) as db:
             if self._artifact(db, artifact_id) is None:
                 return None
-            return self._add_draft(db, artifact_id, key_hash, author, text, anchor, kind, of_n)
+            if pin_version is not None:
+                from .pin_history import origin_kind
+
+                file_kind = origin_kind(db, artifact_id, pin_version)
+                if kind != "comment" or file_kind is None or not _anchor_fits(anchor, kinds.get(file_kind).pin):
+                    raise DraftRefused("the displayed version cannot be used for this pin")
+            draft = self._add_draft(db, artifact_id, key_hash, author, text, anchor, kind, of_n)
+            if pin_version is not None:
+                db.execute("INSERT INTO draft_pin_origins (artifact_id,draft_id,version_id) VALUES (?,?,?)",
+                           (artifact_id, draft.id, pin_version))
+            return draft
 
     def add_decisions(
         self, artifact_id: str, key_hash: str, *, author: str, decisions: list[tuple[str, int]]
@@ -1801,6 +1888,110 @@ class Store:
             db.execute("DELETE FROM drafts WHERE artifact_id = ?", (artifact_id,))
         return True
 
+    def reopenable_review(self, artifact_id: str, subject: str) -> str | None:
+        with self._conn() as db:
+            return review_close_for_owner(db, artifact_id, subject)
+
+    def reopen_review(self, artifact_id: str, subject: str, closure_id: str) -> None:
+        with self._conn(write=True) as db:
+            latest = review_close_for_owner(db, artifact_id, subject, only_active=False)
+            if latest is None:
+                raise SubmissionUnavailable
+            if latest != closure_id:
+                raise SubmissionConflict
+            db.execute("UPDATE review_submissions SET reopened_after=(SELECT MAX(sequence) FROM review_submissions "
+                       "WHERE artifact_id=?) WHERE artifact_id=? AND request_id=? AND reopened_after IS NULL",
+                       (artifact_id, artifact_id, closure_id))
+
+    def schedule_review_finish(
+        self, artifact_id: str, key_hash: str, *, author: str, text: str | None,
+        submission: ReviewSubmission,
+    ) -> dict:
+        assert submission.closing
+        fingerprint = submission.fingerprint(key_hash=key_hash, text=text, for_agent=False)
+        with self._conn(write=True) as db:
+            args = self._draft_args(artifact_id, key_hash)
+            prior = db.execute(
+                "SELECT fingerprint,state,deadline FROM review_finish_requests WHERE artifact_id=? AND request_id=?",
+                (artifact_id, submission.request_id),
+            ).fetchone()
+            if prior is not None:
+                if prior[0] != fingerprint or prior[1] in ("undone", "failed"):
+                    raise SubmissionConflict
+                return self._review_finish_info(submission.request_id, prior[1], prior[2], args["now"])
+            if db.execute("SELECT 1 FROM review_finish_requests WHERE artifact_id=? AND state='pending'",
+                          (artifact_id,)).fetchone():
+                raise SubmissionConflict
+            if self._artifact(db, artifact_id) is None:
+                raise SubmissionUnavailable
+            _, published = submission.check(db, artifact_id, fingerprint)
+            if published is not None:
+                return self._review_finish_info(submission.request_id, "published", args["now"], args["now"])
+            deadline = args["now"] + UNDO_SECONDS
+            db.execute("INSERT INTO review_finish_requests VALUES (?,?,?,?,?,?,?,?,?,?,'pending')",
+                       (artifact_id, submission.request_id, submission.subject, key_hash, submission.version_id,
+                        author, text, fingerprint, draft_digest(db, args), deadline))
+            return self._review_finish_info(submission.request_id, "pending", deadline, args["now"])
+
+    @staticmethod
+    def _review_finish_info(request_id: str, state: str, deadline: float, now: float) -> dict:
+        return {"id": request_id, "state": state,
+                "undo_ms": round(max(0, deadline - now) * 1000) if state == "pending" else 0}
+
+    def review_finish(self, artifact_id: str, key_hash: str, request_id: str | None = None) -> dict | None:
+        with self._conn() as db:
+            if self._artifact(db, artifact_id) is None:
+                return None
+            row = db.execute(
+                "SELECT request_id,state,deadline,text FROM review_finish_requests "
+                "WHERE artifact_id=? AND author_key_hash=? AND (? IS NULL OR request_id=?) "
+                "ORDER BY rowid DESC LIMIT 1", (artifact_id, key_hash, request_id, request_id),
+            ).fetchone()
+        if row is None:
+            return None
+        result = self._review_finish_info(*row[:3], self.clock())
+        if request_id is not None and row[1] in ("failed", "undone"):
+            result["text"] = row[3]
+        return result
+
+    def undo_review_finish(self, artifact_id: str, key_hash: str, request_id: str) -> dict:
+        with self._conn(write=True) as db:
+            if self._artifact(db, artifact_id) is None:
+                raise SubmissionUnavailable
+            row = db.execute(
+                "SELECT state,deadline,text FROM review_finish_requests "
+                "WHERE artifact_id=? AND author_key_hash=? AND request_id=?",
+                (artifact_id, key_hash, request_id),
+            ).fetchone()
+            if row is None:
+                raise SubmissionUnavailable
+            if row[0] != "undone":
+                if row[0] != "pending" or row[1] <= self.clock():
+                    raise SubmissionConflict
+                db.execute("UPDATE review_finish_requests SET state='undone' WHERE artifact_id=? AND request_id=?",
+                           (artifact_id, request_id))
+            return {"id": request_id, "state": "undone", "text": row[2], "undo_ms": 0}
+
+    def publish_due_review_finishes(self) -> None:
+        with self._conn() as db:
+            due = db.execute(
+                "SELECT artifact_id,request_id,author_key_hash,subject,version_id,author,text "
+                "FROM review_finish_requests WHERE state='pending' AND deadline<=? ORDER BY deadline LIMIT 20",
+                (self.clock(),),
+            ).fetchall()
+        for artifact, request, key, subject, version, author, text in due:
+            try:
+                made = self.publish(artifact, key, author=author, text=text, staged_finish=True,
+                                    submission=ReviewSubmission(subject, request, version, True))
+                if made is not None:
+                    continue
+            except (SubmissionUnavailable, SubmissionConflict, TooManyComments, TooManyReplies):
+                pass
+            with self._conn(write=True) as db:
+                db.execute("UPDATE review_finish_requests SET state='failed' "
+                           "WHERE artifact_id=? AND request_id=? AND state='pending'",
+                           (artifact, request))
+
     def publish(
         self,
         artifact_id: str,
@@ -1810,6 +2001,7 @@ class Store:
         text: str | None,
         for_agent: bool = False,
         submission: ReviewSubmission | None = None,
+        staged_finish: bool = False,
     ) -> list[Comment] | None:
         """Finish ``key_hash``'s review, all or nothing. Its comment drafts on
         the artifact, in the order made, then ``text`` as a comment about the
@@ -1841,6 +2033,18 @@ class Store:
             fingerprint = ""
             if submission is not None:
                 fingerprint = submission.fingerprint(key_hash=key_hash, text=text, for_agent=for_agent)
+                if submission.closing:
+                    pending = db.execute(
+                        "SELECT request_id,drafts,deadline FROM review_finish_requests "
+                        "WHERE artifact_id=? AND state='pending'", (artifact_id,),
+                    ).fetchone()
+                    if staged_finish:
+                        if pending is None or pending[0] != submission.request_id or pending[2] > args["now"]:
+                            return None
+                        if pending[1] != draft_digest(db, args):
+                            raise SubmissionConflict
+                    elif pending is not None:
+                        raise SubmissionConflict
                 kind, previous = submission.check(db, artifact_id, fingerprint)
                 if previous is not None:
                     return self._published_threads(db, args, previous)
@@ -1848,8 +2052,9 @@ class Store:
             # viewer still uses the live type, as it always did.
             pin = kinds.get(kind).pin
             drafts = db.execute(
-                "SELECT d.rowid, d.author, d.text, d.anchor, d.created_at, d.kind, d.of_n "
-                "FROM drafts d WHERE d.artifact_id = :id AND d.author_key_hash = :key "
+                "SELECT d.rowid, d.author, d.text, d.anchor, d.created_at, d.kind, d.of_n, p.version_id "
+                "FROM drafts d LEFT JOIN draft_pin_origins p ON p.artifact_id=d.artifact_id AND p.draft_id=d.id "
+                "WHERE d.artifact_id = :id AND d.author_key_hash = :key "
                 "AND d.updated_at > :stale ORDER BY d.created_at, d.rowid",
                 args,
             ).fetchall()
@@ -1861,12 +2066,13 @@ class Store:
                     d_text,
                     d_anchor if _anchor_fits(d_anchor, pin) else None,
                     written,
+                    version,
                 )
-                for _, d_author, d_text, d_anchor, written, kind, _ in drafts
+                for _, d_author, d_text, d_anchor, written, kind, _, version in drafts
                 if kind == "comment"
             ]
             if text is not None:
-                items.append((author, text, None, args["now"]))
+                items.append((author, text, None, args["now"], None))
             if artifact.comments + len(items) > MAX_COMMENTS:
                 raise TooManyComments
             open_comments = dict(
@@ -1878,7 +2084,7 @@ class Store:
             )
             about = [
                 (kind, of_n, d_author or author, d_text)
-                for _, d_author, d_text, _, _, kind, of_n in drafts
+                for _, d_author, d_text, _, _, kind, of_n, _ in drafts
                 if kind != "comment" and of_n in open_comments
             ]
             replies = [(of_n, a, t) for kind, of_n, a, t in about if kind == "reply"]
@@ -1898,8 +2104,13 @@ class Store:
                     [
                         (artifact_id, first + i, a, t, anchor, key_hash, args["now"], written)
                         + ("waiting" if for_agent else None,)
-                        for i, (a, t, anchor, written) in enumerate(items)
+                        for i, (a, t, anchor, written, _) in enumerate(items)
                     ],
+                )
+                db.executemany(
+                    "INSERT INTO comment_pin_origins (artifact_id,n,version_id) VALUES (?,?,?)",
+                    [(artifact_id, first + i, version) for i, (_, _, anchor, _, version) in enumerate(items)
+                     if anchor is not None and version is not None],
                 )
                 touched.update(range(first, last + 1))
             db.executemany(
@@ -1947,6 +2158,9 @@ class Store:
             db.executemany("DELETE FROM drafts WHERE rowid = ?", [(d[0],) for d in drafts])
             if submission is not None:
                 submission.record(db, artifact_id, fingerprint, args["now"], touched)
+                if staged_finish:
+                    db.execute("UPDATE review_finish_requests SET state='published',text=NULL "
+                               "WHERE artifact_id=? AND request_id=?", (artifact_id, submission.request_id))
             return self._published_threads(db, args, touched)
 
     @staticmethod

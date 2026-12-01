@@ -196,7 +196,7 @@
 
   // The pin `key` at (x, y): an existing button is moved, and only what
   // changed is set, so a lit pin's pulse does not start over.
-  function pinAt(key, label, badgeName, x, y, ...classes) {
+  function pinAt(key, label, badgeName, history, x, y, ...classes) {
     let b = drawn.get(key);
     if (!b) {
       b = document.createElement("button");
@@ -212,13 +212,16 @@
     if (y < lit) classes.push("down");
     const className = ["pin", ...classes].filter(Boolean).join(" ");
     if (b.className !== className) b.className = className;
-    if (b.dataset.label !== label || b.dataset.badge !== badgeName) {
+    const tag = pinMarks.historyTagText(history);
+    if (b.dataset.label !== label || b.dataset.badge !== badgeName || b.dataset.history !== tag) {
       b.dataset.label = label;
       b.dataset.badge = badgeName;
+      b.dataset.history = tag;
       b.replaceChildren(inside(label));
-      // The star is a picture: the button says what it is.
-      b.setAttribute("aria-label", pinMarks.nameOf(label));
+      // The label says what the mark and the version count mean.
+      b.setAttribute("aria-label", pinMarks.nameOf(label, history));
       if (badgeName) b.append(badge(badgeName));
+      if (tag) b.append(pinMarks.historyTag(tag));
     }
     if (b.style.left !== `${x}px`) b.style.left = `${x}px`;
     if (b.style.top !== `${y}px`) b.style.top = `${y}px`;
@@ -231,6 +234,7 @@
     const missing = [];
     // Of the missing, those whose element is there but not shown.
     const hidden = [];
+    const spots = new Map();
     let fresh = null;
     for (const p of pins) {
       const at = located(p.anchor, p.key);
@@ -242,13 +246,17 @@
         if ((el && el.isConnected) || elsewhere) hidden.push(p.key);
         continue;
       }
-      pinAt(p.key, p.label, p.badge, at.x, at.y, TONES[p.tone], p.fill !== "solid" && p.fill, p.lit && "lit");
+      pinAt(p.key, p.label, p.badge, p.history, at.x, at.y, TONES[p.tone], p.fill !== "solid" && p.fill, p.lit && "lit");
       shown.add(p.key);
+      // Keep the supplementary label off a local marked element. A whole
+      // page or section isn't a control we can fit a note around.
+      if (p.history && at.r.height < innerHeight / 2) spots.set(p.key, at.r);
       if (p.key === "new") fresh = at.el;
     }
     for (const [key, b] of drawn) {
       if (!shown.has(key)) { b.remove(); drawn.delete(key); }
     }
+    pinMarks.fitHistory(drawn.values(), { left: 0, top: 0, right: innerWidth, bottom: innerHeight }, spots);
     outline(draftBox, fresh);
     outline(hoverBox, picking && hovered);
     const report = JSON.stringify([missing, hidden]);
@@ -552,13 +560,15 @@
         .map((p) => ({ key: p.key, label: p.label, anchor: p.anchor,
           tone: Object.prototype.hasOwnProperty.call(TONES, p.tone) ? p.tone : "other",
           fill: FILLS.includes(p.fill) ? p.fill : "solid",
-          badge: Object.prototype.hasOwnProperty.call(BADGES, p.badge) ? p.badge : "", lit: p.lit === true }));
+          badge: Object.prototype.hasOwnProperty.call(BADGES, p.badge) ? p.badge : "", lit: p.lit === true,
+          history: p.history }));
       // How they look (the viewer's Settings): large, whose by shape too,
       // and the dot's colour. Set even when red, so the page's own --dot,
       // inherited into the layer, is never used.
       layer.classList.toggle("pins-big", m.big === true);
       layer.classList.toggle("pins-shaped", m.shaped === true);
       layer.style.setProperty("--dot", dotColour(m.dot));
+      layer.style.setProperty("--pin-text-scale", m.textSize === "larger" ? "1.3" : m.textSize === "normal" ? "1" : "1.15");
       hold = m.hold !== false;
       schedule(true);
     } else if (m.type === "show" && isKey(m.key)) {

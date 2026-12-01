@@ -36,7 +36,7 @@ Windows. Below, `run` means `uv run` if uv is installed, otherwise `python3`
    If your harness has no skills, copy the folder to `~/.agents/skills/` and add
    this line to your global instructions file (`AGENTS.md` or what your
    harness reads):
-   `To share a file as a link, follow ~/.agents/skills/agent-artifacts/SKILL.md.`
+   `To share a file as a link or handle feedback or review notes on it, follow ~/.agents/skills/agent-artifacts/SKILL.md.`
 
 3. Save the key. Pass the two lines the person gave you on stdin, not as
    arguments, so the key stays out of the process list:
@@ -151,9 +151,11 @@ The key is not in the skill folder, so replacing the folder keeps it. Run
    see it: for a plain folder, compare `agent-artifacts.old` with the new
    one (`SKILL.md`, `admin.md`, the scripts); for a clone, run
    `git -C <clone> log --oneline ORIG_HEAD..HEAD -- skill/`. The
-   version is the date of the last change, so treat it as a hint. Then delete
-   `agent-artifacts.old` and the temporary clone. Some harnesses load a
-   changed skill only after a restart; say so if yours does.
+   version is a date, not a unique revision. For a same-day or instructions-only
+   update, verify the installed `SKILL.md` against the fetched copy even if the
+   CLI version did not change. Then delete `agent-artifacts.old` and the
+   temporary clone. Some harnesses load a changed skill only after a restart;
+   say so if yours does.
 
 ## Deploy
 

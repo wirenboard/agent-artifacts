@@ -89,14 +89,17 @@ def test_upgrade_keeps_a_pending_cabinet_deletion(tmp_path, monkeypatch):
         account_only.setattr(store_module, "_MIGRATIONS", migrations[:8])
         old = Store(tmp_path, max_total_bytes=30, clock=lambda: 100)
         _, account, owner = claim(old, "owner")
-        artifact = put(old)
+        artifact_id = "a" * 22
         with old._conn(write=True) as db:
+            db.execute("INSERT INTO artifacts (id, owner, name, title, kind, size, created_at, expires_at) "
+                       "VALUES (?, 'owner', 'a.md', 'a.md', 'md', 5, 100, 200)", (artifact_id,))
             db.execute("INSERT INTO account_deletions VALUES (?, ?, ?, NULL, ?, 1, 100, 160)",
-                       ("D" * 22, account, artifact.id, artifact.title))
+                       ("D" * 22, account, artifact_id, "a.md"))
+        old.storage.file_path(artifact_id).write_bytes(b"xxxxx")
     upgraded = Store(tmp_path, max_total_bytes=30, clock=lambda: 120)
-    assert upgraded.get_with_drive(artifact.id) is None and upgraded.purge_expired() == 0
+    assert upgraded.get_with_drive(artifact_id) is None and upgraded.purge_expired() == 0
     assert upgraded.trash.undo("D" * 22, **owner) == "restored"
-    restored, reference = upgraded.get_with_drive(artifact.id)
-    assert restored.id == artifact.id and reference is None
-    with upgraded.storage.open(artifact.id) as content:
+    restored, reference = upgraded.get_with_drive(artifact_id)
+    assert restored.id == artifact_id and reference is None
+    with upgraded.storage.open(artifact_id) as content:
         assert content.read() == b"xxxxx"

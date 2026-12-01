@@ -87,6 +87,32 @@ def test_setup_upload_and_new_key(server):
     assert code == 1 and "unauthorized" in err
 
 
+def test_cli_download_and_guarded_replace(server):
+    url, store, home = server
+    env = {"AGENT_ARTIFACTS_URL": url, "AGENT_ARTIFACTS_KEY": store.add_agent("alice")}
+    file = home / "source.png"
+    file.write_bytes(b"\x89PNG\r\n\x1a\n" + b"\x00" * 32)
+    code, out, error = cli(home, "upload", str(file), env=env)
+    assert code == 0, error
+    source = json.loads(out)
+    copy = home / "edit.png"
+    code, out, error = cli(home, "download", source["url"], "--output", str(copy), env=env)
+    assert code == 0, error
+    assert json.loads(out) == {"id": source["id"], "path": str(copy),
+                               "revision": source["revision"], "size": file.stat().st_size}
+    assert copy.read_bytes() == file.read_bytes()
+    copy.write_bytes(copy.read_bytes() + b"edited")
+    code, _, error = cli(home, "download", source["id"], "--output", str(copy), env=env)
+    assert code == 2 and "output already exists" in error and copy.read_bytes().endswith(b"edited")
+    replace = ("replace", source["id"], str(copy), "--if-revision", source["revision"])
+    code, out, error = cli(home, *replace, env=env)
+    assert code == 0, error
+    assert json.loads(out)["revision"] != source["revision"]
+    code, _, error = cli(home, *replace, env=env)
+    assert code == 1 and '"revision_conflict"' in error
+    assert not list(home.glob(".artifact-*"))
+
+
 def test_projects(server):
     url, store, home = server
     env = {"AGENT_ARTIFACTS_URL": url, "AGENT_ARTIFACTS_KEY": store.add_agent("alice")}
@@ -135,9 +161,18 @@ def test_setup_refuses_a_wrong_key(server):
     assert not (home / ".config" / "agent-artifacts" / "env").exists()
 
 
+def test_help_distinguishes_replies_from_claims_and_reports(tmp_path):
+    code, out, _ = cli(tmp_path, "--help")
+    assert code == 0
+    assert "Taking work is not a reply." in out
+    assert "answer in thread N, even after review closure" in out
+    for command in ("review-notes-update", "review-finalize"):
+        line = next(line for line in out.splitlines() if line.lstrip().startswith(command + " "))
+        assert "does not reply to threads" in line
+
+
 def test_help_admin_and_env_key(server):
     url, store, home = server
-    assert cli(home, "--help")[0] == 0
     code, out, _ = cli(home, "version")  # works without a key
     assert code == 0 and re.fullmatch(r"\d{4}-\d{2}-\d{2}\n", out)
     root = store.add_agent("root", admin=True)

@@ -51,6 +51,21 @@ unless another state takes precedence, or for an unread reply from a colleague.
 The [desktop review dot](components.md#desktop-review-attention) is a separate
 indicator on the viewer's controls, not a pin badge.
 
+## Earlier versions
+
+`v1 +6` beside a pin means it was placed on version 1 and its thread was
+recorded on six distinct later versions through the one shown. No label
+on the original version, when the origin is unknown, or without a later
+capture. This is not the number of replies or a new dot.
+
+The `.pin-history-tag` is a neutral text label, not a control. It follows
+Text without widening the pin, moving its point, taking focus or changing
+its touch target, author mark, or notification dot. Prefer the open side of
+the pin; raise the note if needed to clear the marked element. If it cannot
+fit clear of the edges, the spot, nearby pins and labels, leave it off the
+canvas. The pin's accessible name and the thread still say
+“From version 1 · 6 later versions”. A missing spot has only the thread.
+
 ## States
 
 | Comment | Tone | Fill | Mark | Badge |

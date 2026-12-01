@@ -4,9 +4,9 @@
     zoom.js, and Settings' text size enlarges the rest. Other pages, and the
     viewer of a file zoom.js does not zoom (SVG, PDF, archive), keep the
     browser's zoom. -#}
-<meta name="viewport" content="width=device-width, initial-scale=1, {% if viewer and kind.pin %}maximum-scale=1, user-scalable=no, {% endif %}interactive-widget=resizes-content">
+<meta name="viewport" content="width=device-width, initial-scale=1, {% if (viewer or history_view) and kind.pin %}maximum-scale=1, user-scalable=no, {% endif %}interactive-widget=resizes-content">
 <title>{{ title }}</title>
-{% if viewer or project %}<link rel="stylesheet" href="{{ static['pin.css'] }}">
+{% if viewer or project or history_view %}<link rel="stylesheet" href="{{ static['pin.css'] }}">
 {% endif %}
 <link rel="stylesheet" href="{{ static['site.css'] }}">
 <script src="{{ static['theme.js'] }}"></script>
@@ -24,12 +24,20 @@
 <script src="{{ static['links.js'] }}"></script>
 <script src="{{ static['zoom.js'] }}"></script>
 <script src="{{ static['comments-pins.js'] }}"></script>
+<script src="{{ static['marked.umd.js'] }}"></script>
+<script src="{{ static['comment-markdown.js'] }}"></script>
 <script src="{{ static['comments.js'] }}"></script>
 <script src="{{ static['float-tip.js'] }}"></script>
 <script src="{{ static['review-keys.js'] }}"></script>
 <script src="{{ static['viewer.js'] }}"></script>
 <script src="{{ static['menu-dialogs.js'] }}"></script>
 {% if in_project %}<script src="{{ static['project.js'] }}"></script>{% endif %}{% endif %}
+{% if history_view %}<script src="{{ static['pin-marks.js'] }}"></script>
+<script src="{{ static['comments-model.js'] }}"></script>
+<script src="{{ static['links.js'] }}"></script>
+<script src="{{ static['zoom.js'] }}"></script>
+<script src="{{ static['comments-pins.js'] }}"></script>
+<script src="{{ static['history-view.js'] }}"></script>{% endif %}
 {% if project %}<script src="{{ static['float-tip.js'] }}"></script>
 <script src="{{ static['viewer.js'] }}"></script>
 <script src="{{ static['menu-dialogs.js'] }}"></script>

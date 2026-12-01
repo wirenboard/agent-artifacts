@@ -75,10 +75,11 @@ class ReviewSubmission:
                 raise SubmissionConflict
             return version[0], json.loads(existing[1])
         if self.closing and db.execute(
-            "SELECT 1 FROM review_submissions WHERE artifact_id=? AND closing=1 UNION ALL "
-            "SELECT 1 FROM review_documents d WHERE d.artifact_id=? AND NOT EXISTS ("
+            "SELECT 1 FROM review_submissions WHERE artifact_id=? AND closing=1 AND reopened_after IS NULL UNION ALL "
+            "SELECT 1 FROM review_documents d WHERE d.artifact_id=? AND EXISTS ("
             "SELECT 1 FROM review_operations o WHERE o.artifact_id=d.artifact_id "
-            "AND o.kind='round' AND o.operation_key LIKE 'notes-%') LIMIT 1",
+            "AND ((o.kind='close' AND substr(o.operation_key,1,8)<>'browser-') "
+            "OR (o.kind='round' AND o.operation_key NOT LIKE 'notes-%'))) LIMIT 1",
             (artifact_id, artifact_id),
         ).fetchone() is not None:
             raise SubmissionConflict
@@ -89,10 +90,13 @@ class ReviewSubmission:
                          "VALUES (?,?,?,?,?,?,?)", (artifact_id, self.version_id, self.request_id, fingerprint,
                                                     self.closing, now, json.dumps(sorted(threads))))
         if self.closing:
-            threads = {n for (saved,) in db.execute("SELECT threads FROM review_submissions WHERE artifact_id=?", (artifact_id,))
-                       for n in json.loads(saved)}
-        elif not threads or db.execute("SELECT 1 FROM review_submissions WHERE artifact_id=? AND closing=1",
-                                       (artifact_id,)).fetchone():
+            threads = {n for (saved,) in db.execute(
+                "SELECT threads FROM review_submissions WHERE artifact_id=? AND sequence>COALESCE(("
+                "SELECT MAX(reopened_after) FROM review_submissions WHERE artifact_id=? AND closing=1 AND sequence<?),0)",
+                (artifact_id, artifact_id, row.lastrowid),
+            ) for n in json.loads(saved)}
+        elif not threads or db.execute("SELECT 1 FROM review_submissions WHERE artifact_id=? "
+                                       "AND closing=1 AND reopened_after IS NULL", (artifact_id,)).fetchone():
             return  # no notes for an empty round or discussion after closure
         # Comments/replies are append-only in discussion (a whole thread can
         # be deleted). Keep just the reply boundary and decisions, not copies
@@ -106,21 +110,41 @@ class ReviewSubmission:
                    (json.dumps(evidence, sort_keys=True), row.lastrowid))
 
 
+def review_close_for_owner(db: sqlite3.Connection, artifact_id: str, subject: str, *,
+                           only_active: bool = True) -> str | None:
+    row = db.execute(
+        "SELECT s.request_id FROM visible_artifacts a JOIN drive_refs d ON d.artifact_id=a.id "
+        "JOIN account_agents own ON own.agent=a.owner JOIN human_accounts h ON h.id=own.account_id "
+        "JOIN review_submissions s ON s.artifact_id=a.id AND s.closing=1 "
+        "JOIN drive_versions v ON v.version_id=s.version_id AND v.file_id=d.file_id "
+        "WHERE a.id=? AND h.google_subject=? AND a.project IS NOT NULL AND a.expires_at IS NULL "
+        "AND (?=0 OR s.reopened_after IS NULL) "
+        "AND (EXISTS (SELECT 1 FROM review_finish_requests f WHERE f.artifact_id=s.artifact_id "
+        "AND f.request_id=s.request_id AND f.state='published') OR EXISTS (SELECT 1 FROM review_operations o "
+        "WHERE o.artifact_id=s.artifact_id AND o.operation_key LIKE 'notes-%' AND o.confirmed_at IS NOT NULL)) "
+        "ORDER BY s.sequence DESC LIMIT 1",
+        (artifact_id, subject, only_active),
+    ).fetchone()
+    return row[0] if row else None
+
+
 def browser_state(db: sqlite3.Connection, artifact_id: str, subject: str, *, read_only: bool) -> str | None:
     """Use only after checking the viewer's access to the artifact."""
     row = db.execute(
         "SELECT EXISTS (SELECT 1 FROM account_agents own JOIN human_accounts h ON h.id=own.account_id "
         "WHERE own.agent=a.owner AND h.google_subject=?), "
-        "EXISTS (SELECT 1 FROM review_submissions s WHERE s.artifact_id=a.id AND s.closing=1), "
+         "c.sequence IS NOT NULL, "
         "o.sequence IS NOT NULL, CASE WHEN o.confirmed_at IS NOT NULL THEN d.doc_id END, "
         "CASE WHEN EXISTS (SELECT 1 FROM review_operations n WHERE n.artifact_id=d.artifact_id "
-        "AND n.kind='round' AND n.operation_key LIKE 'notes-%' AND n.confirmed_at IS NOT NULL) THEN d.doc_id END, "
+        "AND (n.operation_key LIKE 'notes-%' OR n.kind='close') AND n.confirmed_at IS NOT NULL) THEN d.doc_id END, "
         "EXISTS (SELECT 1 FROM review_submissions s WHERE s.artifact_id=a.id AND s.closing=0 "
         "AND s.evidence IS NOT NULL AND NOT EXISTS (SELECT 1 FROM review_operations n WHERE n.artifact_id=a.id "
         "AND n.operation_key='notes-' || s.request_id AND n.confirmed_at IS NOT NULL)) "
         "FROM visible_artifacts a JOIN drive_refs r ON r.artifact_id=a.id "
         "LEFT JOIN review_documents d ON d.artifact_id=a.id AND d.file_id=r.file_id "
+        "LEFT JOIN review_submissions c ON c.artifact_id=a.id AND c.closing=1 AND c.reopened_after IS NULL "
         "LEFT JOIN review_operations o ON o.artifact_id=d.artifact_id AND o.kind='close' "
+        "AND (o.operation_key='browser-' || c.request_id OR substr(o.operation_key,1,8)<>'browser-') "
         "WHERE a.id=? AND a.project IS NOT NULL AND a.expires_at IS NULL",
         (subject, artifact_id),
     ).fetchone()
@@ -133,6 +157,13 @@ def browser_state(db: sqlite3.Connection, artifact_id: str, subject: str, *, rea
     if notes_id:
         return status + (":updating:" if notes_pending else ":notes:") + notes_id
     return status + ":updating" if notes_pending else status
+
+
+_FIRST_PENDING_CLOSE = (
+    "SELECT MIN(c.sequence) FROM review_submissions c WHERE c.artifact_id=s.artifact_id AND c.closing=1 "
+    "AND NOT EXISTS (SELECT 1 FROM review_operations o WHERE o.artifact_id=c.artifact_id "
+    "AND o.operation_key='browser-' || c.request_id AND o.confirmed_at IS NOT NULL)"
+)
 
 
 def pending_closures(db: sqlite3.Connection, owner: str, *, artifact_id: str | None = None,
@@ -148,10 +179,13 @@ def pending_closures(db: sqlite3.Connection, owner: str, *, artifact_id: str | N
         "WHERE a.owner=:owner AND a.expires_at IS NULL "
         "AND ((:artifact IS NOT NULL AND a.id=:artifact) OR (:project IS NOT NULL AND a.project=:project)) "
         "AND NOT EXISTS (SELECT 1 FROM review_operations o WHERE o.artifact_id=a.id "
-        "AND o.kind='close' AND o.confirmed_at IS NOT NULL) ORDER BY s.sequence",
+        "AND o.operation_key='browser-' || s.request_id AND o.confirmed_at IS NOT NULL) ORDER BY s.sequence",
         {"owner": owner, "artifact": artifact_id, "project": project_id},
     ).fetchall()
-    return dict(rows)
+    found = {}
+    for artifact, request in rows:
+        found.setdefault(artifact, request)
+    return found
 
 
 def pending_notes(db: sqlite3.Connection, owner: str, *, artifact_id: str | None = None,
@@ -167,7 +201,8 @@ def pending_notes(db: sqlite3.Connection, owner: str, *, artifact_id: str | None
         "WHERE a.owner=:owner AND a.expires_at IS NULL AND s.closing=0 AND s.evidence IS NOT NULL "
         "AND ((:artifact IS NOT NULL AND a.id=:artifact) OR (:project IS NOT NULL AND a.project=:project)) "
         "AND NOT EXISTS (SELECT 1 FROM review_operations o WHERE o.artifact_id=a.id AND o.confirmed_at IS NOT NULL "
-        "AND (o.operation_key='notes-' || s.request_id OR o.kind='close')) ORDER BY s.sequence",
+        "AND o.operation_key='notes-' || s.request_id) "
+        f"AND s.sequence<COALESCE(({_FIRST_PENDING_CLOSE}), 9223372036854775807) ORDER BY s.sequence",
         {"owner": owner, "artifact": artifact_id, "project": project_id},
     )
     for artifact, request in rows:
@@ -213,7 +248,8 @@ def next_notes_source(db: sqlite3.Connection, artifact_id: str, owner: str, orig
         "WHERE a.id=? AND a.owner=? AND a.project IS NOT NULL AND a.expires_at IS NULL "
         "AND s.closing=0 AND s.evidence IS NOT NULL "
         "AND NOT EXISTS (SELECT 1 FROM review_operations o WHERE o.artifact_id=a.id AND o.confirmed_at IS NOT NULL "
-        "AND (o.operation_key='notes-' || s.request_id OR o.kind='close')) "
+        "AND o.operation_key='notes-' || s.request_id) "
+        f"AND s.sequence<COALESCE(({_FIRST_PENDING_CLOSE}), 9223372036854775807) "
         "ORDER BY s.sequence LIMIT 1", (artifact_id, owner),
     ).fetchone()
     if row is None:
@@ -223,16 +259,24 @@ def next_notes_source(db: sqlite3.Connection, artifact_id: str, owner: str, orig
             "threads": json.loads(threads)}
 
 
-def close_source(db: sqlite3.Connection, artifact_id: str, owner: str, origin: str) -> dict | None:
-    """The ordered rounds through the single, authenticated closing publication."""
+def close_source(db: sqlite3.Connection, artifact_id: str, owner: str, origin: str,
+                 closure_id: str | None = None) -> dict | None:
+    """Return one review cycle, preferring the oldest unrecorded close."""
     rows = db.execute(
+        "WITH chosen AS (SELECT c.* FROM review_submissions c "
+        "LEFT JOIN review_operations o ON o.artifact_id=c.artifact_id AND o.operation_key='browser-' || c.request_id "
+        "WHERE c.artifact_id=? AND c.closing=1 AND (? IS NULL OR c.request_id=?) "
+        "ORDER BY o.confirmed_at IS NOT NULL, CASE WHEN o.confirmed_at IS NULL THEN c.sequence ELSE -c.sequence END "
+        "LIMIT 1) "
         "SELECT c.request_id,c.published_at,c.version_id,s.version_id,s.threads "
         "FROM visible_artifacts a JOIN drive_refs r ON r.artifact_id=a.id "
-        "JOIN review_submissions c ON c.artifact_id=a.id AND c.closing=1 "
+        "JOIN chosen c ON c.artifact_id=a.id "
         "JOIN review_submissions s ON s.artifact_id=a.id AND s.sequence<=c.sequence "
+        "AND s.sequence>COALESCE((SELECT MAX(prev.reopened_after) FROM review_submissions prev "
+        "WHERE prev.artifact_id=a.id AND prev.closing=1 AND prev.sequence<c.sequence),0) "
         "JOIN drive_versions v ON v.version_id=s.version_id AND v.file_id=r.file_id "
-        "WHERE a.id=? AND a.owner=? AND a.project IS NOT NULL AND a.expires_at IS NULL ORDER BY s.sequence",
-        (artifact_id, owner),
+        "WHERE a.owner=? AND a.project IS NOT NULL AND a.expires_at IS NULL ORDER BY s.sequence",
+        (artifact_id, closure_id, closure_id, owner),
     ).fetchall()
     if not rows:
         return None

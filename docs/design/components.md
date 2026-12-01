@@ -52,6 +52,10 @@ the project page keeps the fan.
 | 5 | Open separately | when the raw origin is set | same | — | — |
 | 6 | Share… | yes | yes | yes | yes |
 | 7 | Settings… | yes | yes | yes | yes |
+| 8 | Account | when accounts are enabled | same | same | same |
+
+**Account** opens the account page in a new tab. The original file or
+project stays open, including any text being typed in the comments panel.
 
 Show comments opens the panel without enabling placement. **Add comment**
 starts or stops placement and is checked while active. The desktop menu
@@ -121,6 +125,11 @@ In the desktop viewer it sits at the bottom left, beside the panel.
 | info | as above | 2.6 s (2.5 s from the menu and the project page) |
 | with Undo | **Undo** at the right, 600, `--blue` lightened (60% with white) | at least 5 s |
 | error | `--red-fill` background; Undo is white when offered | Most feedback errors: 8 s; menu and project: 10 s; refused name: 6 s |
+| Workspace session | orange text on `--ink`, with an underlined **Sign in** or **Reload page** action | until navigation |
+
+The session notice reuses the toast action's visible size, touch target and
+keyboard focus. When the current form has unsent text, the action opens a
+new tab and the notice asks the person to copy that text.
 
 In the account, deletion uses the same toast box and **Undo**, pinned at the
 top centre in both layouts without covering the heading on arrival. Start with
@@ -138,6 +147,8 @@ toast sits under the scrim.
 
 "The file was updated" + **Show** (`--blue-fill` pill, white 600, radius 16). Toast
 colours, radius 14, centred just under the header; `role="status"`.
+After **Show**, temporary viewer request failures keep this banner and
+retry in the background without a toast.
 
 ## Buttons
 
@@ -185,14 +196,18 @@ On a phone every title line ends with the fold button (⌄).
 | View | Holds | Footer (phone) |
 | --- | --- | --- |
 | strip | one line, see below | — |
-| list | title "Comments · N" (or "No comments yet"), groups, "+ About the whole file" in comment mode; Workspace review notes status and verified link | Finish review… where eligible; Review drafts · N with drafts |
-| item | navigation, one comment as a chat or one draft, then "Others" with the rest when pulled to full | reply field; Review drafts · N with drafts |
+| list | title "Comments · N" (or "No comments yet"), groups, "+ About the whole file" in comment mode outside Workspace reviews; Workspace review notes status and verified link | Finish review… where eligible; Review drafts · N with drafts |
+| item | navigation, one comment as a chat or one draft, then "Others" with the rest when pulled to full | reply field where available; Finish review… where eligible; Review drafts · N with drafts |
 | compose | caption "New draft" (or "New draft · about the whole file"), field with send | the field itself, so it stays above the keyboard |
 | draft preview | title "Review drafts · N", Not decided yet, In this review, general comment field | Send to agent / Only publish, Back, Send comments / Publish comments |
 | finish | title "Finish review", open comments, drafts to publish, optional final note | Back, Finish review |
 
 **Add comment** sits next to the list title. It is primary if there are no
-drafts; while placing pins it has a blue inset outline and `aria-pressed`.
+drafts. During placement the same button says **Stop adding comments** and
+uses the plain sheet-button style; the keyboard hint changes from `C` to
+`Esc` on a computer with a fine pointer. It is also available in the title
+area of a selected comment or new draft while placing pins. The title and
+actions can wrap. Stopping leaves the input and the panel in place.
 With drafts, **Review drafts** is the primary action at the bottom right of
 the list or thread on both layouts. **Discard** in a new draft offers Undo.
 
@@ -215,7 +230,7 @@ list at middle height; drag: the sheet follows the finger.
 | N drafts | the person has drafts; **Finish review** (primary) at the right |
 | N in progress | sent to the agent and not answered, and no drafts |
 | N comments | none of the above |
-| Tap a spot to comment. / Click a spot to comment. | active placement on a folded narrow sheet, next to the pressed Add comment control instead of counts |
+| Tap a spot to comment. / Click a spot to comment. | active placement on a folded narrow sheet, next to Stop adding comments instead of counts |
 | No comments yet | no comments otherwise |
 | › | at the end on a phone when there is no Finish review |
 
@@ -275,14 +290,33 @@ last).
 | Own draft | `--tint`, "Your draft" + time, text, Edit / Delete; editing: field, Save (primary), Cancel |
 | Reply field | pill field in the footer: "Reply to the agent…", "Add a reply…" or "Reply to {name}…"; not shown on a rejected comment or with an accept draft |
 
+On a phone, editing a saved comment draft puts the editor across the sheet,
+below its author line. The middle sheet caps the field and scrolls long text
+inside it. Pull the sheet fully open to give the field the remaining height,
+with **Save** and **Cancel** below it. The same field keeps its text and
+selection when the sheet changes height.
+
+Published comments and replies render basic Markdown in the item view.
+Links use the message's size and wrap with the text; underline them in
+`--blue`, reuse the sheet's focus outline and open them in a new tab to
+keep the discussion in place. List rows and unsubmitted drafts stay plain
+text; a row is a button, not a group of links. Keep the same compose field.
+
 An agent-authored proposal says "Awaiting approval" and offers only **✓ Accept**
 when it can be approved. Approval keeps the thread and its pin. It does not
 send work to the agent unless the same review sends a reply.
 
+The phone grip expands the active new draft, saved draft edit, general
+comment, or final note. The field uses the available width and height,
+and actions remain reachable above the keyboard. Resizing keeps focus,
+selection, and text.
+
 ### Compose
 
 On a narrow screen the 16 px field is a pill (radius 20) with the round send
-arrow inside. In the open sheet it grows up to 15% of the available viewport
+arrow inside. For Workspace reviews, write about the whole file on the
+review screen. **Review drafts** is available with zero drafts for a note
+by itself. In the open sheet it grows up to 15% of the available viewport
 height, but is at least 40 px before Text scaling. With a hardware keyboard,
 Enter sends and Shift+Enter inserts a newline; on touch, Enter inserts a newline
 and the arrow sends.
@@ -311,12 +345,20 @@ field disables send. Focus matches the [plain field](#text-fields).
 | Footer | Send to agent / Only publish; Back and primary Send comments / Publish comments, disabled with nothing to send |
 
 The linked owner of an eligible open Workspace review has a separate
-**Finish review…** action even without drafts. It opens a confirmation in
-this panel, with an optional final note and counts for open comments and
+**Finish review…** action even without drafts. In the list and the selected
+comment or draft, it uses the left slot of the footer action row. **Review
+drafts** uses the right slot. **Add comment** is a secondary action alongside
+**Comments** in the Workspace panel header. Finish review opens in the same panel with an
+optional final note and counts for open comments and
 unpublished drafts. **Finish review** publishes those drafts without
-requesting edits. Back restores the opener, note and recipient choice.
+requesting edits. Back restores the opener, note and recipient choice. The
+close toast offers **Undo** for ten seconds. After publishing, **Reopen
+review** uses the right slot, or the left slot when there are new drafts to
+review. Reopening retains the earlier exact version links and notes.
 The discussion shows **Read review notes** after the first verified write;
-a pending update or outcome does not hide the verified link.
+a pending update or outcome does not hide the verified link. Long review
+notes scroll within the field in the middle sheet. Pulling the grip up grows
+the field with the sheet and retains the cursor.
 
 The main list and both confirmation views share two fixed footer slots. The
 visible action boxes are 48 CSS px high at every Text size, on phone and
@@ -324,6 +366,22 @@ computer. An empty slot or changed label does not move the other slot.
 While typing the general comment the recipient control is out of the way.
 The name dialog appears at the first publication, not when starting placement
 or saving drafts. Dismissing it publishes nothing.
+
+### Read-only history
+
+In a Drive file, **Versions** in the viewer menu opens the displayed exact
+version in a new tab, leaving the current discussion and drafts in place.
+The history view reuses the file frame and the comments panel on desktop
+and sheet on phones. **Versions** is expanded. **Comments** is also expanded
+when the selected version has recorded discussion; selecting a pin opens
+that group again if it was folded. The selected row and latest version are
+marked separately. A long version list scrolls within its own focusable
+region so the selected version's discussion does not start below it. **Open latest** and **Show on file** use the compact
+sheet `.btn` (32 px before Text scaling, with its larger touch target), not
+the review footer size. The comments and their pins are read-only and tied
+to the displayed file. Stack the comment and its captured replies as
+separate `.msg` rows, including in the phone sheet. The history view has no
+draft, reply or send control.
 
 ## Project page
 

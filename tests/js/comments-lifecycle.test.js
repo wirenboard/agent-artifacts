@@ -73,7 +73,8 @@ test('viewport token falls back to vh without dynamic viewport support or JS ove
   assert.match(css, /--viewport-height:\s*100vh/);
   assert.match(css, /@supports\s*\(height:\s*100dvh\)\s*\{\s*:root\s*\{\s*--viewport-height:\s*100dvh/);
   assert.match(css, /body\s*\{\s*height:\s*var\(--visual-height,\s*var\(--viewport-height\)\)/);
-  assert.equal((css.match(/var\(--visual-height,\s*var\(--viewport-height\)\)/g) || []).length, 3);
+  assert.match(css, /\.msg\.editing-draft textarea[^}]*max-height:[^;]*var\(--visual-height,\s*var\(--viewport-height\)\)/);
+  assert.equal((css.match(/var\(--visual-height,\s*var\(--viewport-height\)\)/g) || []).length, 4);
   assert.doesNotMatch(css, /var\(--visual-height,\s*100dvh\)/);
 });
 
@@ -135,7 +136,7 @@ test('pending server count retains draft and Review drafts in the strip', () => 
     const stripText = { replaceChildren(...nodes) { this.textContent = nodes.join(''); } };
     const strip = { children: [stripText], append(node) { this.children.push(node); } };
     const context = { S: { loaded: false, comments: [], view: 'list' }, sheet: { dataset: { count: String(count) } },
-      stripText, strip, desk: { matches: false }, reviewCount: () => review,
+      finishPending: () => false, stripText, strip, desk: { matches: false }, reviewCount: () => review,
       groupCounts: () => ({}), button: text => text, el: (_, __, text) => text,
       toggle: { classList: { toggle() {} }, setAttribute() {} }, $: () => null, document: { querySelector: () => null } };
     vm.runInNewContext(part('  function renderStrip()', '  const views ='), context);
@@ -156,7 +157,7 @@ test('comment attention follows Need you rather than draft or total counts', () 
     }
     const stripText = { replaceChildren() {} };
     const context = { S: { loaded: true, comments: [], view: 'list' }, sheet: { dataset: {} },
-      stripText, strip: { children: [stripText], append() {} }, desk: { matches: desktop },
+      finishPending: () => false, stripText, strip: { children: [stripText], append() {} }, desk: { matches: desktop },
       reviewCount: () => 3, groupCounts: () => ({ need, agent: 5 }), button: text => text,
       el: (_, __, text) => text, toggle, $: id => id === 'float-button' ? floating : null, document: { querySelector: () => menu } };
     vm.runInNewContext(part('  function renderStrip()', '  const views ='), context);
@@ -195,7 +196,7 @@ test('report readiness alone redraws the existing discussion and only then links
   const rendered = [];
   const context = { S: { loaded: true, comments: [], reviewState: 'pending' },
     document: { visibilityState: 'visible', activeElement: null }, fields: {},
-    pollStopped: false, sending: false, generation: 0, pollSeq: 0,
+    pollStopped: false, sending: false, generation: 0, pollSeq: 0, finishPending: () => false,
     fetchComments: async () => ({ comments: [], reviewState: 'ready:example-id' }),
     render: () => rendered.push(context.reviewResultNote()),
     el: (tag, cls, text) => ({ tag, text, append(node) { this.link = node; } }) };

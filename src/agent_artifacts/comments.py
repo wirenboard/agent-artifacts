@@ -16,6 +16,7 @@ import json
 import re
 import unicodedata
 from collections.abc import Awaitable, Callable
+from dataclasses import asdict
 
 from starlette.concurrency import run_in_threadpool
 from starlette.requests import Request
@@ -24,6 +25,7 @@ from starlette.routing import Route
 
 from . import kinds
 from .api import ApiError, error, iso, json_body, on_api_error, require_agent
+from .pin_history import pin_history
 from .review_submissions import ReviewSubmission, SubmissionConflict, SubmissionUnavailable, pending_closures, pending_notes
 from .store import (
     ANSWERED,
@@ -74,6 +76,11 @@ def comment_routes(store: Store, *, drive_viewer: bool = False, versioned_review
             raise _no_artifact()
         return kinds.get(a.kind)
 
+    def marks_for(artifact_id: str, version: str) -> dict:
+        with store._conn() as db:
+            db.execute("BEGIN")
+            return pin_history(db, artifact_id, version)
+
     async def public_list(request: Request) -> Response:
         # A missing or malformed key here only means no comment is "mine".
         key = _author_key(request, required=False)
@@ -82,8 +89,12 @@ def comment_routes(store: Store, *, drive_viewer: bool = False, versioned_review
         if found is None:
             raise _no_artifact()
         updated_at, comments = found
-        response = _updated(_answer([_json(c) for c in comments]), updated_at)
         identity = getattr(request.state, "workspace_identity", None)
+        shown = request.query_params.get("version", "")
+        marks = (await run_in_threadpool(marks_for, artifact_id, shown)
+                 if drive_viewer and identity is not None and _AUTHOR_KEY_RE.fullmatch(shown) else {})
+        records = [_json(c) | ({"pin_history": asdict(marks[c.n])} if c.n in marks else {}) for c in comments]
+        response = _updated(_answer(records), updated_at)
         if drive_viewer and identity is not None:
             version_id = await run_in_threadpool(store.current_drive_version_id, artifact_id)
             if version_id is not None:
@@ -93,6 +104,13 @@ def comment_routes(store: Store, *, drive_viewer: bool = False, versioned_review
                                             read_only=read_only)
             if state is not None:
                 response.headers["X-Review-State"] = state
+            finishing = await run_in_threadpool(store.review_finish, artifact_id, key)
+            if finishing is not None:
+                response.headers["X-Review-Finish"] = f"{finishing['state']}:{finishing['id']}:{finishing['undo_ms']}"
+            if not read_only:
+                closure = await run_in_threadpool(store.reopenable_review, artifact_id, identity.subject)
+                if closure is not None:
+                    response.headers["X-Review-Reopen"] = closure
         return response
 
     async def project_summary(request: Request) -> Response:
@@ -111,7 +129,7 @@ def comment_routes(store: Store, *, drive_viewer: bool = False, versioned_review
             if found is None:
                 raise _no_artifact()
             return _answer([_draft_json(d) for d in found])
-        data = await json_body(request, {"author", "kind", "of", "text", "anchor"})
+        data = await json_body(request, {"author", "kind", "of", "text", "anchor", "version"})
         author = _workspace_author(request) or _draft_author(data)
         kind = data.get("kind", "comment")
         if kind not in DRAFT_KINDS:
@@ -119,14 +137,25 @@ def comment_routes(store: Store, *, drive_viewer: bool = False, versioned_review
         # A comment takes text and an optional anchor; a reply, the comment
         # it is about and text; a decision, only the comment.
         fields = {
-            "comment": ({"text"}, {"anchor"}),
+            "comment": ({"text"}, {"anchor", "version"}),
             "reply": ({"of", "text"}, set()),
         }.get(kind, ({"of"}, set()))
         needed, optional = fields
         if not needed <= set(data) - {"author", "kind"} <= needed | optional:
             raise ApiError(400, "bad_request", f"a {kind} draft takes {sorted(needed | optional)}")
         text = _text(data["text"]) if "text" in data else ""
-        anchor = _anchor(data.get("anchor"), artifact_kind(artifact_id).pin)
+        version = data.get("version")
+        if "version" in data:
+            if (not drive_viewer or not _workspace_author(request) or data.get("anchor") is None
+                    or not isinstance(version, str) or not _AUTHOR_KEY_RE.fullmatch(version)):
+                raise ApiError(400, "bad_request", "version is only for a pin on a displayed Drive version")
+            snapshot = await run_in_threadpool(store.get_drive_version, artifact_id, version)
+            if snapshot is None:
+                raise ApiError(409, "review_unavailable", "the displayed version is not available")
+            kind_for_pin = kinds.get(snapshot[0].kind)
+        else:
+            kind_for_pin = artifact_kind(artifact_id)
+        anchor = _anchor(data.get("anchor"), kind_for_pin.pin)
         of_n = _of(data["of"]) if "of" in data else None
         draft = await _adding(
             functools.partial(
@@ -138,6 +167,7 @@ def comment_routes(store: Store, *, drive_viewer: bool = False, versioned_review
                 anchor=anchor,
                 kind=kind,
                 of_n=of_n,
+                pin_version=version,
             )
         )
         if draft is None:
@@ -203,7 +233,7 @@ def comment_routes(store: Store, *, drive_viewer: bool = False, versioned_review
         artifact_id, key = request.path_params["id"], _author_key(request)
         identity_author = _workspace_author(request)
         required = set() if identity_author else {"author"}
-        allowed = {"author", "text", "agent"} | ({"submission"} if versioned_reviews else set())
+        allowed = {"author", "text", "agent"} | ({"submission", "undo"} if versioned_reviews else set())
         data = await json_body(request, allowed, required, reject_ambiguous=True)
         author = identity_author or _author(data)
         text = _text(data["text"]) if "text" in data else None
@@ -222,7 +252,15 @@ def comment_routes(store: Store, *, drive_viewer: bool = False, versioned_review
                     raise ApiError(400, "bad_request", "Finishing a review cannot request edits.")
                 if read_only:
                     raise ApiError(503, "drive_read_only", "Google Drive writes are paused.")
+        staged = _bool(data.get("undo", False), "undo")
+        if staged and (submission is None or not submission.closing):
+            raise ApiError(400, "bad_request", "Undo is available for closing reviews.")
         try:
+            if staged:
+                finishing = await run_in_threadpool(
+                    store.schedule_review_finish, artifact_id, key, author=author, text=text, submission=submission,
+                )
+                return _answer(finishing, 202)
             made = await run_in_threadpool(
                 store.publish, artifact_id, key, author=author, text=text, for_agent=for_agent,
                 submission=submission,
@@ -242,6 +280,42 @@ def comment_routes(store: Store, *, drive_viewer: bool = False, versioned_review
         if made is None:
             raise _no_artifact()
         return _answer([_json(c) for c in made], 201)
+
+    async def review_finish_item(request: Request) -> Response:
+        if not versioned_reviews or getattr(request.state, "workspace_identity", None) is None:
+            raise _no_artifact()
+        artifact_id, request_id = request.path_params["id"], request.path_params["request_id"]
+        key = _author_key(request)
+        if request.method == "GET":
+            found = await run_in_threadpool(store.review_finish, artifact_id, key, request_id)
+            if found is None:
+                raise _no_artifact()
+            return _answer(found)
+        try:
+            canceled = await run_in_threadpool(store.undo_review_finish, artifact_id, key, request_id)
+        except SubmissionUnavailable:
+            raise _no_artifact() from None
+        except SubmissionConflict:
+            raise ApiError(409, "review_conflict", "This review's Undo time has ended.") from None
+        return _answer(canceled)
+
+    async def reopen_review(request: Request) -> Response:
+        identity = getattr(request.state, "workspace_identity", None)
+        if not versioned_reviews or identity is None:
+            raise _no_artifact()
+        if read_only:
+            raise ApiError(503, "drive_read_only", "Google Drive writes are paused.")
+        data = await json_body(request, {"closure"}, {"closure"})
+        closure = data["closure"]
+        if not isinstance(closure, str) or not _AUTHOR_KEY_RE.fullmatch(closure):
+            raise ApiError(400, "bad_request", "Expected a review closure.")
+        try:
+            await run_in_threadpool(store.reopen_review, request.path_params["id"], identity.subject, closure)
+        except SubmissionUnavailable:
+            raise _no_artifact() from None
+        except SubmissionConflict:
+            raise ApiError(409, "review_conflict", "This review's closing round changed.") from None
+        return _answer({"state": "reopened"})
 
     async def owner_list(request: Request) -> Response:
         agent = require_agent(store, request)
@@ -350,6 +424,8 @@ def comment_routes(store: Store, *, drive_viewer: bool = False, versioned_review
         _route("/a/{id:artifact_id}/drafts/delete", drafts_delete, "POST"),
         _route("/a/{id:artifact_id}/drafts/{d}", draft_item, "PATCH", "DELETE"),
         _route("/a/{id:artifact_id}/review", review, "POST"),
+        _route("/a/{id:artifact_id}/review/reopen", reopen_review, "POST"),
+        _route("/a/{id:artifact_id}/review/finish/{request_id:artifact_id}", review_finish_item, "GET", "DELETE"),
         _route("/p/{id:artifact_id}/summary", project_summary, "GET"),
         _route("/api/v1/artifacts/{id:artifact_id}/comments", owner_list, "GET", "POST"),
         _route("/api/v1/artifacts/{id:artifact_id}/comments/{n}", owner_item, "PATCH", "DELETE"),

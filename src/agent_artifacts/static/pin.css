@@ -40,6 +40,15 @@
    page. */
 .bdg { position: absolute; right: -4px; top: -4px; width: 14px; height: 14px; border-radius: 50%;
   background: var(--dot, #de4f44); box-shadow: 0 0 0 2px #fff; pointer-events: none; }
+/* A pin from a known earlier version: a note, not another notification or
+   a target. Anchor, author mark, touch extension and dot stay unchanged. */
+.pin-history-tag { position:absolute; top:50%; transform:translateY(-50%); visibility:hidden;
+  color:#1c1c1e; background:#fff; border:1px solid #d1d1d6; border-radius:10px;
+  padding:3px 6px; white-space:nowrap; pointer-events:none;
+  font:600 calc(13px * var(--pin-text-scale, var(--ts, 1.15)))/1.2 system-ui,sans-serif; }
+.pin-history-tag[data-side="right"] { left:calc(100% + 12px); visibility:visible; }
+.pin-history-tag[data-side="left"] { right:calc(100% + 12px); visibility:visible; }
+.pin-history-tag[data-above] { top:-6px; transform:translateY(-100%); }
 /* Near the right or top edge the pin turns to stay in sight. */
 .pin.left { transform: translate(-100%, -100%); border-radius: 50% 50% 4px 50%; }
 .pin.down { transform: none; border-radius: 4px 50% 50% 50%; }

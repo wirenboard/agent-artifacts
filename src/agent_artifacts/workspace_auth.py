@@ -38,7 +38,8 @@ log = logging.getLogger(__name__)
 LOGIN_COOKIE = "__Host-aa-workspace-login"
 SESSION_COOKIE = "__Host-aa-workspace-session"
 LOGIN_TTL = 300
-SESSION_TTL = 8 * 60 * 60
+SESSION_TTL = 72 * 60 * 60
+_LEGACY_SESSION_TTL = 8 * 60 * 60
 _RANDOM = re.compile(r"[A-Za-z0-9_-]{43}")
 _MAIN_RETURN = re.compile(
     rf"(?:/|/a/{ID_RE}(?:/versions/{ID_RE})?(?:/(?:raw|download))?|/p/{ID_RE}|/join/{TOKEN_RE})"
@@ -131,6 +132,10 @@ class WorkspaceAuthStore:
                 );
                 CREATE INDEX IF NOT EXISTS login_expires ON login_attempts(expires);
                 CREATE INDEX IF NOT EXISTS session_expires ON sessions(expires);
+                CREATE TABLE IF NOT EXISTS session_issued (
+                    token_hash TEXT PRIMARY KEY REFERENCES sessions(token_hash) ON DELETE CASCADE,
+                    issued REAL NOT NULL
+                );
             """)
 
     def _hash(self, value: str) -> str:
@@ -141,6 +146,7 @@ class WorkspaceAuthStore:
     def _db(self) -> Iterator[sqlite3.Connection]:
         db = sqlite3.connect(self.path, timeout=10)
         try:
+            db.execute("PRAGMA foreign_keys = ON")
             with db:
                 yield db
         finally:
@@ -168,10 +174,13 @@ class WorkspaceAuthStore:
 
     def create_session(self, origin: str, identity: GoogleIdentity) -> str:
         token = _random()
+        token_hash = self._hash(token)
+        now = self.clock()
         with self._db() as db:
             db.execute("INSERT INTO sessions VALUES (?, ?, ?, ?, ?, ?)",
-                       (self._hash(token), origin, identity.subject, identity.email, identity.name,
-                        self.clock() + SESSION_TTL))
+                       (token_hash, origin, identity.subject, identity.email, identity.name,
+                        now + SESSION_TTL))
+            db.execute("INSERT INTO session_issued VALUES (?, ?)", (token_hash, now))
         return token
 
     def identity(self, token: str, origin: str) -> GoogleIdentity | None:
@@ -191,12 +200,15 @@ class WorkspaceAuthStore:
     def devices(self, token: str, origin: str, subject: str) -> list[WorkspaceDevice]:
         current = self._hash(token)
         with self._db() as db:
-            rows = db.execute("SELECT token_hash, expires FROM sessions WHERE origin = ? AND subject = ? "
-                              "AND expires > ? ORDER BY expires, token_hash",
-                              (origin, subject, self.clock())).fetchall()
+            rows = db.execute(
+                "SELECT token_hash, COALESCE(issued, expires - ?) AS signed_in "
+                "FROM sessions LEFT JOIN session_issued USING (token_hash) "
+                "WHERE origin = ? AND subject = ? AND expires > ? ORDER BY signed_in, token_hash",
+                (_LEGACY_SESSION_TTL, origin, subject, self.clock()),
+            ).fetchall()
         if not any(key == current for key, _ in rows):
             return []
-        return [WorkspaceDevice(_device_id(key), key == current, expires - SESSION_TTL) for key, expires in rows]
+        return [WorkspaceDevice(_device_id(key), key == current, signed_in) for key, signed_in in rows]
 
     def revoke_device(self, token: str, origin: str, subject: str, device_id: str) -> bool | None:
         current = self._hash(token)

@@ -23,6 +23,13 @@ class NotesBody:
     # Offsets in UTF-16 from the beginning of the text, not Docs's index 1.
     links: tuple[tuple[int, int, str], ...]
 
+    def check_readback_budget(self) -> None:
+        linked_runs = sum((end - start) * (len(json.dumps(url, ensure_ascii=True)) + 64)
+                          for start, end, url in self.links)
+        size = 16384 + 64 * _utf16(self.text) + 128 * self.text.count("\n") + linked_runs
+        if size > _DOC_JSON_LIMIT:
+            raise ReportLimitError("review notes exceed the readback budget")
+
     def batch(self, *, tab: str, revision: str, end: int) -> dict:
         """Plan a replacement against a caller-verified body, tab and revision."""
         requests = []
@@ -86,8 +93,6 @@ def render_notes(origin: str, artifact_id: str, sections: tuple[NotesSection, ..
         offset += _utf16(body)
         if 16384 + 64 * offset > _DOC_JSON_LIMIT:
             raise ReportLimitError("review notes exceed the readback budget")
-    text = "".join(parts)
-    linked_runs = sum((end - start) * (len(json.dumps(url, ensure_ascii=True)) + 64) for start, end, url in links)
-    if 16384 + 64 * offset + 128 * text.count("\n") + linked_runs > _DOC_JSON_LIMIT:
-        raise ReportLimitError("review notes exceed the readback budget")
-    return NotesBody(text, tuple(links))
+    body = NotesBody("".join(parts), tuple(links))
+    body.check_readback_budget()
+    return body

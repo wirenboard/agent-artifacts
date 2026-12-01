@@ -34,10 +34,13 @@
     {#- Always: the project's title in the header is easy to miss. #}
     <button type="button" role="menuitem" class="fan-item" data-act="files"><span class="fan-label">Project files</span><span class="fan-sq">{{ icon.files() }}</span></button>
     {%- endif %}
+    {%- if version_id %}
+    <a role="menuitem" data-versions-link class="fan-item" href="/a/{{ a.id }}/versions/{{ version_id }}" target="_blank" rel="noopener"><span class="fan-label">Versions</span><span class="fan-sq">{{ icon.files() }}</span></a>
+    {%- endif %}
     {%- if separate %}
     <a role="menuitem" class="fan-item" href="{{ separate }}" target="_blank" rel="noopener" data-act="separate"><span class="fan-label">Open separately</span><span class="fan-sq">{{ icon.external() }}</span></a>
     {%- endif %}
-    {{- menu.tail() }}
+    {{- menu.tail(accounts) }}
   </div>
 </div>
 {#- Full screen: this button takes the header's place. Dragged, it snaps
@@ -57,21 +60,7 @@
 {%- endif %}
 {#- zooms: a pinch zooms the file alone (zoom.js), not the page. #}
 <div class="stage{% if kind.pin %} zooms{% endif %}">
-<main>
-{%- if kind.sandboxed %}
-  <iframe id="frame" sandbox="{{ sandbox }}" src="{{ raw }}" title="content"></iframe>
-{%- elif kind.name == "pdf" %}
-  {#- Browsers refuse to run their PDF viewer in a sandboxed frame. #}
-  <iframe src="{{ raw }}" title="content"></iframe>
-{%- elif kind.viewable %}
-  {#- In comment mode a tap places a draft pin; otherwise a tap does nothing,
-      while a Ctrl/Cmd or middle click still opens the image full size. Pins
-      are drawn in the layer on top. #}
-  <div class="center" id="image-box" tabindex="-1"><a id="image-link" href="{{ raw }}" target="_blank" rel="noopener"><img id="image" src="{{ raw }}" alt="{{ a.name }}"></a><div class="pins" id="pins" hidden></div></div>
-{%- else %}
-  <div class="center">Archive: download it to see the contents.</div>
-{%- endif %}
-</main>
+{% include "viewer-content.html" %}
 <button type="button" id="panel-handle" class="panel-handle" aria-controls="comments" aria-expanded="false" aria-label="Show comments panel" hidden></button>
 {#- Comments: a bottom sheet on a phone (strip, content, full),
     a panel at the right on a computer. The script fills it; names and
@@ -92,5 +81,5 @@
   </form>
 </div>{% endif %}
 {{ menu.dialogs(url, download, workspace_author) }}
-<div id="toast" class="toast" role="status" aria-live="polite"><div class="toast-box"><span id="toast-text"></span><button type="button" id="toast-undo" class="btn" hidden>Undo</button></div></div>
+<div id="toast" class="toast" role="status" aria-live="polite"><div class="toast-box"><span id="toast-text"></span><button type="button" id="toast-undo" class="btn" hidden>Undo</button><a id="toast-session-link" class="btn" rel="noopener" hidden></a></div></div>
 {% endblock %}

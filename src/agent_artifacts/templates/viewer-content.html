@@ -1,0 +1,13 @@
+<main>
+{%- if kind.sandboxed %}
+  <iframe id="frame" sandbox="{{ sandbox }}" src="{{ raw }}" title="content"></iframe>
+{%- elif kind.name == "pdf" %}
+  {#- Browsers refuse to run their PDF viewer in a sandboxed frame. #}
+  <iframe src="{{ raw }}" title="content"></iframe>
+{%- elif kind.viewable %}
+  {#- The image and its pin layer share the file's coordinate space. #}
+  <div class="center" id="image-box" tabindex="-1"><a id="image-link" href="{{ raw }}" target="_blank" rel="noopener"><img id="image" src="{{ raw }}" alt="{{ a.name }}"></a><div class="pins" id="pins" hidden></div></div>
+{%- else %}
+  <div class="center">Archive: download it to see the contents.</div>
+{%- endif %}
+</main>

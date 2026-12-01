@@ -27,7 +27,9 @@ import mimetypes
 import os
 import re
 import secrets
+import shutil
 import sys
+import tempfile
 import time
 import urllib.error
 import urllib.parse
@@ -38,7 +40,7 @@ from typing import NoReturn
 
 # The date of the last change to this script or the skill; bump it with
 # every such change. `version` prints it.
-VERSION = "2026-11-26"
+VERSION = "2026-11-30"
 
 USAGE = """usage: artifacts_cli.py <command> [args]
 
@@ -49,9 +51,11 @@ USAGE = """usage: artifacts_cli.py <command> [args]
                             upload a file, print the artifact JSON (url, id,
                             expires_at); pages show TEXT, else the name; in
                             project ID (kept until deleted), under a section
-  replace ID FILE [NAME] [--title TEXT] [--project ID] [--section TEXT]
-                            replace the file behind an existing link; title,
-                            project and section stay unless given
+  download ID --output PATH  save exact uploaded bytes without overwriting,
+                            print JSON with the path and published revision
+  replace ID FILE [NAME] [--if-revision REVISION] [--title TEXT] [--project ID] [--section TEXT]
+                            replace the file behind an existing link; use the
+                            downloaded revision to guard against newer edits
   set ID [--title TEXT] [--project ID|none] [--section TEXT|none]
                             change a file's details without uploading it
                             again; none takes it out of its project (a new
@@ -66,18 +70,19 @@ USAGE = """usage: artifacts_cli.py <command> [args]
   comments ID               the comments on a file, oldest first
   review-notes-source ID      read the next ordinary round awaiting notes
   review-notes-evidence ID SUBMISSION N read one captured thread from an ordinary round
-  review-notes-update ID JSON_FILE update the living Doc for that round
+  review-notes-update ID JSON_FILE update the living Doc; does not reply to threads
   review-source ID            read the exact versions and published thread numbers of a closed review
   review-evidence ID CLOSURE N read one published thread as it was at closure
-  review-finalize ID JSON_FILE write the one Workspace summary for that closure
-  take ID                   take the comments waiting for you ("agent": "waiting"):
-                            they become "working"; prints them
+  review-finalize ID JSON_FILE write the closing outcome in the Doc; does not reply to threads
+  take ID                   set all waiting threads to working; verify the
+                            returned thread numbers. Taking work is not a reply.
   comment ID TEXT [--anchor JSON]
   reply ID N TEXT [--wrote|--asked]
-                            answer in comment N's chat: done (default), done
-                            with a remark or question (--wrote), or not done
-                            until the person answers (--asked); the option
-                            goes after TEXT or before ID
+                            answer in thread N, even after review closure.
+                            Say what changed, what you propose, or what is open.
+                            Default: done; --wrote: answer with a note;
+                            --asked: need an answer to continue. Does not
+                            resolve the thread. Option goes after TEXT or before ID.
   wait ID [--once] [--every S] [--timeout S]
                             subscribe to a file or project (including new files)
                             and flush one JSON line per review_closed, waiting or
@@ -128,6 +133,7 @@ SETTINGS = {
 
 
 ID_RE = re.compile(r"[A-Za-z0-9_-]{22}")
+REVISION_RE = re.compile(r"[0-9a-f]{32}")
 
 
 class Usage(Exception):
@@ -246,28 +252,72 @@ class Client:
         self.url = url.rstrip("/")
         self.key = key
 
-    def send(self, method: str, path: str, body: bytes | None = None, ctype: str = "") -> str:
-        """The answer's body; raises HTTPError or OSError."""
+    def _request(
+        self, method: str, path: str, body: bytes | None = None, ctype: str = "",
+        *, if_revision: str | None = None,
+    ) -> urllib.request.Request:
         req = urllib.request.Request(self.url + path, data=body, method=method)  # noqa: S310 (checked above)
         req.add_header("Authorization", f"Bearer {self.key}")
         if ctype:
             req.add_header("Content-Type", ctype)
+        if if_revision is not None:
+            req.add_header("If-Match", f'"{if_revision}"')
+        return req
+
+    def send(
+        self, method: str, path: str, body: bytes | None = None, ctype: str = "",
+        *, if_revision: str | None = None,
+    ) -> str:
+        """The answer's body; raises HTTPError or OSError."""
+        req = self._request(method, path, body, ctype, if_revision=if_revision)
         with _opener.open(req, timeout=120) as r:
             return r.read().decode()
 
-    def call(self, method: str, path: str, body: bytes | None = None, ctype: str = "") -> str:
+    def call(
+        self, method: str, path: str, body: bytes | None = None, ctype: str = "",
+        *, if_revision: str | None = None,
+    ) -> str:
         """The answer's body; an HTTP error prints it and exits with 1."""
         try:
-            return self.send(method, path, body, ctype)
+            return self.send(method, path, body, ctype, if_revision=if_revision)
         except urllib.error.HTTPError as e:
             _fail(e)
         except OSError as e:
             sys.exit(f"artifacts_cli: cannot reach {self.url}: {e}")
 
+    def download(self, artifact_id: str, path: Path) -> str:
+        if path.exists() or path.is_symlink():
+            raise Usage(f"output already exists: {path}")
+        request = self._request("GET", f"/api/v1/artifacts/{artifact_id}/content")
+        try:
+            with _opener.open(request, timeout=120) as response:
+                revision = response.headers.get("X-Artifact-Revision", "")
+                length = response.headers.get("Content-Length", "")
+                if not REVISION_RE.fullmatch(revision) or not re.fullmatch(r"[0-9]+", length):
+                    sys.exit("artifacts_cli: invalid download metadata")
+                with tempfile.TemporaryDirectory(prefix=".artifact-", dir=path.parent) as tmp:
+                    staged = Path(tmp) / "download"
+                    with staged.open("wb") as stream:
+                        shutil.copyfileobj(response, stream)
+                    if staged.stat().st_size != int(length):
+                        sys.exit("artifacts_cli: incomplete download")
+                    # An exclusive final link preserves any file created during transfer.
+                    os.link(staged, path)
+        except urllib.error.HTTPError as e:
+            _fail(e)
+        except FileExistsError as e:
+            raise Usage(f"output already exists: {path}") from e
+        except (OSError, http.client.HTTPException) as e:
+            sys.exit(f"artifacts_cli: cannot download to {path}: {e}")
+        return json.dumps({"id": artifact_id, "path": str(path), "revision": revision, "size": int(length)})
+
     def json(self, method: str, path: str, data: object) -> str:
         return self.call(method, path, json.dumps(data).encode(), "application/json")
 
-    def upload(self, method: str, path: str, file: str, fields: dict[str, str | None]) -> str:
+    def upload(
+        self, method: str, path: str, file: str, fields: dict[str, str | None],
+        *, if_revision: str | None = None,
+    ) -> str:
         p = Path(file)
         if not p.is_file():
             raise Usage(f"no such file: {file}")
@@ -286,7 +336,8 @@ class Client:
                     f"{value}\r\n".encode()
                 )
         parts.append(f"--{boundary}--\r\n".encode())
-        return self.call(method, path, b"".join(parts), f"multipart/form-data; boundary={boundary}")
+        return self.call(method, path, b"".join(parts), f"multipart/form-data; boundary={boundary}",
+                         if_revision=if_revision)
 
 
 def _fail(e: urllib.error.HTTPError) -> NoReturn:
@@ -721,10 +772,22 @@ def run(argv: list[str], *, emit: Callable[[dict], None] = event_line) -> str | 
             need(1, f"FILE [NAME] {opts}", 2)
             name = args[1] if len(args) > 1 else None
             return c.upload("POST", api, args[0], {"name": name, **details})
+        case "download":
+            output, args = _option(args, "--output")
+            need(1, "ID --output PATH")
+            if not output:
+                raise Usage("download requires --output PATH")
+            return c.download(_id(args[0]), Path(output))
         case "replace":
-            need(2, f"ID FILE [NAME] {opts}", 3)
+            revision, args = _option(args, "--if-revision")
+            need(2, f"ID FILE [NAME] [--if-revision REVISION] {opts}", 3)
+            if revision is not None and not REVISION_RE.fullmatch(revision):
+                raise Usage("--if-revision requires the revision returned by download")
+            artifact = f"{api}/{_id(args[0])}"
+            if revision is not None:
+                artifact += "/content"
             name = args[2] if len(args) > 2 else None
-            return c.upload("PUT", f"{api}/{_id(args[0])}", args[1], {"name": name, **details})
+            return c.upload("PUT", artifact, args[1], {"name": name, **details}, if_revision=revision)
         case "set":
             how = "ID [--title TEXT] [--project ID|none] [--section TEXT|none]"
             need(1, how)

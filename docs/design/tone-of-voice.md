@@ -51,13 +51,13 @@ dialog; "address" is the network address in the 429 error).
 | The agent's finished work, taken | accept ("✓ Accept", "✓ Accepted") | resolve, resolved | close, done |
 | A colleague's comment let through | accept ("✓ Accept", "✓ Approved by Anna") | | confirm, allow |
 | A colleague's comment stopped | reject ("✕ Reject", "rejected") | decline, dismiss | delete |
-| Asking the agent for more | reply ("Reply to the agent…") | send back, reopen | return |
+| Asking the agent for more | reply ("Reply to the agent…") | send back | reopen (a thread), return |
 | The AI that made the file | agent ("Agent", "Send to agent") | bot, assistant | AI, Claude (fine as the product name: "Claude Code, Codex or any other" on the key page) |
 | Another person | their name; "a colleague's" in Settings | reviewer | user, author |
 | This person | you, your ("Your draft", "Your reply") | author key | me, my, user |
 | Personal options | Settings… | Preferences | Options |
 | Passing the link on | Share… | Export | Send |
-| Panel and placement | "Show comments" / "Hide comments" for the panel; "Add comment" (pressed during placement); "Commenting on" / "Commenting off" for the touch gesture | annotate mode, edit mode | |
+| Panel and placement | "Show comments" / "Hide comments" for the panel; "Add comment" to start placement, "Stop adding comments" to leave it; the menu's "Add comment" stays checked during placement; "Commenting on" / "Commenting off" for the touch gesture | annotate mode, edit mode | |
 | The comment's spot | spot ("Tap a spot", "spot not found") | pin point | anchor, element |
 | Time | "just now", "5 min ago", "2 h ago", "Nov 3", "Nov 3, 2025" | timestamps | seconds |
 
@@ -93,12 +93,12 @@ image", "“Send”", "on the page".
 | Place | Text |
 | --- | --- |
 | Strip | "**N need you** · N drafts" or "**N need you** · N in progress"; omit absent counts. Use "N comments" if nothing needs attention or the server count is still loading. The narrow strip adds "›" where it leads to the list and has no Finish review button. |
-| List title | "Loading comments…" / "Comments · N" / "No comments yet" |
+| List title | "Loading comments…" / "Comments" in Workspace; "Comments · N" or "No comments yet" on the public viewer |
 | Groups | "Need you · N", "Your drafts · N", "In progress · N", "Discussion · N", "Closed · N" |
 | Item navigation | "‹ All", "2 of 7 · on the image"; "Others" over the rest |
 | Compose | "New draft", "New draft · about the whole file" |
 | Review drafts | "Review drafts · N", "Not decided yet · N", "In this review" |
-| Final Workspace round | "Finish review…", "Finish review", "No new edit request is sent." |
+| Final Workspace round | "Finish review…", "Finish review", "No new edit request is sent.", "Reopen review" |
 | Workspace notes and outcome | "Review notes update pending.", "Review finished. The outcome is pending.", "Read review notes" |
 | Dialogs | "Share", "Settings", "What should we call you?" |
 | Project page header | "3 files · kept until deleted" |
@@ -152,6 +152,11 @@ previous state. The table shows feedback already in the product:
 | Finish review | Review sent to the agent / Review published |
 | Long press on the floating ≡ | Commenting on / Commenting off |
 | Copy in Share | Link copied. (in the dialog) |
+| Workspace session ended | You’re signed out. + Sign in |
+| Workspace tab has an older session | Your sign-in changed. + Reload page |
+
+When a form has unsent text, add “Copy any unsent text.” and open the action
+in a new tab.
 
 ### Errors and refusals
 
@@ -175,7 +180,8 @@ What happened, then what to do; a full stop after each sentence.
 | Name refused | That name cannot be used. Give another one. |
 | Empty edit | Write something, or delete the draft. |
 | Leaving unsaved text | Send or clear the reply first / Save or cancel the edit first |
-| New file did not load | Could not load the new file. Try again. |
+| New file did not load after a terminal refusal | Could not load the new file. Try again. |
+| Temporary failure opening an update | Continue showing the file while the viewer retries silently. |
 | Copy failed | Could not copy: select the link above and copy it. |
 | Expired link (page) | This link has expired or never existed. |
 | Used invite (page) | This invite was used, has expired or never existed. Ask for a new one. |

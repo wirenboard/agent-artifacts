@@ -29,6 +29,7 @@
   const toastBox = $("toast");
   const toastText = $("toast-text");
   const toastUndo = $("toast-undo");
+  const sessionLink = $("toast-session-link");
 
   // How a comment is tied to the content: "point" on an image, "element"
   // on a page (in the frame, through pins.js), none for the whole file.
@@ -98,13 +99,15 @@
     // the sheet's height on a phone: strip, m (content), f (full)
     pos: "strip",
     sel: null,
-    // the new draft: {anchor, retained}; its text is in `fields.compose`
+    // the new draft: {anchor, version, retained}; its text is in `fields.compose`
     compose: null,
     // the id of the draft being edited
     edit: null,
     // The draft preview sends to the agent, or only publishes.
     toAgent: true,
     reviewState: sheet.dataset.reviewState || null,
+    finishRequest: null,
+    reopenId: null,
     submissions: { finish: null, close: null },
     // the list's folded groups (Discussion, Closed) opened by a tap
     opened: new Set(),
@@ -116,6 +119,9 @@
     // drafts: the server's, with `gone` while a Delete waits for its Undo
     drafts: [],
   };
+  // The displayed version is ready to accept a new pin, except during the
+  // content reload after Show. A spot reports the version at placement.
+  let pinVersion = sheet.dataset.version || null;
   // Every change bumps it, so an older GET cannot overwrite a newer state.
   let generation = 0;
   // Drafts deleted but not yet sent: id -> timer.
@@ -132,6 +138,7 @@
   }
 
   let sessionChanged = false;
+  let signedOut = false;
 
   // Only these exact validation responses reopen the name prompt; none is displayed.
   const refusedNames = new Set([
@@ -183,9 +190,10 @@
     let data = null;
     try { data = await response.json(); } catch { /* not JSON, e.g. a proxy's page */ }
     if (response.ok && data !== null) return { data, headers: response.headers };
-    if ((response.status === 409 && data?.error === "workspace_session_changed")
-        || (response.status === 401 && asAuthor["X-Workspace-Session"])) {
+    const sessionMissing = response.status === 401 && asAuthor["X-Workspace-Session"];
+    if (sessionMissing || (response.status === 409 && data?.error === "workspace_session_changed")) {
       sessionChanged = true;
+      signedOut = Boolean(sessionMissing);
       throw new ApiError(409, "workspace_session_changed");
     }
     const nameRejected = response.status === 400 && data?.error === "bad_request"
@@ -196,9 +204,16 @@
   // The one way the comments are fetched: by load() and by poll(). The
   // header tells when the file was last uploaded.
   async function fetchComments() {
-    const { data, headers } = await exchange("GET", "/comments");
+    const version = sheet.dataset.version;
+    const path = version ? `/comments?version=${encodeURIComponent(version)}` : "/comments";
+    const { data, headers } = await exchange("GET", path);
     noteFile(headers.get("X-Artifact-Updated"), headers.get("X-Artifact-Version"));
-    return { comments: data, reviewState: headers.get("X-Review-State") };
+    return {
+      comments: data,
+      reviewState: headers.get("X-Review-State"),
+      finishProgress: headers.get("X-Review-Finish"),
+      reopenId: headers.get("X-Review-Reopen"),
+    };
   }
 
   function applyReviewState(state) {
@@ -217,8 +232,10 @@
       return;
     }
     if (mine !== generation) return; // something newer has landed meanwhile
-    const [{ comments, reviewState }, drafts] = found;
+    const [data, drafts] = found;
+    const { comments, reviewState } = data;
     applyReviewState(reviewState);
+    if (data.finishProgress || data.reopenId || S.finishRequest || S.reopenId) applyFinishProgress(data);
     S.comments = comments;
     S.loaded = true;
     // Pending deletes and edits go by id, so they hold across this.
@@ -368,6 +385,11 @@
   // A field is one line while empty and grows with its text, up to its
   // style's max-height.
   function grow(area) {
+    if (area.matches(".sheet[data-full-editor] textarea")
+        || (!desk.matches && area.closest(".editing-draft") && CSS.supports("field-sizing", "content"))) {
+      area.style.height = "";
+      return;
+    }
     area.style.height = "auto";
     area.style.height = `${Math.max(area.scrollHeight, 40)}px`;
   }
@@ -406,7 +428,11 @@
   // too. With `undo` it has an Undo button.
   let undoAction = null;
   let toastTimer = null;
-  function toast(message, { undo = null, ms = 2600, error = false } = {}) {
+  function toast(message, { undo = null, ms = undo ? UNDO_MS : 2600, error = false } = {}) {
+    if (sessionChanged) {
+      showSessionNotice();
+      return;
+    }
     clearTimeout(toastTimer);
     toastText.textContent = message;
     toastBox.classList.toggle("error", error);
@@ -414,10 +440,36 @@
     toastUndo.hidden = !undo;
     toastBox.classList.add("on");
     dockToast();
-    toastTimer = setTimeout(hideToast, undo ? Math.max(ms, UNDO_MS) : ms);
+    toastTimer = setTimeout(hideToast, ms);
   }
 
+  function showSessionNotice() {
+    clearTimeout(toastTimer);
+    const unsent = keeps() || (S.compose && fields.compose.value.trim()) ||
+      fields.general.value.trim() || fields.finalNote.value.trim();
+    const message = signedOut ? "You’re signed out." : "Your sign-in changed.";
+    toastText.textContent = unsent ? message + " Copy any unsent text." : message;
+    sessionLink.textContent = signedOut ? "Sign in" : "Reload page";
+    sessionLink.href = signedOut ? `/auth/login?return=${encodeURIComponent(location.pathname)}` : location.href;
+    if (unsent) sessionLink.target = "_blank";
+    else sessionLink.removeAttribute("target");
+    undoAction = null;
+    toastUndo.hidden = true;
+    sessionLink.hidden = false;
+    toastBox.classList.remove("error");
+    toastBox.classList.add("on", "session-notice");
+    dockToast();
+  }
+
+  sessionLink.addEventListener("click", (event) => {
+    if (signedOut || sessionLink.target === "_blank" ||
+        event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    event.preventDefault();
+    location.reload();
+  });
+
   function hideToast() {
+    if (sessionChanged) return;
     clearTimeout(toastTimer);
     toastBox.classList.remove("on");
     undoAction = null;
@@ -468,10 +520,14 @@
     const kept = Object.values(fields).includes(active) ? active : null;
     const keptGroup = active && active.classList.contains("sec-fold") ? active.dataset.group : null;
     const keptHeading = active && active.matches(".sbody > .handle");
+    const message = active?.matches(".comment-markdown a") && body.contains(active)
+      ? active.closest(".comment-markdown") : null;
+    const keptLink = message ? [...message.querySelectorAll("a")].indexOf(active) : -1;
     const keptAdd = active === addComment;
     const keptSlot = foot.contains(active) ? active?.dataset.reviewSlot : null;
     const keptRecipient = active?.matches('.towhom .opt') ? active.agent : null;
     const caret = kept ? [kept.selectionStart, kept.selectionEnd] : null;
+    const fieldScroll = kept?.scrollTop;
 
     const expanded = panelOpen();
     sheet.hidden = desk.matches ? !expanded : !expanded && document.body.classList.contains("full");
@@ -482,8 +538,11 @@
     toggle.title = expanded ? "Hide comments" : "Show comments";
     document.querySelector('[data-act="comments"]').setAttribute("aria-expanded", String(expanded));
     document.querySelector('[data-act="comment"]').setAttribute("aria-checked", String(S.mode));
-    addComment.setAttribute("aria-pressed", String(S.mode));
-    addComment.classList.toggle("pri", !S.mode && reviewCount() === 0);
+    addComment.disabled = finishPending();
+    addLabel.textContent = S.mode ? "Stop adding comments" : "Add comment";
+    addKey.textContent = S.mode ? "Esc" : "C";
+    addComment.classList.toggle("stop-adding", S.mode);
+    addComment.classList.toggle("pri", !S.reviewState && !S.mode && reviewCount() === 0);
     if (desktopComposeKeys()) fields.compose.setAttribute("aria-describedby", "compose-key-hint");
     else fields.compose.removeAttribute("aria-describedby");
 
@@ -491,6 +550,12 @@
     // On a phone the strip alone shows nothing else.
     const open = desk.matches || S.pos !== "strip";
     if (S.view === "compose" && !S.compose) S.view = "list";
+    delete sheet.dataset.fullEditor;
+    if (!desk.matches && S.pos === "f") {
+      if (S.view === "compose") sheet.dataset.fullEditor = "compose";
+      if (S.view === "finish" || S.view === "close") sheet.dataset.fullEditor = "review";
+      if (S.view === "item" && itemOf(S.sel)?.draft && S.edit) sheet.dataset.fullEditor = "draft";
+    }
     // Off one item, ‹ › take the list's order afresh next time.
     if (S.view !== "item") S.order = null;
     // Folded, the list starts again with its groups folded.
@@ -503,6 +568,7 @@
     if (kept && kept.isConnected) {
       kept.focus({ preventScroll: true });
       kept.setSelectionRange(...caret);
+      kept.scrollTop = fieldScroll;
     }
     if (keptHeading) {
       const heading = body.querySelector(".handle");
@@ -512,13 +578,25 @@
       const head = body.querySelector(`.sec-fold[data-group="${keptGroup}"]`);
       if (head) head.focus({ preventScroll: true });
     }
-    if (keptAdd && addComment.isConnected) addComment.focus({ preventScroll: true });
+    if (keptLink >= 0) {
+      const sameMessage = [...body.querySelectorAll(".comment-markdown")]
+        .find(node => node.dataset.message === message.dataset.message);
+      const link = sameMessage?.querySelectorAll("a")[keptLink];
+      if (link?.href === active.href && link.textContent === active.textContent) link.focus({ preventScroll: true });
+    }
+    if (keptAdd && !sheet.hidden) {
+      const target = addComment.isConnected ? addComment : body.querySelector(".nav .lbl, .head .ttl");
+      if (target) {
+        if (!target.matches("button")) target.tabIndex = -1;
+        target.focus({ preventScroll: true });
+      }
+    }
     if (keptSlot) foot.querySelector(`[data-review-slot="${keptSlot}"]`)?.focus({ preventScroll: true });
     if (keptRecipient !== null) [...foot.querySelectorAll('.towhom .opt')]
       .find((choice) => choice.agent === keptRecipient)?.focus({ preventScroll: true });
     // A field being typed in hides what would sit under the finger (the
     // item's review action, the choice of where to send).
-    const typing = [fields.reply, fields.general, fields.finalNote].includes(document.activeElement);
+    const typing = document.activeElement === fields.reply;
     foot.classList.toggle("typing", typing);
     drawPins();
     syncPicking();
@@ -583,7 +661,7 @@
     if (plain && S.comments.length && S.mode && canPin()) {
       strip.append(el("span", "strip-hint", pinHint()));
     }
-    if (review && !desk.matches && !["finish", "close"].includes(S.view)) {
+    if (review && !finishPending() && !desk.matches && !["finish", "close"].includes(S.view)) {
       strip.append(button("Review drafts", (e) => { e.stopPropagation(); openFinish("finish", "strip"); }, "btn pri"));
     }
   }
@@ -594,7 +672,9 @@
       const review = reviewCount();
       const all = items();
       const drafts = all.filter((i) => i.draft).length;
-      const out = [titled(pending ? "Loading comments…" : all.length ? `Comments · ${all.length}` : "No comments yet", addComment)];
+      const title = pending ? "Loading comments…" : S.reviewState ? "Comments"
+        : all.length ? `Comments · ${all.length}` : "No comments yet";
+      const out = [titled(title, addComment)];
       const result = reviewResultNote();
       if (result) out.push(result);
       if (!pending && !all.length && !result) {
@@ -628,18 +708,20 @@
         } else out.push(el("p", "sec", head));
         for (const it of g.items) out.push(row(it, status(it)));
       }
-      if (S.mode) {
+      if (S.mode && !S.reviewState) {
         const add = el("div", "addwhole");
         add.append(button("+ About the whole file", () => composeWhole()));
         out.push(add);
       }
       if (!stored && (S.mode || drafts)) out.push(el("p", "note", "This browser keeps nothing: your drafts last only while this page is open."));
-      return [out, review || canFinishReview() || fields.general.value.trim() ? [finishBar(review)] : []];
+      const actions = S.reviewState || review || fields.general.value.trim();
+      return [out, actions && !finishPending() ? [finishBar(review)] : []];
     },
 
     item() {
       const it = itemOf(S.sel);
       if (!it) return views.list();
+      const fullDraftEditor = !desk.matches && S.pos === "f" && it.draft && S.edit === it.d.id;
       // ‹ › and the rows under it go in the list's order, as it was.
       const all = inOrder();
       const at = all.findIndex((i) => i.key === it.key);
@@ -656,10 +738,11 @@
       next.setAttribute("aria-label", "Next");
       nav.append(prev, next);
       if (!desk.matches || !S.mode) nav.append(foldButton());
+      if (S.mode && !fullDraftEditor) nav.append(placementAction());
 
       const out = [nav, ...(it.draft ? [draftMsg(it)] : thread(it))];
       // Only full height includes the other items.
-      if (!desk.matches && S.pos === "f") {
+      if (!desk.matches && S.pos === "f" && !fullDraftEditor) {
         const others = all.filter((o) => o.key !== it.key);
         if (others.length) {
           const heading = el("p", "sec full-only", "Others");
@@ -671,12 +754,12 @@
           out.push(other);
         }
       }
-      // Review drafts stays below the discussion, as on the list.
+      // Review actions stay below the selected item, as on the list.
       const review = reviewCount();
       const footer = [];
       const accepting = !it.draft && (decisionOn(it.c.n) || {}).kind === "accept";
       if (!it.draft && !it.c.rejected_by && !accepting && !S.edit) footer.push(replyPill(it));
-      if (review && !S.edit) footer.push(finishBar(review, true));
+      if (!S.edit && !finishPending() && (S.reviewState || review)) footer.push(finishBar(review));
       return [out, footer];
     },
 
@@ -690,6 +773,7 @@
           dropCompose(false);
           go("list", "m");
         }));
+      if (S.mode && sheet.dataset.fullEditor !== "compose") head.append(placementAction());
       const out = [head];
       if (!stored) out.push(el("p", "note", "This browser keeps nothing: your drafts last only while this page is open."));
       const pill = el("div", "pill");
@@ -737,10 +821,7 @@
       const general = el("div", "general");
       general.append(fields.general);
       out.push(general);
-      const done = button(sendLabel(), () => finish(false), "btn pri");
-      done.disabled = sendBlocked(false);
-      finishButton = done;
-      return [out, [toWhom(), reviewActions(button("Back", returnFromReview), done)]];
+      return [out, [toWhom(), submitActions(false)]];
     },
 
     close() {
@@ -759,10 +840,7 @@
         note.append(fields.finalNote);
         out.push(note);
       }
-      const done = button("Finish review", () => finish(true), "btn pri");
-      done.disabled = sendBlocked(true);
-      finishButton = done;
-      return [out, [reviewActions(button("Back", returnFromReview), done)]];
+      return [out, [submitActions(true)]];
     },
   };
 
@@ -771,9 +849,33 @@
   // A publication on its way: no second one, and the choice holds.
   let sending = false;
   const sendLabel = () => S.toAgent ? "Send comments" : "Publish comments";
-  const canFinishReview = () => S.reviewState?.split(":", 1)[0] === "closable";
-  const sendBlocked = (closing) => sending || (closing ? !canFinishReview() || !S.loaded
+  const finishPending = () => S.finishRequest?.state === "pending";
+  const canFinishReview = () => !finishPending() && !S.reopenId && S.reviewState?.split(":", 1)[0] === "closable";
+  const sendBlocked = (closing) => sending || finishPending() || (closing ? !canFinishReview() || !S.loaded
     : !reviewCount() && !fields.general.value.trim());
+
+  function submitLabel(closing) {
+    if (closing) return sending ? "Finishing…" : "Finish review";
+    return sending ? S.toAgent ? "Sending…" : "Publishing…" : sendLabel();
+  }
+
+  function paintSubmission(closing, controls = foot) {
+    if (!finishButton) return;
+    finishButton.textContent = submitLabel(closing);
+    finishButton.disabled = sendBlocked(closing);
+    finishButton.setAttribute("aria-busy", String(sending));
+    for (const control of controls.querySelectorAll(".towhom button, [data-review-slot='first']")) {
+      control.disabled = sending;
+    }
+  }
+
+  function submitActions(closing) {
+    const back = button("Back", returnFromReview);
+    finishButton = button("", () => finish(closing), "btn pri");
+    const actions = reviewActions(back, finishButton);
+    paintSubmission(closing, actions);
+    return actions;
+  }
 
   // Where the review goes: to the agent (the default) or only published.
   function toWhom() {
@@ -793,6 +895,7 @@
         show();
       }, "opt");
       b.agent = agent;
+      b.disabled = sending;
       b.setAttribute("role", "radio");
       seg.append(b);
     }
@@ -803,12 +906,13 @@
 
   // A new comment's draft, alone in the item view.
   function draftMsg(it) {
-    const msg = el("div", "msg unsent");
+    const editing = S.edit === it.d.id;
+    const msg = el("div", editing ? "msg unsent editing-draft" : "msg unsent");
     const bd = el("div", "bd");
     const who = el("span", "who", "Your draft");
     who.append(el("span", "when", when(it.d.updated_at)));
     bd.append(who);
-    if (S.edit === it.d.id) bd.append(...editor(it.d));
+    if (editing) bd.append(...editor(it.d));
     else {
       bd.append(el("div", "text", it.text));
       if (lost(it)) bd.append(el("span", `st${lostClass(it)}`, page.off ? `on ${where(it)}` : `${lostText(it)} · ${where(it)}`));
@@ -829,6 +933,13 @@
     return [fields.edit, acts];
   }
 
+  function publishedText(text, message) {
+    const node = el("div", "text comment-markdown");
+    node.dataset.message = message;
+    commentMarkdown.render(node, text);
+    return node;
+  }
+
   // A published comment as a small chat: the comment, its replies, the
   // person's decision and unsent replies, and what can be done next.
   function thread(it) {
@@ -838,10 +949,12 @@
     const bd = el("div", "bd");
     const who = el("span", "who", c.by_agent ? "Agent" : c.author);
     who.append(el("span", "when", when(c.created_at)));
-    bd.append(who, el("div", "text", c.text));
+    bd.append(who, publishedText(c.text, c.n));
     const notes = [];
+    const history = pinMarks.historyText(c.pin_history);
+    if (history) notes.push(history);
     // With the agent, the replaced file is its answer, not news.
-    if (c.before_replace && !c.agent) notes.push("written before the file was replaced");
+    else if (c.before_replace && !c.agent) notes.push("written before the file was replaced");
     if (lost(it)) notes.push(page.off ? `on ${where(it)}` : `${lostText(it)} · ${where(it)}`);
     if (notes.length) bd.append(el("span", `st${lostClass(it)}`, notes.join(" · ")));
     if (c.approved_by) bd.append(el("span", "ref", `✓ Approved by ${c.approved_by}`));
@@ -850,12 +963,12 @@
     else if (it.pend) bd.append(el("span", "ref", "Awaiting approval · not sent to the agent"));
     head.append(miniPin(it), bd);
     out.push(head);
-    for (const r of c.replies) {
+    for (const [i, r] of c.replies.entries()) {
       const m = el("div", `msg${!r.mine && !r.agent ? " colleague-reply" : ""}`);
       const rb = el("div", "bd");
       const rw = el("span", "who", r.agent ? "Agent" : r.mine ? "You" : r.author);
       rw.append(el("span", "when", when(r.created_at)));
-      rb.append(rw, el("div", "text", r.text));
+      rb.append(rw, publishedText(r.text, `${c.n}:${i}`));
       const av = r.agent ? el("span", "ai") : el("span", `av${r.mine ? " own" : ""}`, model.initial(r.author));
       if (r.agent) av.append(mark("star"));
       m.append(av, rb);
@@ -929,6 +1042,8 @@
     const [lead, rest] = Array.isArray(line) ? line : [null, line];
     if (lead) st.append(lead[0] ? el("b", lead[0], lead[1]) : lead[1], " · ");
     st.append(rest);
+    const history = pinMarks.historyText(it.c?.pin_history);
+    if (history) st.append(" · ", history);
     tx.append(st);
     r.append(miniPin(it), tx);
     r.addEventListener("click", () => openItem(it.key));
@@ -954,17 +1069,27 @@
     return [note];
   }
 
-  function finishBar(count, fromItem = false) {
-    const preview = count || fields.general.value.trim()
-      ? button(count ? `Review drafts · ${count}` : "Review drafts", () => openFinish("finish"), "btn pri") : null;
+  function finishBar(count) {
+    if (S.reopenId && !count && !fields.general.value.trim()) {
+      const reopen = button(reopening ? "Reopening…" : "Reopen review", reopenReview, "btn pri");
+      reopen.disabled = reopening;
+      reopen.setAttribute("aria-busy", String(reopening));
+      return reviewActions(null, reopen);
+    }
+    const preview = S.reviewState || count || fields.general.value.trim()
+      ? button(count ? `Review drafts · ${count}` : "Review drafts",
+        () => openFinish("finish"), count ? "btn pri" : "btn") : null;
     if (preview) preview.dataset.reviewTrigger = "finish";
-    const close = !fromItem && canFinishReview()
+    const close = canFinishReview()
       ? button("Finish review…", () => openFinish("close")) : null;
     if (close) close.dataset.reviewTrigger = "close";
-    return reviewActions(close, preview);
+    const reopen = S.reopenId ? button(reopening ? "Reopening…" : "Reopen review", reopenReview) : null;
+    if (reopen) reopen.disabled = reopening;
+    return reviewActions(close || reopen, preview);
   }
 
   function reviewResultNote() {
+    if (finishPending()) return el("p", "note", "Closing review…");
     const state = S.reviewState || "";
     const final = /^ready:([A-Za-z0-9_-]{1,1024})$/.exec(state);
     const notes = /^(?:closable|open|pending):(notes|updating)(?::([A-Za-z0-9_-]{1,1024}))?$/.exec(state);
@@ -987,6 +1112,7 @@
   function pinList() {
     const shown = items().filter((it) => pinnable(it.anchor)).map((it) => ({
       key: it.key, label: it.label, anchor: it.anchor, tone: it.tone, fill: it.fill, badge: it.badge,
+      history: it.c?.pin_history,
       lit: S.sel === it.key && (S.view === "item"
         || (S.view === "list" && (desk.matches || S.pos !== "strip"))),
     }));
@@ -1242,7 +1368,12 @@
   }
 
   function setMode(on) {
-    if (on === S.mode) return;
+    if (on === S.mode || (on && finishPending())) return;
+    if (on && !pinType && S.reviewState) {
+      if (desk.matches) foldPanel(false);
+      openFinish("finish");
+      return;
+    }
     if (on) {
       S.mode = true;
       const writing = S.compose || keeps();
@@ -1258,10 +1389,16 @@
 
   const coarsePointer = matchMedia("(pointer: coarse)");
   const desktopComposeKeys = () => desk.matches && !coarsePointer.matches;
-  const addComment = button("Add comment", () => setMode(!S.mode), "btn add-comment");
+  const addComment = button("", () => setMode(!S.mode), "btn add-comment");
+  const addLabel = el("span", null, "Add comment");
   const addKey = el("kbd", "fan-key desk-viewer", "C");
   addKey.setAttribute("aria-hidden", "true");
-  addComment.append(addKey);
+  addComment.append(addLabel, addKey);
+  function placementAction() {
+    const actions = el("div", "placement-actions");
+    actions.append(addComment);
+    return actions;
+  }
   toggle.addEventListener("click", () => setPanel(!panelOpen()));
   document.addEventListener("aa:comment-mode", (e) => setMode(e.detail?.start || !S.mode));
 
@@ -1336,9 +1473,11 @@
   // --- A new draft -----------------------------------------------------------------
   function place(anchor) {
     if (!S.mode) return;
+    if (sheet.dataset.version && !pinVersion) return; // The previous file may still be visible during Show.
     if (S.compose && S.compose.anchor) {
       // Moving the spot keeps what is typed.
       S.compose.anchor = anchor;
+      S.compose.version = pinVersion;
       if (S.view !== "compose" || S.pos === "strip") go("compose", "m");
       else drawPins();
     } else {
@@ -1348,7 +1487,7 @@
         return;
       }
       if (S.compose) dropCompose(true);
-      S.compose = { anchor };
+      S.compose = { anchor, version: pinVersion };
       S.sel = null;
       go("compose", "m");
     }
@@ -1410,7 +1549,9 @@
     savingDraft = true;
     sendButton.disabled = true;
     try {
-      const draft = await call("POST", "/drafts", { author: name, text, anchor: c.anchor });
+      const data = { author: name, text, anchor: c.anchor };
+      if (c.anchor && c.version) data.version = c.version;
+      const draft = await call("POST", "/drafts", data);
       changed();
       S.drafts.push(draft);
       if (S.compose === c && fields.compose.value !== text) {
@@ -1649,9 +1790,117 @@
   window.addEventListener("pagehide", () => { flushDeletes(true); });
 
   // --- Review publication --------------------------------------------------------
+  let finishTimer;
+  let reopening = false;
+
+  function setFinishProgress(progress, stagedHere = false) {
+    const previous = S.finishRequest;
+    S.finishRequest = progress ? { ...progress, until: Date.now() + progress.undo_ms } : null;
+    clearTimeout(finishTimer);
+    if (progress?.state === "pending") {
+      if (previous?.id !== progress.id || previous.state !== "pending") {
+        stopPlacement();
+        if (S.view === "close" && (stagedHere || S.submissions.close?.id === progress.id)) {
+          fields.finalNote.value = "";
+          S.view = "list";
+          S.sel = null;
+          S.pos = "m";
+        }
+        if (progress.undo_ms > 0) toast("Review closed", { undo: undoFinish, ms: progress.undo_ms });
+      }
+      finishTimer = setTimeout(load, progress.undo_ms + 1200);
+      return;
+    }
+    if (previous?.state === "pending" && undoAction === undoFinish) hideToast();
+    if (progress?.state === "failed" && (previous?.id !== progress.id || previous.state !== "failed")) {
+      restoreFinish(progress.id);
+    }
+    if (progress?.state === "published" && previous?.state === "pending") reviewFrom = null;
+  }
+
+  function applyFinishProgress({ finishProgress, reopenId }) {
+    const before = S.finishRequest;
+    const beforeReopen = S.reopenId;
+    S.reopenId = reopenId || null;
+    const match = /^(pending|undone|published|failed):([A-Za-z0-9_-]{22}):(\d{1,5})$/.exec(finishProgress || "");
+    const progress = match ? { state: match[1], id: match[2], undo_ms: Number(match[3]) } : null;
+    setFinishProgress(progress);
+    return before?.state !== progress?.state || before?.id !== progress?.id || beforeReopen !== S.reopenId;
+  }
+
+  async function restoreFinish(id) {
+    try {
+      const saved = await call("GET", `/review/finish/${id}`);
+      if (S.finishRequest?.id !== id || saved.state !== "failed") return;
+      if (!fields.finalNote.value.trim()) fields.finalNote.value = saved.text || "";
+      S.submissions.close = null;
+      toast("Could not finish the review. Your drafts and final note are available to retry.", { error: true, ms: 8000 });
+      render();
+    } catch (e) {
+      toast(errorCopy(e, "Could not check the review."), { error: true });
+    }
+  }
+
+  async function undoFinish() {
+    if (!finishPending()) return;
+    const { id } = S.finishRequest;
+    const path = `/review/finish/${id}`;
+    let restored;
+    try {
+      restored = await call("DELETE", path);
+    } catch (e) {
+      if (e.status === 0 || e.status >= 500) {
+        try {
+          const known = await call("GET", path);
+          if (known.state === "undone") restored = known;
+          else setFinishProgress(known);
+        } catch { /* The same Undo remains available until its deadline. */ }
+      }
+      if (!restored) {
+        const remaining = finishPending() ? S.finishRequest.until - Date.now() : 0;
+        toast(errorCopy(e, "Could not undo here."), remaining > 0
+          ? { undo: undoFinish, ms: remaining, error: true } : { error: true });
+        load();
+        return;
+      }
+    }
+    changed();
+    setFinishProgress(restored);
+    S.submissions.close = null;
+    if (!fields.finalNote.value.trim()) fields.finalNote.value = restored.text || "";
+    const origin = reviewFrom;
+    reviewFrom = null;
+    S.sel = origin?.sel || null;
+    go(S.sel ? "item" : "list", origin?.pos || "m");
+    toast("Review reopened. Drafts restored.");
+    load();
+  }
+
+  async function reopenReview() {
+    if (reopening || !S.reopenId) return;
+    reopening = true;
+    render();
+    try {
+      await call("POST", "/review/reopen", { closure: S.reopenId });
+      changed();
+      S.reopenId = null;
+      toast("Review reopened");
+    } catch (e) {
+      toast(errorCopy(e, "Could not reopen the review."), { error: true });
+    } finally {
+      reopening = false;
+      await load();
+    }
+  }
+
   async function openFinish(view, trigger = view) {
-    if (sending) return;
+    if (sending || finishPending()) return;
     const from = S.view === "item" && trigger !== "strip" ? "item" : "list";
+    if (from === "item" && keeps()) {
+      fields.reply.focus({ preventScroll: true });
+      toast("Send or clear the reply first");
+      return;
+    }
     const pos = S.pos;
     // What is typed for a new draft is added first, not lost.
     if (S.compose && fields.compose.value.trim()) {
@@ -1659,13 +1908,14 @@
     } else if (S.compose) {
       dropCompose(true);
     }
-    reviewFrom = { from, pos, trigger };
+    reviewFrom = { from, pos, trigger, sel: from === "item" ? S.sel : null };
     go(view, "m");
     const heading = body.querySelector(".handle");
     if (heading) { heading.tabIndex = -1; heading.focus({ preventScroll: true }); }
   }
 
   function returnFromReview() {
+    if (sending) return;
     const { from, pos, trigger } = reviewFrom || { from: "list", pos: "m", trigger: "finish" };
     reviewFrom = null;
     go(from, pos);
@@ -1685,8 +1935,10 @@
       if (dialog.hidden) askName(() => finish(closing));
       return;
     }
+    const area = closing ? fields.finalNote : fields.general;
     sending = true;
-    if (finishButton && finishButton.isConnected) finishButton.disabled = true;
+    area.readOnly = true;
+    paintSubmission(closing);
     try {
       if (!(await flushDeletes())) {
         // A draft meant to go would be published: nothing goes, the text stays.
@@ -1696,7 +1948,6 @@
         toast(message, { error: true, ms: 8000 });
         return;
       }
-      const area = closing ? fields.finalNote : fields.general;
       const general = area.value;
       const payload = { author: name || "" };
       // Omitted when empty: the review is then the drafts alone.
@@ -1708,12 +1959,26 @@
         const scope = JSON.stringify([version, payload]);
         if (S.submissions[kind]?.scope !== scope) S.submissions[kind] = { id: newRandomId(), scope };
         payload.submission = { id: S.submissions[kind].id, version, close: closing };
+        if (closing) payload.undo = true;
       }
       const drafts = liveDrafts();
       const onlyProposalApprovals = !general.trim() && drafts.length > 0 && drafts.every((d) =>
         d.kind === "approve" && S.comments.some((c) => c.n === d.of && c.by_agent));
       const sent = S.toAgent && !onlyProposalApprovals && !closing;
       const made = await call("POST", "/review", payload);
+      if (closing && !Array.isArray(made)) {
+        S.submissions.close = null;
+        changed();
+        setFinishProgress(made, true);
+        if (made.state === "published" && area.value === general) {
+          area.value = "";
+          S.sel = null;
+          S.view = "list";
+        }
+        render();
+        load();
+        return;
+      }
       if (!closing) S.toAgent = true;
       S.submissions[closing ? "close" : "finish"] = null;
       if (closing) S.reviewState = S.reviewState?.replace(/^closable/, "pending") || "pending";
@@ -1738,13 +2003,19 @@
       // dropped, say).
       load();
     } catch (e) {
+      const id = closing && S.submissions.close?.id;
+      if (id && (e.status === 0 || e.status >= 500)) {
+        await load();
+        if (S.finishRequest?.id === id && ["pending", "published"].includes(S.finishRequest.state)) return;
+      }
       if (!nameRefused(e)) toast(errorCopy(e, closing ? "Could not finish the review." : "Could not publish comments."),
         { error: true, ms: 8000 });
       // The drafts on the server may differ now (one gone, say).
       load();
     } finally {
       sending = false;
-      if (finishButton && finishButton.isConnected) finishButton.disabled = sendBlocked(S.view === "close");
+      area.readOnly = false;
+      if (finishButton?.isConnected) paintSubmission(S.view === "close");
     }
   }
 
@@ -1762,13 +2033,11 @@
   fields.edit.addEventListener("input", () => { grow(fields.edit); keptChanged(); });
   // While a reply is typed, Finish review steps aside: no tap meant for the
   // send arrow lands on it.
-  for (const f of [fields.reply, fields.general, fields.finalNote]) {
-    f.addEventListener("focus", () => {
-      foot.classList.add("typing");
-      if (f === fields.reply) toChatEnd();
-    });
-    f.addEventListener("blur", () => foot.classList.remove("typing"));
-  }
+  fields.reply.addEventListener("focus", () => {
+    foot.classList.add("typing");
+    toChatEnd();
+  });
+  fields.reply.addEventListener("blur", () => foot.classList.remove("typing"));
   // The send arrow keeps the focus in the field: nothing moves under the
   // finger, and the keyboard stays up.
   replyButton.addEventListener("mousedown", (e) => e.preventDefault());
@@ -2003,32 +2272,81 @@
   // and size; a file of another kind (an image now, say) needs the page
   // itself. The new file's time is taken from the next answer.
   let showing = false;
-  async function showNewFile() {
-    if (showing) return;
+
+  const hasReviewChanges = () => reviewCount() || fields.general.value.trim() || fields.finalNote.value.trim() ||
+    (S.compose && fields.compose.value.trim()) || fields.reply.value.trim() || S.edit || sending ||
+    S.finishRequest?.state === "pending";
+
+  let refreshRetry = null;
+  let refreshTimer = null;
+  function armRefreshRetry() {
+    clearTimeout(refreshTimer);
+    refreshTimer = null;
+    if (!refreshRetry || document.visibilityState !== "visible") return;
+    const delay = Math.max(0, refreshRetry.at - Date.now());
+    refreshTimer = setTimeout(() => {
+      refreshTimer = null;
+      if (!refreshRetry || document.visibilityState !== "visible") return;
+      if (Date.now() < refreshRetry.at) { armRefreshRetry(); return; }
+      if (hasReviewChanges() || Object.values(fields).includes(document.activeElement)) {
+        refreshRetry.at = Date.now() + 3000;
+        armRefreshRetry();
+      } else return showNewFile(true);
+    }, Math.min(delay, 2 ** 31 - 1));
+  }
+
+  function retryFileRefresh(response) {
+    const delay = Math.min(30000, (refreshRetry?.delay || 500) * 2);
+    const hint = response?.headers.get("Retry-After");
+    const retryAfter = /^\d+$/.test(hint || "") ? Number(hint) * 1000 : Date.parse(hint) - Date.now();
+    refreshRetry = { delay, at: Date.now() + Math.max(delay, Number.isFinite(retryAfter) ? retryAfter : 0) };
+    armRefreshRetry();
+  }
+  document.addEventListener("visibilitychange", armRefreshRetry);
+
+  async function showNewFile(automatic = false) {
+    if (showing || (refreshRetry && Date.now() < refreshRetry.at)) return;
+    clearTimeout(refreshTimer);
+    refreshTimer = null;
     const content = document.querySelector("main iframe");
     const img = $("image");
-    let fresh = null;
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 8000);
+    let fresh;
+    let signInPage = false;
     showing = true;
     try {
-      const r = await fetch(location.pathname, { cache: "no-store" });
-      if (r.status === 404) {
-        toast("This file is no longer available. Copy any unsent text.", { error: true, ms: 10000 });
+      const r = await fetch(location.pathname, { cache: "no-store", signal: controller.signal });
+      if (r.status === 408 || r.status === 429 || (r.status >= 500 && r.status <= 599)) {
+        retryFileRefresh(r);
         return;
       }
-      if (r.ok) fresh = new DOMParser().parseFromString(await r.text(), "text/html");
-      else throw new Error(String(r.status));
+      if (!r.ok) {
+        refreshRetry = null;
+        if (r.status === 404) toast("This file is no longer available. Copy any unsent text.", { error: true, ms: 10000 });
+        else toast("Could not load the new file. Try again.", { error: true });
+        return;
+      }
+      fresh = new DOMParser().parseFromString(await r.text(), "text/html");
+      signInPage = r.redirected && !!fresh.querySelector('form[action="/auth/start"]');
+      refreshRetry = null;
     } catch {
-      // Offline, say: the page stays as it is, with the banner.
-      toast("Could not load the new file. Try again.", { error: true });
+      retryFileRefresh();
       return;
     } finally {
+      clearTimeout(timeout);
       showing = false;
     }
     const sheetThere = fresh && fresh.getElementById("comments");
     if (workspaceMarker && (!sheetThere || sheetThere.dataset.workspaceMarker !== workspaceMarker)) {
       sessionChanged = true;
+      signedOut = Boolean(signInPage);
       toast(errorCopy(new ApiError(409, "workspace_session_changed"), "Could not refresh the file."),
         { error: true, ms: 10000 });
+      return;
+    }
+    if (automatic && (hasReviewChanges() || Object.values(fields).includes(document.activeElement))) {
+      retryFileRefresh();
       return;
     }
     const nextVersion = sheetThere?.dataset.version;
@@ -2038,8 +2356,7 @@
         toast("Could not load the new file. Try again.", { error: true });
         return;
       }
-      if (nextVersion !== sheet.dataset.version && (reviewCount() || fields.general.value.trim() || fields.finalNote.value.trim() ||
-          (S.compose && fields.compose.value.trim()) || fields.reply.value.trim() || S.edit || sending)) {
+      if (nextVersion !== sheet.dataset.version && hasReviewChanges()) {
         toast("Send or discard your draft review before showing the new version.", { error: true });
         return;
       }
@@ -2074,6 +2391,13 @@
     fileAt = null;
     if (nextRaw) {
       sheet.dataset.version = nextVersion;
+      pinVersion = null;
+      (content || img).addEventListener("load", () => {
+        if (sheet.dataset.version === nextVersion) pinVersion = nextVersion;
+      }, { once: true });
+      for (const comment of S.comments) delete comment.pin_history;
+      const versionLink = document.querySelector("[data-versions-link]");
+      if (versionLink) versionLink.href = `/a/${artifact}/versions/${nextVersion}`;
       const download = $("share-download");
       if (download) download.href = `/a/${artifact}/versions/${nextVersion}/download`;
       const link = $("image-link");
@@ -2119,7 +2443,14 @@
       return;
     }
     if (mine !== generation || seq !== pollSeq || !Array.isArray(data?.comments)) return;
-    const statusChanged = applyReviewState(data.reviewState);
+    const stateChanged = applyReviewState(data.reviewState);
+    const progressChanged = (data.finishProgress || data.reopenId || S.finishRequest || S.reopenId)
+      && applyFinishProgress(data);
+    if (progressChanged && S.finishRequest?.state === "published") {
+      await load();
+      return;
+    }
+    const statusChanged = stateChanged || progressChanged;
     if (S.loaded && !statusChanged && JSON.stringify(data.comments) === JSON.stringify(S.comments)) return;
     S.loaded = true;
     S.comments = data.comments;
