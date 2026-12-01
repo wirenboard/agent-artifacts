@@ -20,7 +20,7 @@
 // sheet makes when it redraws or moves.
 const commentsPins = ({
   pinType, image, imageBox, imageLink, pinLayer, frame,
-  pins, picking, onPin, onSpot, onEscape, onStartComment, onBlank, onChange, hold, desktop,
+  pins, picking, onPin, onSpot, onEscape, onStartComment, onBlank, onChange, hold, desktop, signal, followFragment = true,
 }) => {
   const { badge: badgeEl, inside, nameOf } = pinMarks;
   const TONES = { own: " own", other: "", agent: " ag" };
@@ -216,7 +216,7 @@ const commentsPins = ({
       drawAt(zoom);
     };
     image.addEventListener("load", measureAgain);
-    window.addEventListener("resize", measureAgain);
+    window.addEventListener("resize", measureAgain, { signal });
     pageZoom.attach(imageBox, {
       max: 8,
       scale: () => zoom,
@@ -235,6 +235,7 @@ const commentsPins = ({
       const watch = new ResizeObserver(fitPins);
       watch.observe(image);
       watch.observe(imageBox);
+      signal?.addEventListener("abort", () => watch.disconnect(), { once: true });
     }
   }
 
@@ -336,7 +337,7 @@ const commentsPins = ({
     if (e.target instanceof Element && e.target.closest("#files-drop, #files-button")) return;
     ownInput = performance.now();
   };
-  for (const type of ["pointerdown", "keydown"]) document.addEventListener(type, own, true);
+  for (const type of ["pointerdown", "keydown"]) document.addEventListener(type, own, { capture: true, signal });
   function openLink(path, fragment) {
     // Comment mode wins, even while its name dialog is open.
     if (picking() || document.body.classList.contains("commenting")) return;
@@ -359,6 +360,7 @@ const commentsPins = ({
   // here and when the frame has loaded, it answers. With no answer soon
   // after, the page blocks it: comments without pins.
   let readyTimer = null;
+  signal?.addEventListener("abort", () => clearTimeout(readyTimer), { once: true });
   function waitForScript(ms) {
     clearTimeout(readyTimer);
     if (page.ready) return;
@@ -369,10 +371,12 @@ const commentsPins = ({
   }
 
   if (pinType === "element") {
-    toFragment();
-    window.addEventListener("hashchange", toFragment);
-    window.addEventListener("message", onFrameMessage);
-    desktop.addEventListener("change", syncShortcut);
+    if (followFragment) {
+      toFragment();
+      window.addEventListener("hashchange", toFragment, { signal });
+    }
+    window.addEventListener("message", onFrameMessage, { signal });
+    desktop.addEventListener("change", syncShortcut, { signal });
     frame.addEventListener("load", () => {
       // Another document may be in the frame now (a link, a refresh): it
       // has pins only once its script says so.
@@ -383,7 +387,7 @@ const commentsPins = ({
       onChange(false);
       tell({ type: "hello" });
       waitForScript(2000);
-    });
+    }, { signal });
     tell({ type: "hello" });
     waitForScript(4000);
   }

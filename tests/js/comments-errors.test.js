@@ -111,7 +111,7 @@ test('comment polling asks about the displayed version without adopting head', a
 test('saving a placed pin sends the version kept with the spot, not the new head', async () => {
   const old = 'a'.repeat(22), next = 'b'.repeat(22), requests = [];
   const field = { value: '', focus() {} }, anchor = { type: 'point', x: .1, y: .4 };
-  const c = { S: { mode: true, drafts: [], pos: 'm' }, fields: { compose: field },
+  const c = { historyOpen: () => false, S: { mode: true, drafts: [], pos: 'm' }, fields: { compose: field },
     pinVersion: old, sheet: { dataset: { version: old } }, savingDraft: false,
     name: 'Viewer', sendButton: {}, go() {}, revealSoon() {}, changed() {}, render() {},
     strip: { classList: { add() {}, remove() {} } },
@@ -182,7 +182,10 @@ test('stale Workspace review sends the page marker, preserves text and never ret
 });
 
 function refreshAction(context) {
+  context.historyOpen = () => false;
   context.document.addEventListener ??= () => {};
+  context.document.dispatchEvent ??= () => {};
+  context.CustomEvent ??= class { constructor(type, options) { this.type = type; this.detail = options?.detail; } };
   context.setTimeout ??= setTimeout;
   context.clearTimeout ??= clearTimeout;
   context.AbortController = AbortController;
@@ -238,7 +241,7 @@ test('file refresh 404 preserves unsent text and reports that the file is gone',
   assert.doesNotMatch(notice, /sign-in changed/i);
 });
 
-test('Show retries transient failures silently, honours Retry-After and waits for the visible tab and its drafts', async () => {
+test('Show retries transient failures silently, honours Retry-After, waits for input focus and keeps drafts', async () => {
   let now = 0, calls = 0, drafts = 0, serial = 0, onVisibility, swapped = null;
   const timers = new Map(), notices = [], old = 'a'.repeat(22), next = 'b'.repeat(22);
   const advance = async ms => {
@@ -292,11 +295,12 @@ test('Show retries transient failures silently, honours Retry-After and waits fo
   await advance(1);
   assert.equal(calls, 2);
   drafts = 1;
+  document.activeElement = c.fields.general;
   document.visibilityState = 'visible';
   onVisibility();
   await advance(0);
   assert.equal(calls, 2);
-  drafts = 0;
+  document.activeElement = null;
   await advance(3000);
   assert.equal(calls, 3);
   assert.equal(swapped, `/a/fixture/versions/${next}/raw`);
@@ -335,9 +339,9 @@ test('Show aborts a stalled viewer request and schedules a retry', async () => {
   assert([...timers.values()][0].delay <= 1000);
 });
 
-test('Show adopts the new Drive revision and download only after the open review has no drafts', async () => {
+test('Show adopts the new Drive revision and download while retaining draft text', async () => {
   const old = 'a'.repeat(22), next = 'b'.repeat(22), calls = [];
-  let pendingDrafts = 1, loaded;
+  let loaded;
   const frame = { dataset: {}, contentWindow: { location: { replace: url => calls.push(url) } },
     addEventListener: (type, callback, options) => { assert.equal(type, 'load'); assert(options.once); loaded = callback; } };
   const download = { href: `/a/fixture/versions/${old}/download` };
@@ -347,7 +351,7 @@ test('Show adopts the new Drive revision and download only after the open review
     getElementById: id => id === 'comments' ? { dataset: { ...sheet.dataset, version: next } } : null };
   const c = { sheet, workspaceMarker: 'session', artifact: 'fixture', showing: false, sending: false,
     pinVersion: old, S: { comments: [{ pin_history: { origin: 1, extra: 2 } }] },
-    reviewCount: () => pendingDrafts, fields: { general: { value: '' }, finalNote: { value: '' }, reply: { value: '' } },
+    reviewCount: () => 1, fields: { general: { value: 'Unsubmitted review' }, finalNote: { value: '' }, reply: { value: '' } },
     banner: { hidden: true }, fileAt: null, placeBanner() {}, toast: message => calls.push(message),
     location: { pathname: '/a/fixture' }, load() {}, $: id => id === 'share-download' ? download : null,
     document: { querySelector: sel => ({ 'main iframe': frame, '[data-versions-link]': versions })[sel] || null },
@@ -357,11 +361,7 @@ test('Show adopts the new Drive revision and download only after the open review
   c.noteFile('same-second', next);
   assert.equal(c.banner.hidden, false); // the first poll already detects a newer ID
   await c.showNewFile();
-  assert.match(calls.pop(), /draft review/);
-  assert.equal(sheet.dataset.version, old);
-  assert.equal(download.href, `/a/fixture/versions/${old}/download`);
-  pendingDrafts = 0;
-  await c.showNewFile();
+  assert.equal(c.fields.general.value, 'Unsubmitted review');
   assert.deepEqual(calls, [`/a/fixture/versions/${next}/raw`]);
   assert.equal(sheet.dataset.version, next);
   assert.equal(frame.dataset.reviewRaw, `/a/fixture/versions/${next}/raw`);

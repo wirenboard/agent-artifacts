@@ -161,6 +161,15 @@ html:has(> body > .stage.zooms) { touch-action: pan-x pan-y; }
 .history-panel .history-latest, .history-panel .it { text-decoration: none; }
 .history-panel summary.sec-fold { display: list-item; align-content: center; }
 .history-versions { max-height: min(196px, calc(var(--viewport-height) * .2)); overflow: auto; padding: 2px; }
+.stage[data-history] #comments,
+body:has(.stage[data-history]) :is(.banner, .fan-item[data-act="comment"]) { display: none; }
+#viewer-history .history-list .it { align-items: center; margin-block: 4px; }
+#viewer-history .history-list .it[aria-disabled="true"] { background: var(--surface); cursor: wait; }
+#viewer-history .history-error { padding: 4px 0; }
+#viewer-history .history-thread { padding-bottom: 8px; box-shadow: inset 0 -0.5px 0 var(--hair); }
+#viewer-history .history-thread:last-child { box-shadow: none; }
+#viewer-history .history-latest { margin-left: auto; }
+#viewer-history .fold { flex: none; }
 .history-versions:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
 .strip.pulse .strip-text { animation: strip-pulse 0.6s; }
 @keyframes strip-pulse { 50% { opacity: 0.4; } }
@@ -335,14 +344,14 @@ html:has(> body > .stage.zooms) { touch-action: pan-x pan-y; }
 /* The layer over an image: the size of the image, pins placed in %,
    clipped so a pin at an edge never widens the page. */
 .pins { position: absolute; pointer-events: none; overflow: hidden; }
-#image-box { overflow: auto; align-items: flex-start; justify-content: flex-start;
+:is(#image-box, #history-image-box) { overflow: auto; align-items: flex-start; justify-content: flex-start;
   touch-action: pan-x pan-y; }
-#image-box:focus { outline: none; }
-#image-box img { max-width: 100%; max-height: 100%; margin: auto; cursor: default; }
+:is(#image-box, #history-image-box):focus { outline: none; }
+:is(#image-box, #history-image-box) img { max-width: 100%; max-height: 100%; margin: auto; cursor: default; }
 body.commenting #image-box img { cursor: crosshair; }
 /* On a phone the image fits the width and scrolls, so a pin can be brought
    into view above the sheet. */
-@media (max-width: 640px) { #image-box { padding: 4px; } #image-box img { max-height: none; } }
+@media (max-width: 640px) { :is(#image-box, #history-image-box) { padding: 4px; } :is(#image-box, #history-image-box) img { max-height: none; } }
 
 /* The name, asked once, near the top so a keyboard leaves it in sight. */
 .scrim { position: fixed; z-index: 70; inset: 0; display: flex; align-items: flex-start;
@@ -450,20 +459,26 @@ body.account-dashboard { height: auto; min-height: var(--viewport-height); }
     overflow-y: auto; overscroll-behavior: contain;
   }
   .sheet[data-pos="f"] .sbody:has(> .editing-draft) { display: flex; flex-direction: column; }
+  .sheet[data-pos="f"] .sbody:has(> .editing-draft) > :not(.nav, .editing-draft) { display: none; }
   .sheet[data-pos="f"] .sbody:has(> .editing-draft) .nav { flex: none; }
   .sheet[data-pos="f"] .editing-draft { flex: 1; grid-template-rows: auto minmax(40px, 1fr) auto; }
   .sheet[data-pos="f"] .editing-draft textarea { field-sizing: fixed; max-height: none; }
-  .sheet[data-full-editor="compose"] .sbody { flex: none; min-height: 0; }
-  .sheet[data-full-editor="compose"] .sfoot,
-  .sheet[data-full-editor="compose"] .pill,
+  .sheet:is([data-full-editor="compose"], [data-pos="f"]:has(.reply-editor:focus-within,
+    .reply-editor textarea:not(:placeholder-shown))) .sbody { flex: none; min-height: 0; }
+  .sheet[data-pos="f"]:has(.reply-editor:focus-within, .reply-editor textarea:not(:placeholder-shown))
+    .sbody > :not(.handle) { display: none; }
+  .sheet:is([data-full-editor="compose"], [data-pos="f"]:has(.reply-editor:focus-within,
+    .reply-editor textarea:not(:placeholder-shown))) :is(.sfoot, .pill),
   .sheet[data-full-editor="review"] :is(.sbody, .general) {
     display: flex; flex: 1; flex-direction: column; min-height: 0; max-height: none;
   }
-  .sheet[data-full-editor="compose"] .sfoot,
+  .sheet:is([data-full-editor="compose"], [data-pos="f"]:has(.reply-editor:focus-within,
+    .reply-editor textarea:not(:placeholder-shown))) .sfoot,
   .sheet[data-full-editor="review"] .sbody { padding-inline: 8px; }
   .sheet[data-full-editor="review"] .sbody > :not(.handle, .general) { display: none; }
   .sheet[data-full-editor="review"] .general { margin: 4px 0 0; }
-  .sheet[data-full-editor] :is(.pill, .general) textarea {
+  .sheet[data-full-editor] :is(.pill, .general) textarea,
+  .sheet[data-pos="f"] .reply-editor:is(:focus-within, :has(textarea:not(:placeholder-shown))) textarea {
     flex: 1 1 0; height: auto; min-height: 40px; max-height: none;
     overflow-y: auto; overscroll-behavior: contain;
   }
@@ -474,6 +489,11 @@ body.account-dashboard { height: auto; min-height: var(--viewport-height); }
 }
 @media (max-width: 899px) {
   body.visual-compact .sbody > .handle { position: static; }
+  body.visual-compact .sheet[data-full-editor="draft"] :is(.nav, .editing-draft .pin, .editing-draft .av,
+    .editing-draft .who) { display: none; }
+  body.visual-compact .sheet[data-full-editor="draft"] .editing-draft {
+    grid-template-rows: minmax(40px, 1fr) auto; padding-block: 4px;
+  }
 }
 .panel-handle { display: none; }
 @media (min-width: 900px) {
@@ -496,7 +516,7 @@ body.account-dashboard { height: auto; min-height: var(--viewport-height); }
   .stage.panel-snap .panel-handle::before { background: var(--blue); }
   .stage.panel-resizing { user-select: none; }
   .stage.panel-resizing iframe { pointer-events: none; }
-  .sheet .grip { display: none; }
+  .sheet .grip, #viewer-history > .strip { display: none; }
   .sbody > .handle { position: static; cursor: auto; touch-action: auto; }
   .strip { box-shadow: inset 0 -0.5px 0 var(--hair); }
   .sbody { padding-top: 12px; }
@@ -644,7 +664,16 @@ body.commenting .fan-item[data-act="comment"] .fan-sq { color: var(--on-color); 
 /* A file in a project: the header's second line is the project's title, a
    button that drops the project's file list down under the header. Same
    height as the line it replaces; the title is cut, the chevron stays. */
-.meta.pm { overflow: visible; }
+.meta.pm { display: flex; align-items: baseline; gap: 5px; overflow: visible; }
+.version-label { flex: none; color: var(--muted); }
+.version-compact { display: none; }
+.deadline-meta .version-label { margin-left: 5px; }
+@media (max-width: 360px) {
+  .version-label { position: relative; }
+  .version-compact { display: inline; }
+  .version-text { position: absolute; width: 1px; height: 1px; overflow: hidden;
+    clip-path: inset(50%); white-space: nowrap; }
+}
 .pmeta { position: relative; display: flex; align-items: center; gap: 4px; max-width: 100%;
   min-width: 0; height: auto; padding: 0; color: var(--blue); background: none; border: 0;
   border-radius: 0; font: 600 12px/1.4 system-ui, sans-serif;

@@ -181,7 +181,7 @@ def test_history_rechecks_both_artifact_and_authorized_current_file(history_stor
     publish(store, other, "b", text="Other artifact")
     foreign_version = "x" * 22
     with store._conn(write=True) as db:
-        db.execute("INSERT INTO drive_versions VALUES (?, ?, ?, ?, ?, ?, ?)",
+        db.execute("INSERT INTO drive_versions (version_id,artifact_id,file_id,revision_id,name,kind,size) VALUES (?, ?, ?, ?, ?, ?, ?)",
                    (foreign_version, first.id, other_file, "1", first.name, first.kind, first.size))
     found = history(store, first, file_id)
     assert [v.version_id for v in found.versions] == [second.version_id, first.version_id]

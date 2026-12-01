@@ -68,8 +68,20 @@ class LayoutDrive:
                 self.lose_folder_response = False
                 raise requests.Timeout("response lost")
             file_id = meta["id"]
+        elif parts[-1] == "revisions":
+            assert kw["params"]["fields"] == "nextPageToken,revisions(id,modifiedTime)"
+            return Response(data={
+                "revisions": [{"id": str(i + 1), "modifiedTime": "2025-01-08T15:40:00Z"}
+                              for i, _ in enumerate(self.revisions[parts[-2]])],
+            })
         elif "revisions" in parts:
-            return Response(content=self.revisions[parts[-3]][int(parts[-1]) - 1])
+            revisions = self.revisions[parts[-3]]
+            index = int(parts[-1]) - 1
+            if index >= len(revisions):
+                return Response(status=404)
+            if kw.get("params", {}).get("alt") == "media":
+                return Response(content=revisions[index])
+            return Response(data={"id": parts[-1]})
         else:
             assert method == "GET"
             file_id = parts[-1]

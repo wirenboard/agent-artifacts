@@ -19,6 +19,7 @@ test('completed poll does not acknowledge; explicit visible open redraws strip a
     render: () => { strip = unread; pin = unread; }, body: {}, desk: { matches: false },
   };
   vm.createContext(context);
+  context.historyOpen = () => false;
   vm.runInContext(part('  async function poll()', '  setInterval(poll'), context);
   vm.runInContext(part('  function openItem(key)', '  // At middle height'), context);
   await context.poll();
@@ -33,10 +34,11 @@ test('completed poll does not acknowledge; explicit visible open redraws strip a
 test('visual height override follows visual-only resize, zoom and desktop', () => {
   const properties = {}, classes = new Set();
   const context = { visual: { height: 240, scale: 1 }, desk: { matches: false },
+    cancelAnimationFrame() {}, fields: {},
     document: { body: { style: { setProperty: (k, v) => { properties[k] = v; }, removeProperty: k => { delete properties[k]; } },
       classList: { toggle: (k, on) => on ? classes.add(k) : classes.delete(k) } } } };
   vm.createContext(context);
-  vm.runInContext(part('  function syncVisualHeight()', '  if (visual) visual.addEventListener'), context);
+  vm.runInContext(part('  let visualFrame =', '  if (visual) visual.addEventListener'), context);
   context.syncVisualHeight(); assert.equal(properties['--visual-height'], '240px'); assert.ok(classes.has('visual-compact'));
   context.visual.scale = 2; context.syncVisualHeight(); assert.equal(properties['--visual-height'], undefined); assert.equal(classes.size, 0);
   context.visual.scale = 1; context.desk.matches = true; context.syncVisualHeight(); assert.equal(properties['--visual-height'], undefined);
@@ -114,6 +116,7 @@ test('explicit close focuses the strip and preserves the draft; passive folding 
   vm.createContext(context);
   vm.runInContext(part('  function foldButton()', '  function titled('), context);
   vm.runInContext(part('  function fold()', '  function focusFoldTarget()'), context);
+  context.historyOpen = () => false;
   vm.runInContext(part('  function stopPlacement()', '  function setMode('), context);
   context.foldButton(); click(); assert.equal(focused, 1); assert.equal(context.S.pos, 'strip');
   assert.equal(context.S.mode, false); assert.equal(context.S.compose.retained, true);
@@ -203,6 +206,7 @@ test('report readiness alone redraws the existing discussion and only then links
   vm.createContext(context);
   vm.runInContext(part('  function applyReviewState(', '  async function load()'), context);
   vm.runInContext(part('  function reviewResultNote()', '  // --- Pins'), context);
+  context.historyOpen = () => false;
   vm.runInContext(part('  async function poll()', '  setInterval(poll'), context);
   assert.equal(context.reviewResultNote().link, undefined);
   await context.poll();
@@ -222,7 +226,7 @@ test('report readiness alone redraws the existing discussion and only then links
 
 test('Workspace picking works without the anonymous name dialog', () => {
   const expression = source.match(/picking: \(\) => ([^,]+),/)[1];
-  assert.equal(vm.runInNewContext(expression, { S: { mode: true }, dialog: null }), true);
-  assert.equal(vm.runInNewContext(expression, { S: { mode: false }, dialog: null }), false);
-  assert.equal(vm.runInNewContext(expression, { S: { mode: true }, dialog: { hidden: false } }), false);
+  assert.equal(vm.runInNewContext(expression, { historyOpen: () => false, S: { mode: true }, dialog: null }), true);
+  assert.equal(vm.runInNewContext(expression, { historyOpen: () => false, S: { mode: false }, dialog: null }), false);
+  assert.equal(vm.runInNewContext(expression, { historyOpen: () => false, S: { mode: true }, dialog: { hidden: false } }), false);
 });

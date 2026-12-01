@@ -1,19 +1,24 @@
 {% extends "base.html" %}
 {% import "icons.html" as icon %}
+{% from "history-rows.html" import rows as history_rows %}
 {% import "files.html" as files %}
 {% import "menu.html" as menu %}
 {% block body %}
 <header>
   <div class="name">
+    {%- set version_label %}{% if version_id %}<span class="version-label" id="viewer-version" data-number="{{ version_number }}"><span class="version-text">· Version {{ version_number }}</span><span class="version-compact" aria-hidden="true">· v{{ version_number }}</span></span>{% endif %}{% endset %}
     <h1 title="{{ a.title }}">{{ a.title }}</h1>
     {%- if in_project %}
     {#- In a project: its title, which opens the list of its files below. #}
-    <div class="meta pm"><button type="button" id="files-button" class="pmeta" aria-expanded="false" aria-controls="files-drop" title="{{ in_project.title }}"><span class="pt">{{ in_project.title }}</span>{{ icon.chevron() }}</button></div>
+    <div class="meta pm"><button type="button" id="files-button" class="pmeta" aria-expanded="false" aria-controls="files-drop" title="{{ in_project.title }}"><span class="pt">{{ in_project.title }}</span>{{ icon.chevron() }}</button>{{ version_label }}</div>
     {%- else %}
-    <div class="meta deadline-meta">{{ size }} · {% if expires %}expires <time datetime="{{ expires_iso }}" data-local-deadline>{{ expires }}</time>{% else %}kept until deleted{% endif %}</div>
+    <div class="meta deadline-meta">{{ size }} · {% if expires %}expires <time datetime="{{ expires_iso }}" data-local-deadline>{{ expires }}</time>{% else %}kept until deleted{% endif %}{{ version_label }}</div>
     {%- endif %}
   </div>
   <div class="actions">
+    {%- if version_id %}
+    <button type="button" id="versions-toggle" class="sq" aria-controls="viewer-history" aria-pressed="false" title="Version history" aria-label="Version history">{{ icon.history() }}</button>
+    {%- endif %}
     {#- Comment mode: on, a tap on the content places a draft pin. #}
     <button type="button" id="comments-toggle" class="sq desk-viewer" aria-controls="comments" aria-expanded="false" title="Show comments" aria-label="Comments">{{ icon.bubble() }}</button>
     <button type="button" id="full-button" class="sq" title="Full screen" aria-label="Full screen">{{ icon.expand() }}</button>
@@ -35,7 +40,10 @@
     <button type="button" role="menuitem" class="fan-item" data-act="files"><span class="fan-label">Project files</span><span class="fan-sq">{{ icon.files() }}</span></button>
     {%- endif %}
     {%- if version_id %}
-    <a role="menuitem" data-versions-link class="fan-item" href="/a/{{ a.id }}/versions/{{ version_id }}" target="_blank" rel="noopener"><span class="fan-label">Versions</span><span class="fan-sq">{{ icon.files() }}</span></a>
+    <a role="menuitem" data-versions-link class="fan-item" href="/a/{{ a.id }}/versions/{{ version_id }}"><span class="fan-label">Version history</span><span class="fan-sq">{{ icon.history() }}</span></a>
+    {%- endif %}
+    {%- if drive_url %}
+    <a role="menuitem" class="fan-item" href="{{ drive_url }}" target="_blank" rel="noopener noreferrer"><span class="fan-label">Open in Google Drive</span><span class="fan-sq">{{ icon.external() }}</span></a>
     {%- endif %}
     {%- if separate %}
     <a role="menuitem" class="fan-item" href="{{ separate }}" target="_blank" rel="noopener" data-act="separate"><span class="fan-label">Open separately</span><span class="fan-sq">{{ icon.external() }}</span></a>
@@ -71,6 +79,28 @@
   <div id="sheet-body" class="sbody"></div>
   <div id="sheet-foot" class="sfoot"></div>
 </aside>
+{%- if version_id %}
+<aside id="viewer-history" class="sheet history-panel" aria-label="Version history" data-pos="m" hidden>
+  <div class="grip" role="button" tabindex="0" aria-label="Change sheet height"></div>
+  <div class="strip"><button type="button" class="strip-text btn">Comments</button></div>
+  <div class="sbody">
+    <div class="head handle">
+      <h2 class="ttl" tabindex="-1">Versions</h2>
+      <button type="button" class="btn history-latest">Open latest</button>
+      <button type="button" class="chev fold" aria-label="Close panel">{{ icon.down() }}</button>
+    </div>
+    <div class="history-list" data-latest="{{ latest_version or '' }}">
+      {{ history_rows(a.id, versions, version_id, latest_version) }}
+    </div>
+    <div class="history-capture" hidden></div>
+  </div>
+</aside>
+{% for preset in ('html', 'pdf', 'png', 'zip') %}
+  <template data-history-preview="{{ preset }}">
+    {% with kind=kind_of(preset), raw=none %}{% include "viewer-content.html" %}{% endwith %}
+  </template>
+{% endfor %}
+{%- endif %}
 </div>
 {#- Asked once, on the first nonempty review submission. #}
 {% if not workspace_author %}<div id="name-dialog" class="scrim" hidden>

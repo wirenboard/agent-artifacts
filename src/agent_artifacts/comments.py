@@ -34,6 +34,7 @@ from .store import (
     Comment,
     Draft,
     DraftRefused,
+    DraftReviewChanged,
     NoSuchComment,
     NothingToPublish,
     Reply,
@@ -129,7 +130,7 @@ def comment_routes(store: Store, *, drive_viewer: bool = False, versioned_review
             if found is None:
                 raise _no_artifact()
             return _answer([_draft_json(d) for d in found])
-        data = await json_body(request, {"author", "kind", "of", "text", "anchor", "version"})
+        data = await json_body(request, {"author", "kind", "of", "text", "anchor", "version", "accept_replies"})
         author = _workspace_author(request) or _draft_author(data)
         kind = data.get("kind", "comment")
         if kind not in DRAFT_KINDS:
@@ -139,6 +140,7 @@ def comment_routes(store: Store, *, drive_viewer: bool = False, versioned_review
         fields = {
             "comment": ({"text"}, {"anchor", "version"}),
             "reply": ({"of", "text"}, set()),
+            "accept": ({"of"}, {"accept_replies"}),
         }.get(kind, ({"of"}, set()))
         needed, optional = fields
         if not needed <= set(data) - {"author", "kind"} <= needed | optional:
@@ -168,6 +170,7 @@ def comment_routes(store: Store, *, drive_viewer: bool = False, versioned_review
                 kind=kind,
                 of_n=of_n,
                 pin_version=version,
+                accept_replies=_reply_boundary(data),
             )
         )
         if draft is None:
@@ -182,19 +185,27 @@ def comment_routes(store: Store, *, drive_viewer: bool = False, versioned_review
         author = _workspace_author(request) or _draft_author(data)
         decisions = _list(data["decisions"], "decisions")
         made = []
+        accept_bounds = {}
         for d in decisions:
-            if not isinstance(d, dict) or set(d) != {"kind", "of"} or d["kind"] not in DECISIONS:
+            if (not isinstance(d, dict) or not {"kind", "of"} <= d.keys()
+                    or d["kind"] not in DECISIONS
+                    or d.keys() - {"kind", "of"} - ({"accept_replies"} if d["kind"] == "accept" else set())):
                 raise ApiError(
                     400,
                     "bad_request",
                     f"each decision is {{kind, of}}, kind one of {', '.join(DECISIONS)}",
                 )
-            made.append((d["kind"], _of(d["of"])))
+            n = _of(d["of"])
+            boundary = _reply_boundary(d)
+            if boundary is not None:
+                accept_bounds[n] = boundary
+            made.append((d["kind"], n))
         # Two decisions on one comment would answer with a draft the second deleted.
         if len({of for _, of in made}) < len(made):
             raise ApiError(400, "bad_request", "one decision per comment")
         found = await _adding(
-            functools.partial(store.add_decisions, artifact_id, key, author=author, decisions=made)
+            functools.partial(store.add_decisions, artifact_id, key, author=author, decisions=made,
+                              accept_bounds=accept_bounds)
         )
         if found is None:
             raise _no_artifact()
@@ -269,6 +280,8 @@ def comment_routes(store: Store, *, drive_viewer: bool = False, versioned_review
             raise ApiError(404, "review_unavailable", "Review or version not available.") from None
         except SubmissionConflict:
             raise ApiError(409, "review_conflict", "This review is already closed or the submission changed.") from None
+        except DraftReviewChanged:
+            raise ApiError(409, "draft_review_changed", "The agent has since replied.") from None
         except NothingToPublish:
             raise ApiError(400, "bad_request", "no drafts and no text to publish") from None
         except TooManyComments:
@@ -443,6 +456,8 @@ async def _adding(add: Callable[[], object]) -> object:
         raise ApiError(409, "too_many_drafts", "there are too many drafts on this file") from None
     except NoSuchComment:
         raise _no_comment() from None
+    except DraftReviewChanged:
+        raise ApiError(409, "draft_review_changed", "The agent has since replied.") from None
     except DraftRefused as e:
         raise ApiError(400, "bad_request", str(e)) from None
 
@@ -497,7 +512,7 @@ def _reply_json(r: Reply) -> dict:
 
 
 def _draft_json(d: Draft) -> dict:
-    return {
+    result = {
         "id": d.id,
         "kind": d.kind,
         "of": d.of_n,
@@ -508,6 +523,11 @@ def _draft_json(d: Draft) -> dict:
         "created_at": iso(d.created_at),
         "updated_at": iso(d.updated_at),
     }
+    if d.pin_version is not None:
+        result["version"] = d.pin_version
+    if d.accept_replies is not None:
+        result["accept_replies"] = d.accept_replies
+    return result
 
 
 def _updated(response: Response, updated_at: float) -> Response:
@@ -556,6 +576,15 @@ def _list(v: object, field: str) -> list:
     if not isinstance(v, list) or not 0 < len(v) <= MAX_BATCH:
         raise ApiError(400, "bad_request", f"{field} must be a list of 1 to {MAX_BATCH} items")
     return v
+
+
+def _reply_boundary(data: dict) -> int | None:
+    if "accept_replies" not in data:
+        return None
+    value = data["accept_replies"]
+    if type(value) is not int or not 0 <= value <= 2**31 - 1:
+        raise ApiError(400, "bad_request", "invalid accept reply count")
+    return value
 
 
 def _of(v: object) -> int:

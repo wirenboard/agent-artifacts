@@ -7,7 +7,14 @@
 //   seen:    replies of others seen in this browser, per comment number
 //   now:     the clock, for the tests
 const commentsModel = (state, { pending = new Set(), seen = {}, now = Date.now } = {}) => {
-  const liveDrafts = () => state.drafts.filter((d) => !pending.has(d.id));
+  const savedDrafts = () => state.drafts.filter((d) => !pending.has(d.id));
+  const acceptIsOutdated = (d) => {
+    if (d.kind !== "accept" || !Number.isInteger(d.accept_replies)) return false;
+    const thread = state.comments.find(c => c.n === d.of);
+    return thread && thread.replies.filter(r => r.agent).length !== d.accept_replies;
+  };
+  const liveDrafts = () => savedDrafts().filter(d => !acceptIsOutdated(d));
+  const earlierAccept = (n) => savedDrafts().find(d => d.of === n && acceptIsOutdated(d));
   const draftById = (id) => state.drafts.find((d) => d.id === id) || null;
 
   // Drafts are of kinds: a new comment, or a reply, an approval, a
@@ -131,6 +138,7 @@ const commentsModel = (state, { pending = new Set(), seen = {}, now = Date.now }
     let lead = null;
     if (dec) lead = ["mine", { approve: "✓ Accept", reject: "✕ Reject", accept: "✓ Accept" }[dec.kind]];
     else if (mine) lead = ["mine", "↩ Your reply"];
+    else if (earlierAccept(c.n)) lead = ["ask", "Agent replied again"];
     else if (!c.rejected_by && c.mine === true && unseen(c)) lead = ["ask", "New reply"];
     else if (c.rejected_by) lead = [null, "rejected"];
     else if (it.pend || proposalCanApprove(c)) lead = [null, "awaiting approval"];
@@ -213,7 +221,7 @@ const commentsModel = (state, { pending = new Set(), seen = {}, now = Date.now }
   }
 
   return {
-    STAR, initial, liveDrafts, draftById, isComment, commentDrafts, actsOn, decisionOn, repliesOn,
+    STAR, initial, liveDrafts, draftById, isComment, commentDrafts, actsOn, decisionOn, repliesOn, earlierAccept,
     reviewCount, othersReplies, markSeen, stateOf, items, itemOf, when, status,
     acceptable, acceptAllShown, proposalCanApprove, groups, ordered, keptOrder, groupCounts,
   };

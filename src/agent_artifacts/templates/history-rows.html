@@ -1,0 +1,10 @@
+{% macro rows(aid, versions, selected, latest) %}
+{% for version in versions %}
+{% set kind = kind_of(version.kind) %}
+{% set preview = 'html' if kind.sandboxed else 'pdf' if kind.name == 'pdf' else 'png' if kind.viewable else 'zip' %}
+<a class="it{% if version.version_id == selected %} cur{% endif %}" href="/a/{{ aid }}/versions/{{ version.version_id }}" data-preview="{{ preview }}" data-filename="{{ version.name }}"{% if version.version_id == selected %} aria-current="page"{% endif %}>
+  <span class="tx"><span class="main">Version {{ versions|length - loop.index0 }}</span><time class="st" data-version-time="{{ version.version_id }}"{% if version.saved_at is not none %} datetime="{{ iso(version.saved_at) }}">{{ iso(version.saved_at, human=true) }}{% else %} hidden>{% endif %}</time></span>
+  {% if version.version_id == latest %}<span class="st">Latest</span>{% endif %}
+</a>
+{% endfor %}
+{% endmacro %}

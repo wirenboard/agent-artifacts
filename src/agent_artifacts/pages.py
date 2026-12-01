@@ -22,7 +22,7 @@ from .api import iso
 from .store import Artifact, Invite, Project
 
 if TYPE_CHECKING:
-    from .version_history import VersionHistory
+    from .version_history import DriveVersion, VersionHistory
 
 HERE = Path(__file__).parent
 STATIC_DIR = HERE / "static"
@@ -43,13 +43,15 @@ def _static_url(name: str) -> str:
     return f"/static/{name}?v={digest}"
 
 
+_env.globals.update(kind_of=kinds.get, iso=iso)
+
 _env.globals["static"] = {
     n: _static_url(n)
     for n in (
         "pin.css", "site.css", "theme.js", "copy.js",
         "pin-marks.js", "comments-model.js", "sheet-drag.js", "links.js", "zoom.js", "review-keys.js",
         "comments-pins.js", "marked.umd.js", "comment-markdown.js", "comments.js", "history-view.js",
-        "float-tip.js", "viewer.js", "menu-dialogs.js",
+        "float-tip.js", "viewer.js", "viewer-history.js", "menu-dialogs.js",
         "project.js", "local-dates.js", "account-notices.js", "account-dashboard.js", "account-setup.js",
     )
 }
@@ -135,7 +137,11 @@ def viewer_page(
     workspace_marker: str | None = None,
     review_state: str | None = None,
     version_id: str | None = None,
+    version_number: int | None = None,
     *,
+    versions: tuple[DriveVersion, ...] = (),
+    latest_version: str | None = None,
+    drive_url: str | None = None,
     accounts: bool = False,
 ) -> HTMLResponse:
     """The page at /a/{id}: a one-line header and the content below.
@@ -155,12 +161,15 @@ def viewer_page(
         workspace_author=workspace_author,
         workspace_marker=workspace_marker,
         separate=separate,
+        drive_url=drive_url,
         review_state=review_state,
         a=a,
         url=url,
         raw=f"{content_path}/raw",
         download=f"{content_path}/download",
         version_id=version_id,
+        version_number=version_number,
+        versions=versions, latest_version=latest_version,
         kind=kinds.get(a.kind),
         sandbox=SANDBOX,
         size=size(a.size),
@@ -175,7 +184,9 @@ def viewer_page(
     return page
 
 
-def version_history_page(a: Artifact, history: VersionHistory) -> HTMLResponse:
+def version_history_page(
+    a: Artifact, history: VersionHistory, workspace_marker: str | None = None, *, pane: bool = False,
+) -> HTMLResponse:
     # Later captures of the same thread replace earlier prefixes in this
     # version's list. A thread and its anchor are not copied or recreated.
     latest = {t.n: t for r in history.captured_rounds for t in r.threads}
@@ -189,7 +200,7 @@ def version_history_page(a: Artifact, history: VersionHistory) -> HTMLResponse:
     page = _page("version-history.html", VIEWER_CSP, title=a.name, history_view=True,
                  a=a, kind=kinds.get(a.kind), sandbox=SANDBOX, raw=content + "/raw",
                  download=content + "/download", history=history, threads=threads,
-                 number=len(history.versions) - index, pins=pins)
+                 number=len(history.versions) - index, pins=pins, workspace_marker=workspace_marker, pane=pane)
     page.headers["Cross-Origin-Opener-Policy"] = "same-origin"
     return page
 

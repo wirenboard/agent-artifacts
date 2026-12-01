@@ -40,7 +40,7 @@ def reply(status, payload):
 def env(tmp_path, monkeypatch):
     store = Store(tmp_path, max_total_bytes=100_000)
     folder = LayoutDrive("my-drive", root=ROOT)
-    calls = {"exchanges": [], "refreshes": [], "operations": [], "closed": []}
+    calls = {"exchanges": [], "refreshes": [], "operations": [], "revision_reads": [], "closed": []}
     can_refresh = set(REFRESH)
     logins_without_token = set()
 
@@ -82,6 +82,9 @@ def env(tmp_path, monkeypatch):
                 with store._conn() as db:
                     assert db.execute("SELECT folder_id, folder_kind FROM drive_destination").fetchone() == (ROOT, "my-drive")
             calls["operations"].append((self.who, method, urlsplit(url).path))
+            if "/revisions/" in urlsplit(url).path:
+                params = kwargs.get("params", {})
+                calls["revision_reads"].append(params.get("alt", params.get("fields")))
             if self.who == "denied":
                 return Response(status=403)
             if url.endswith("/" + ROOT):
@@ -254,8 +257,12 @@ def test_exact_history_opens_recorded_comments_and_preserves_live_viewer(env):
     second = upload(client, keys["author"], "review.html", b'<p id="spot">New copy</p>', aid).json()
     current = f"/a/{aid}"
     viewer = client.get(current)
-    assert '<span class="fan-label">Versions</span>' in viewer.text
+    assert 'id="versions-toggle"' in viewer.text and 'id="viewer-version" data-number="2"' in viewer.text
     assert urlsplit(second["version_url"]).path in viewer.text
+    file_id = store.get_with_drive(aid)[1].file_id
+    assert (f'href="https://drive.google.com/file/d/{file_id}/view"'
+            ' target="_blank" rel="noopener noreferrer"') in viewer.text
+    assert "Open in Google Drive" in viewer.text
     marker = page_marker(client, current)
     live = client.get(current + "/comments", headers={"X-Workspace-Session": marker}).json()
     assert live[0]["anchor"]["selector"] == "#spot"  # current carry-forward remains unchanged
@@ -271,6 +278,70 @@ def test_exact_history_opens_recorded_comments_and_preserves_live_viewer(env):
     assert 'Recorded on old revision' not in recent.text
     login(client, "denied")
     assert client.get(old).status_code == 403 and "Recorded on old revision" not in client.get(old).text
+
+
+def test_version_pane_checks_drive_metadata_while_the_viewer_downloads_once(env):
+    client, store, drive, keys, _, calls, _, _, _ = env
+    login(client, "author")
+    project = store.add_project("agent-author", "History fixture")
+    item = upload(client, keys["author"], "first.html", b"<p>Old copy</p>", project=project.id).json()
+    old = urlsplit(item["version_url"]).path
+    replacement = upload(client, keys["author"], "next.html", b"<p>New copy</p>", item["id"]).json()
+    new = urlsplit(replacement["version_url"]).path
+
+    calls["revision_reads"].clear()
+    viewer = client.get(f"/a/{item['id']}")
+    assert viewer.status_code == 200 and f'href="{old}"' in viewer.text
+    assert calls["revision_reads"] == ["media"]
+
+    calls["revision_reads"].clear()
+    pane = client.get(old, params={"pane": "1"})
+    assert pane.status_code == 200 and 'data-number="1"' in pane.text
+    assert 'id="historical-discussion"' in pane.text and f'src="{old}/raw"' not in pane.text
+    assert pane.headers["Cache-Control"] == "no-store"
+    assert calls["revision_reads"] == ["id"]
+    assert b"Old copy" in client.get(old + "/raw").content
+    assert calls["revision_reads"] == ["id", "media"]
+
+    file_id = store.get_drive_version(item["id"], new.rsplit("/", 1)[-1])[1].file_id
+    drive.revisions[file_id].pop()
+    assert client.get(new, params={"pane": "1"}).status_code == 403
+    login(client, "denied")
+    assert client.get(old, params={"pane": "1"}).status_code == 403
+
+
+def test_missing_version_dates_are_read_once_and_require_the_same_drive_session(env):
+    client, store, _, keys, _, calls, _, _, disk = env
+    login(client, "author")
+    project = store.add_project("agent-author", "History fixture")
+    first = upload(client, keys["author"], "first.html", b"<p>Old copy</p>", project=project.id).json()
+    aid = first["id"]
+    old = urlsplit(first["version_url"]).path.rsplit("/", 1)[-1]
+    second = upload(client, keys["author"], "next.html", b"<p>New copy</p>", aid).json()
+    new = urlsplit(second["version_url"]).path.rsplit("/", 1)[-1]
+    with store._conn(write=True) as db:
+        db.execute("UPDATE drive_versions SET saved_at=NULL WHERE version_id=?", (old,))
+
+    viewer = client.get(f"/a/{aid}")
+    assert f'data-version-time="{old}" hidden' in viewer.text
+    assert f'data-version-time="{new}" datetime=' in viewer.text
+    marker = page_marker(client, f"/a/{aid}")
+    endpoint = f"/a/{aid}/version-dates"
+    headers = {"X-Workspace-Session": marker}
+    assert client.get(endpoint).status_code == 409
+    calls["operations"].clear()
+    dates = client.get(endpoint, headers=headers)
+    assert dates.status_code == 200 and dates.headers["cache-control"] == "no-store"
+    assert dates.json()[old] == "2025-01-08T15:40:00Z"
+    assert dates.json()[new] != dates.json()[old]
+    assert len([path for _, _, path in calls["operations"] if path.endswith("/revisions")]) == 1
+    assert client.get(endpoint, headers=headers).json() == dates.json()
+    assert len([path for _, _, path in calls["operations"] if path.endswith("/revisions")]) == 1
+    assert f'data-version-time="{old}" datetime="2025-01-08T15:40:00Z"' in client.get(f"/a/{aid}").text
+    login(client, "denied")
+    assert client.get(endpoint, headers=headers).status_code == 409
+    denied_marker = page_marker(client, f"/a/{disk['id']}")
+    assert client.get(endpoint, headers={"X-Workspace-Session": denied_marker}).status_code == 403
 
 
 def test_workspace_pin_placement_keeps_displayed_version_across_replace_and_publication(env):
@@ -293,6 +364,12 @@ def test_workspace_pin_placement_keeps_displayed_version_across_replace_and_publ
                        json={"text": "Whole file", "version": first}).status_code == 400
     created = client.post(path + "/drafts", headers=headers, json=placed | {"version": first})
     assert created.status_code == 201, created.text
+    draft = created.json()
+    assert draft["version"] == first
+    assert client.get(path + "/drafts", headers=headers).json() == [draft]
+    edited = client.patch(path + "/drafts/" + draft["id"], headers=headers,
+                          json={"text": "Edited on the same origin"})
+    assert edited.status_code == 200 and edited.json()["version"] == first
     result = client.post(path + "/review", headers=headers, json={"agent": False})
     assert result.status_code == 201, result.text
     number = result.json()[0]["n"]

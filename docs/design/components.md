@@ -147,6 +147,11 @@ toast sits under the scrim.
 
 "The file was updated" + **Show** (`--blue-fill` pill, white 600, radius 16). Toast
 colours, radius 14, centred just under the header; `role="status"`.
+When the file kind is unchanged, **Show** swaps the file in place and leaves
+the comments panel, draft review and editor text available. A pin on another
+version has its own muted note in the draft row. An agent reply after a draft
+acceptance shows **Agent replied again** on the thread, with the original
+acceptance alongside the answer it referred to.
 After **Show**, temporary viewer request failures keep this banner and
 retry in the background without a toast.
 
@@ -290,7 +295,7 @@ last).
 | Own draft | `--tint`, "Your draft" + time, text, Edit / Delete; editing: field, Save (primary), Cancel |
 | Reply field | pill field in the footer: "Reply to the agent…", "Add a reply…" or "Reply to {name}…"; not shown on a rejected comment or with an accept draft |
 
-On a phone, editing a saved comment draft puts the editor across the sheet,
+On a phone, editing a saved comment or reply draft puts the editor across the sheet,
 below its author line. The middle sheet caps the field and scrolls long text
 inside it. Pull the sheet fully open to give the field the remaining height,
 with **Save** and **Cancel** below it. The same field keeps its text and
@@ -306,8 +311,10 @@ An agent-authored proposal says "Awaiting approval" and offers only **✓ Accept
 when it can be approved. Approval keeps the thread and its pin. It does not
 send work to the agent unless the same review sends a reply.
 
-The phone grip expands the active new draft, saved draft edit, general
-comment, or final note. The field uses the available width and height,
+The phone grip expands the active new draft, reply, saved draft edit, general
+comment, or final note. While composing a reply or editing a saved reply in
+the full sheet, the thread gives its space to the editor. Pull the sheet back
+down to read the thread. The field uses the available width and height,
 and actions remain reachable above the keyboard. Resizing keeps focus,
 selection, and text.
 
@@ -369,19 +376,31 @@ or saving drafts. Dismissing it publishes nothing.
 
 ### Read-only history
 
-In a Drive file, **Versions** in the viewer menu opens the displayed exact
-version in a new tab, leaving the current discussion and drafts in place.
-The history view reuses the file frame and the comments panel on desktop
-and sheet on phones. **Versions** is expanded. **Comments** is also expanded
-when the selected version has recorded discussion; selecting a pin opens
-that group again if it was folded. The selected row and latest version are
-marked separately. A long version list scrolls within its own focusable
-region so the selected version's discussion does not start below it. **Open latest** and **Show on file** use the compact
-sheet `.btn` (32 px before Text scaling, with its larger touch target), not
-the review footer size. The comments and their pins are read-only and tied
-to the displayed file. Stack the comment and its captured replies as
-separate `.msg` rows, including in the phone sheet. The history view has no
-draft, reply or send control.
+For a versioned Drive file, the clock icon opens **Versions** in the viewer's
+panel on a computer or sheet on a phone. It is to the left of **Comments**
+on a computer and **Full screen** on a phone. The current version number is
+muted header metadata, abbreviated to “v2” at very narrow widths to leave
+room for the project name. The list shares the panel's scroll area and uses the
+standard row and selected state. Use the same panel divider on desktop and
+the same sheet grip on a phone. Opening the list uses the versions already
+included with the file while any known update is checked in the background.
+Each row shows the version number and its date and time in the browser's
+time zone. The latest row shows **Latest**. The filename is used for
+downloading the revision. Missing dates start loading with the viewer and
+are filled in as they arrive. A temporary failure is retried in the background.
+
+Choosing an older version highlights its row immediately and shows
+**Loading…** at the right. Repeating the same selection during that request
+keeps it in progress. The file and the version number in the header change
+when the selected file loads, and **Comments** shows the recorded threads in
+the same space. If loading fails, restore the displayed version's selection
+and offer **Retry**. The comment area shows the capture's scope and a
+muted empty state when there are no threads. A thread and its replies use
+separate `.msg` rows. **Open latest** returns to the live discussion and its
+drafts. **Show on file** reveals the saved pin in its historical content.
+The viewer menu includes **Open in Google Drive** for files stored there.
+It uses the external-link icon and opens the Drive file in a new tab.
+Exact links keep their own read-only viewer for references and downloads.
 
 ## Project page
 

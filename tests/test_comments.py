@@ -927,7 +927,8 @@ def test_version_2_drops_for_agent_and_read_at_and_keeps_the_rest(tmp_path, monk
         "SELECT artifact_id, n, author, text, anchor, author_key_hash, created_at, "
         "written_at, resolved_at, approved_by, rejected_by, agent FROM comments ORDER BY n",
         "SELECT * FROM replies ORDER BY rowid",
-        "SELECT * FROM drafts ORDER BY rowid",
+        "SELECT artifact_id,id,author_key_hash,author,text,anchor,created_at,updated_at,kind,of_n "
+        "FROM drafts ORDER BY rowid",
         "SELECT id, owner, name, kind, size, created_at, expires_at, comment_seq, replaced_at "
         "FROM artifacts",
     )
@@ -1272,6 +1273,32 @@ def test_an_accept_after_someone_sent_the_comment_back_is_dropped(env):
     c = public(client, art["id"])[1]
     assert (c["resolved"], c["agent"]) == (False, "waiting")
     assert drafts(client, art["id"]).json() == []
+
+
+def test_accept_remembers_the_answer_the_browser_saw(env):
+    client, _, keys = env
+    aid = answered(client, keys)["id"]
+    accept = {"kind": "accept", "of": 1, "accept_replies": 1}
+    first = add_draft(client, aid, accept)
+    assert first.status_code == 201 and first.json()["accept_replies"] == 1
+    # The fixture clock does not advance between the draft and the new reply.
+    assert agent_reply(client, keys["alice"], aid, 1, {"text": "A second answer"}).status_code == 201
+    assert review(client, aid).json()["error"] == "draft_review_changed"
+    assert drafts(client, aid).json() == [first.json()]
+    assert not owner_comments(client, keys["alice"], aid).json()[0]["resolved"]
+
+    # A browser can still be displaying the first reply. In either entry
+    # mode it must record the boundary that browser actually accepted.
+    second = add_draft(client, aid, accept)
+    assert second.json()["accept_replies"] == 1
+    assert review(client, aid, {"author": "Ivan", "text": "Another comment"}).status_code == 201
+    assert drafts(client, aid).json() == [second.json()]
+    assert sorted(public(client, aid)) == [1, 2]
+    batch = client.post(f"/a/{aid}/drafts/batch", headers=as_author(KEY),
+                        json={"decisions": [accept | {"accept_replies": 2}]})
+    assert batch.json()[0]["accept_replies"] == 2
+    assert review(client, aid).status_code == 201
+    assert sorted(public(client, aid)) == [2]
 
 
 def test_a_reply_in_the_same_review_cancels_the_accept(env):

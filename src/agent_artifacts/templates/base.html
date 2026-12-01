@@ -27,6 +27,8 @@
 <script src="{{ static['marked.umd.js'] }}"></script>
 <script src="{{ static['comment-markdown.js'] }}"></script>
 <script src="{{ static['comments.js'] }}"></script>
+{% if version_id %}<script src="{{ static['history-view.js'] }}"></script>
+<script src="{{ static['viewer-history.js'] }}"></script>{% endif %}
 <script src="{{ static['float-tip.js'] }}"></script>
 <script src="{{ static['review-keys.js'] }}"></script>
 <script src="{{ static['viewer.js'] }}"></script>

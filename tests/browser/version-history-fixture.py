@@ -6,6 +6,7 @@ Add --port 8768 to keep the same disposable app on the loopback interface.
 
 import argparse
 import base64
+import hashlib
 import json
 import re
 import struct
@@ -71,6 +72,11 @@ def seeded_workspace():
                                 anchor=None, kind='reply', of_n=posted[0].n)
                 store.publish(aid, 'fixture-peer', author='Colleague', text=None,
                     submission=ReviewSubmission('author', str(i) * 22, dest.rsplit('/', 1)[-1], False))
+            with store._conn(write=True) as db:
+                db.executemany("UPDATE drive_versions SET saved_at=? WHERE version_id=?", [
+                    (store.clock() - (len(versions) - i - 1) * 14400, version.rsplit('/', 1)[-1])
+                    for i, version in enumerate(versions)
+                ])
             store.agent_reply(aid, posted[0].n, 'Later answer not in history', 'wrote', owner='agent-author')
             image_paths = []
             image = upload(client, keys['author'], 'picture.png', fixture_png((100, 125, 180)), project=project.id).json()
@@ -86,8 +92,17 @@ def seeded_workspace():
                             anchor=None, kind='reply', of_n=point.n)
             store.publish(image['id'], 'fixture-peer', author='Colleague', text=None,
                 submission=ReviewSubmission('author', 'u' * 22, image_paths[-1].rsplit('/', 1)[-1], False))
+            mobile = upload(client, keys['author'], 'mobile-editor.html', original, project=project.id).json()
+            mid = mobile['id']
+            store.add_draft(mid, 'fixture-peer', author='Colleague', text='A thread for a long reply', anchor=None)
+            (thread,) = store.publish(mid, 'fixture-peer', author='Colleague', text=None)
+            browser_key = hashlib.sha256(b'workspace-google-sub\0author').hexdigest()
+            store.add_draft(mid, browser_key, author='Author', text='A saved reply', anchor=None, kind='reply',
+                            of_n=thread.n)
+            store.add_draft(mid, browser_key, author='Author', text='A saved comment', anchor=None)
             yield client, {'old': old, 'second': versions[1], 'latest': versions[-1], 'versions': versions,
-                           'images': image_paths, 'stable': f'/a/{aid}'}
+                           'images': image_paths, 'stable': f'/a/{aid}',
+                           'mobile_editor': f'/a/{mid}', 'mobile_raw': urlsplit(mobile['version_url']).path + '/raw'}
         finally:
             mock.close()
 
@@ -123,11 +138,16 @@ def main():
         stable = info['stable']
         marker = page_marker(client, stable)
         records = {}
-        paths = [stable, stable + '/comments', stable + '/drafts']
+        editor = info['mobile_editor']
+        image = info['images'][-1].split('/versions/')[0]
+        paths = [stable, stable + '/comments', stable + '/drafts',
+                 editor, editor + '/comments', editor + '/drafts', info['mobile_raw'],
+                 image, image + '/comments', image + '/drafts']
         paths += [path + suffix for path in info['versions'] + info['images'] for suffix in ('', '/raw')]
         keys = {'content-type', 'content-security-policy', 'cache-control', 'cross-origin-opener-policy',
                 'x-artifact-version', 'x-review-state'}
-        for path in paths:
+        variants = [path + "?pane=1" for path in info['versions'] + info['images']]
+        for path in paths + variants:
             params = {'version': info['latest'].rsplit('/', 1)[-1]} if path == stable + '/comments' else None
             r = client.get(path, headers={'X-Workspace-Session': marker}, params=params)
             assert r.status_code == 200, path

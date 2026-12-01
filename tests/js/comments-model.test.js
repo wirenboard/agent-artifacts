@@ -284,3 +284,17 @@ test("agent proposals keep their star and group through approval and replies", (
   assert.equal(model([comment(1, { approved_by: "Pat", agent: "done" })]).itemOf("c1").label, "*");
   assert.notEqual(model([comment(1, { author: "agent" })]).itemOf("c1").label, "*");
 });
+
+
+test("a newer agent reply takes an earlier Accept out of the review", () => {
+  const saved = draft("accept", 1, { accept_replies: 1 });
+  const first = { text: "First result", agent: true };
+  const thread = comment(1, { agent: "done", replies: [first] });
+  assert.equal(model([thread], [saved]).reviewCount(), 1);
+  thread.replies.push({ text: "New result", agent: true });
+  const m = model([thread], [saved]);
+  assert.equal(m.reviewCount(), 0);
+  assert.equal(m.earlierAccept(1), saved);
+  assert.equal(m.status(itemFor(m, 1))[0][1], "Agent replied again");
+  assert.deepEqual(m.acceptable(), [[thread, "accept"]]);
+});

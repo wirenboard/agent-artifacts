@@ -1,6 +1,8 @@
 {% extends "base.html" %}
 {% import "icons.html" as icon %}
+{% from "history-rows.html" import rows %}
 {% block body %}
+{% if not pane %}
 <header>
   <div class="name">
     <h1 title="{{ a.name }}">{{ a.name }}</h1>
@@ -10,18 +12,14 @@
 </header>
 <div class="stage{% if kind.pin %} zooms{% endif %}">
   {% include "viewer-content.html" %}
-  <aside id="version-history" class="sheet history-panel" data-pos="m" data-pin="{{ kind.pin or '' }}" aria-label="Version history">
+{% endif %}
+  <aside id="version-history" class="sheet history-panel" data-pos="m" data-pin="{{ kind.pin or '' }}" data-artifact="{{ a.id }}" data-version="{{ history.selected_version_id }}" data-latest="{{ history.latest_version_id or '' }}" data-number="{{ number }}" data-workspace-marker="{{ workspace_marker or '' }}" aria-label="Version history">
     <div class="sbody">
       <div class="head history-head"><h2 class="ttl">History</h2><a class="btn history-latest" href="/a/{{ a.id }}">Open latest</a></div>
       <details open>
         <summary class="sec-fold">Versions</summary>
         <div class="history-versions" role="region" aria-label="Version list" tabindex="0">
-        {% for version in history.versions %}
-        <a class="it{% if version.version_id == history.selected_version_id %} cur{% endif %}" href="/a/{{ a.id }}/versions/{{ version.version_id }}"{% if version.version_id == history.selected_version_id %} aria-current="page"{% endif %}>
-          <span class="tx"><span class="main">Version {{ history.versions|length - loop.index0 }}</span><span class="st">{{ version.name }}</span></span>
-          {% if version.version_id == history.latest_version_id %}<span class="st">Latest</span>{% endif %}
-        </a>
-        {% endfor %}
+        {{ rows(a.id, history.versions, history.selected_version_id, history.latest_version_id) }}
         </div>
       </details>
       <details id="historical-discussion"{% if threads %} open{% endif %}>
@@ -42,6 +40,6 @@
       </details>
     </div>
   </aside>
-</div>
+{% if not pane %}</div>{% endif %}
 <script type="application/json" id="historical-pins">{{ pins|tojson }}</script>
 {% endblock %}

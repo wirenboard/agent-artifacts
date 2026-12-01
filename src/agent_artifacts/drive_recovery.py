@@ -8,7 +8,7 @@ import sqlite3
 from contextlib import closing, suppress
 from pathlib import Path
 
-_SCHEMA_VERSIONS = (14, 15, 16, 17, 18, 19, 20, 21, 22)
+_SCHEMA_VERSIONS = (14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24)
 _LIST_VERSION = {"renames": 15, "project_renames": 16, "pending_review_closures": 17, "moves": 19}
 _MAX_ROWS = 100_000
 

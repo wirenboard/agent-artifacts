@@ -399,14 +399,16 @@ def test_upgrade_from_v12_keeps_existing_exact_project_version(tmp_path):
                      "review_operations", "review_documents"):
             db.execute(f"DROP TABLE {name}")
         db.execute("DROP TABLE review_finish_requests")
+        db.execute("ALTER TABLE drafts DROP COLUMN accept_replies")
         db.execute("DROP TRIGGER artifact_revision_insert")
         db.execute("DROP TRIGGER artifact_revision_replace")
         db.execute("ALTER TABLE artifacts DROP COLUMN revision")
+        db.execute("ALTER TABLE drive_versions DROP COLUMN saved_at")
         db.execute("PRAGMA user_version = 12")
     new = Store(tmp_path, max_total_bytes=1000)
     assert new.get_drive_version(old_artifact.id, old_artifact.version_id) == before
     with new._conn() as db:
-        assert db.execute("PRAGMA user_version").fetchone() == (22,)
+        assert db.execute("PRAGMA user_version").fetchone() == (24,)
         assert db.execute("SELECT count(*) FROM review_documents").fetchone() == (0,)
         assert db.execute("SELECT count(*) FROM drive_destination").fetchone() == (0,)
 

@@ -15,6 +15,8 @@
   const toggle = $("comments-toggle");
   const panelHandle = $("panel-handle");
   const stage = sheet.closest(".stage");
+  const historyOpen = () => stage.hasAttribute("data-history");
+  const visibleSheet = () => historyOpen() ? $("viewer-history") : sheet;
   const strip = $("sheet-strip");
   const stripText = $("strip-text");
   const grip = $("sheet-grip");
@@ -41,6 +43,7 @@
   const UNDO_MS = 5000;
   const desktopPanel = () => desk.matches;
   function foldPanel(folded) {
+    panelHandle.setAttribute("aria-controls", historyOpen() ? "viewer-history" : "comments");
     if (folded && sheet.contains(document.activeElement)) (document.body.classList.contains("full") ? $("float-button") : toggle).focus({ preventScroll: true });
     document.body.classList.toggle("comments-folded", folded);
     panelHandle.setAttribute("aria-expanded", String(!folded));
@@ -159,6 +162,7 @@
         too_many_comments: "This file cannot hold more comments. Remove a new comment and try again.",
         too_many_replies: "This comment cannot hold more replies. Remove a reply and try again.",
         review_conflict: "This review may already be closed. Reload to check.",
+        draft_review_changed: "The agent replied again. Check the latest reply.",
         review_unavailable: "This version or review is no longer available here.",
         drive_read_only: "Closing reviews is paused. You can still send feedback.",
       };
@@ -305,7 +309,15 @@
   const lostClass = (it) => (away(it) ? " away" : lost(it) && !page.off ? " lost" : "");
 
   // Where an item is, in a few words.
+  function draftVersionNote(it) {
+    if (!it.draft || !it.anchor || !sheet.dataset.version) return null;
+    if (!it.d.version) return "Pin version unknown";
+    return it.d.version === sheet.dataset.version ? null : "Pinned on another version";
+  }
+
   function where(it) {
+    const versionNote = draftVersionNote(it);
+    if (versionNote) return versionNote.toLowerCase();
     if (!it.anchor) return "about the whole file";
     if (it.anchor.type === "point") return "on the image";
     return it.anchor.text ? `“${short(it.anchor.text, 24)}”` : "on the page";
@@ -392,6 +404,30 @@
     }
     area.style.height = "auto";
     area.style.height = `${Math.max(area.scrollHeight, 40)}px`;
+  }
+
+  function typingAtEnd(area) {
+    return area.selectionStart === area.value.length;
+  }
+
+  function growWhileTyping(area) {
+    if (desk.matches || document.activeElement !== area) {
+      grow(area);
+      return;
+    }
+    const box = area.closest(".sbody, .sfoot");
+    const scroll = box.scrollTop;
+    const fieldScroll = area.scrollTop;
+    const previousHeight = area.offsetHeight;
+    const before = area.getBoundingClientRect();
+    const viewport = box.getBoundingClientRect();
+    const followEnd = typingAtEnd(area) && before.bottom >= viewport.top && before.bottom <= viewport.bottom + 1;
+    // The measurement briefly shrinks the scroller. Keep its position and
+    // follow a new line at the end, including when the field reaches its cap.
+    grow(area);
+    const added = followEnd ? Math.max(0, area.offsetHeight - previousHeight) : 0;
+    box.scrollTop = scroll + added;
+    area.scrollTop = typingAtEnd(area) ? area.scrollHeight : fieldScroll;
   }
 
   // The fields are made once and kept, so a redraw keeps what is typed.
@@ -487,13 +523,21 @@
     if (typeof message === "string") toast(message, { error, ms: error ? 10000 : 2500 });
   });
 
+  document.addEventListener("aa:workspace-session", (event) => {
+    sessionChanged = true;
+    signedOut = event.detail.signedOut;
+    showSessionNotice();
+  });
+  document.addEventListener("aa:sheet", dockToast);
+
   // On a phone right above the sheet, or under the header when the sheet
   // takes the whole height; beside the panel the style sheet places it.
   function dockToast() {
     toastBox.style.top = "";
     toastBox.style.bottom = "";
     if (desk.matches) return;
-    if (!sheet.hidden && S.pos === "f") {
+    const shown = visibleSheet();
+    if (!shown.hidden && shown.dataset.pos === "f") {
       const header = document.querySelector("body > header");
       let top = header && header.getClientRects().length ? header.getBoundingClientRect().bottom : 0;
       // In full screen, under the floating menu button when it is up there.
@@ -505,7 +549,7 @@
       toastBox.style.bottom = "auto";
       return;
     }
-    const top = sheet.hidden ? window.innerHeight : sheet.getBoundingClientRect().top;
+    const top = shown.hidden ? window.innerHeight : shown.getBoundingClientRect().top;
     toastBox.style.bottom = `${Math.max(0, window.innerHeight - top) + 8}px`;
   }
 
@@ -514,6 +558,7 @@
 
   // --- Drawing -------------------------------------------------------------------
   function render() {
+    if (historyOpen()) return;
     // A field with the focus is put back with its caret after the redraw,
     // and a group's title line with the focus gets it back.
     const active = document.activeElement;
@@ -554,7 +599,7 @@
     if (!desk.matches && S.pos === "f") {
       if (S.view === "compose") sheet.dataset.fullEditor = "compose";
       if (S.view === "finish" || S.view === "close") sheet.dataset.fullEditor = "review";
-      if (S.view === "item" && itemOf(S.sel)?.draft && S.edit) sheet.dataset.fullEditor = "draft";
+      if (S.view === "item" && S.edit) sheet.dataset.fullEditor = "draft";
     }
     // Off one item, ‹ › take the list's order afresh next time.
     if (S.view !== "item") S.order = null;
@@ -721,7 +766,7 @@
     item() {
       const it = itemOf(S.sel);
       if (!it) return views.list();
-      const fullDraftEditor = !desk.matches && S.pos === "f" && it.draft && S.edit === it.d.id;
+      const fullDraftEditor = sheet.dataset.fullEditor === "draft";
       // ‹ › and the rows under it go in the list's order, as it was.
       const all = inOrder();
       const at = all.findIndex((i) => i.key === it.key);
@@ -915,7 +960,9 @@
     if (editing) bd.append(...editor(it.d));
     else {
       bd.append(el("div", "text", it.text));
-      if (lost(it)) bd.append(el("span", `st${lostClass(it)}`, page.off ? `on ${where(it)}` : `${lostText(it)} · ${where(it)}`));
+      const versionNote = draftVersionNote(it);
+      if (versionNote) bd.append(el("span", "st", versionNote));
+      else if (lost(it)) bd.append(el("span", `st${lostClass(it)}`, page.off ? `on ${where(it)}` : `${lostText(it)} · ${where(it)}`));
       const acts = el("div", "acts");
       acts.append(button("Edit", () => startEdit(it.d)), button("Delete", () => deleteDraft(it.d)));
       bd.append(acts);
@@ -963,12 +1010,18 @@
     else if (it.pend) bd.append(el("span", "ref", "Awaiting approval · not sent to the agent"));
     head.append(miniPin(it), bd);
     out.push(head);
+    const earlier = model.earlierAccept(c.n);
+    if (earlier?.accept_replies === 0) out.push(el("p", "note", "Accept was drafted before the latest reply."));
+    let answerNumber = 0;
     for (const [i, r] of c.replies.entries()) {
       const m = el("div", `msg${!r.mine && !r.agent ? " colleague-reply" : ""}`);
       const rb = el("div", "bd");
       const rw = el("span", "who", r.agent ? "Agent" : r.mine ? "You" : r.author);
       rw.append(el("span", "when", when(r.created_at)));
       rb.append(rw, publishedText(r.text, `${c.n}:${i}`));
+      if (r.agent && ++answerNumber === earlier?.accept_replies) {
+        rb.append(el("span", "ref", "Accept drafted for this reply"));
+      }
       const av = r.agent ? el("span", "ai") : el("span", `av${r.mine ? " own" : ""}`, model.initial(r.author));
       if (r.agent) av.append(mark("star"));
       m.append(av, rb);
@@ -984,12 +1037,13 @@
       out.push(line);
     }
     for (const d of repliesOn(c.n)) {
-      const m = el("div", "msg unsent");
+      const editing = S.edit === d.id;
+      const m = el("div", editing ? "msg unsent editing-draft" : "msg unsent");
       const rb = el("div", "bd");
       const rw = el("span", "who", "Your reply");
       rw.append(el("span", "when", when(d.updated_at)));
       rb.append(rw);
-      if (S.edit === d.id) rb.append(...editor(d));
+      if (editing) rb.append(...editor(d));
       else {
         rb.append(el("div", "text", d.text));
         const acts = el("div", "acts");
@@ -1021,7 +1075,7 @@
     fields.reply.placeholder = c.by_agent || c.agent ? "Reply to the agent…" : c.mine ? "Add a reply…" : `Reply to ${c.author}…`;
     fields.reply.setAttribute("aria-label", fields.reply.placeholder.replace("…", ""));
     replyFor = c.n;
-    const pill = el("div", "pill");
+    const pill = el("div", "pill reply-editor");
     pill.append(fields.reply, replyButton);
     replyButton.disabled = savingReply || !fields.reply.value.trim();
     return pill;
@@ -1029,7 +1083,7 @@
 
   // A row's second line, with where its pin is when that is not shown.
   function status(it) {
-    return model.status(it, lost(it) && !page.off ? lostText(it) : null);
+    return model.status(it, draftVersionNote(it) || (lost(it) && !page.off ? lostText(it) : null));
   }
 
   function row(it, line) {
@@ -1110,13 +1164,13 @@
   // --- Pins ----------------------------------------------------------------------
   // What is drawn: the listed items with a pin here, and the new draft's spot.
   function pinList() {
-    const shown = items().filter((it) => pinnable(it.anchor)).map((it) => ({
+    const shown = items().filter((it) => pinnable(it.anchor) && !draftVersionNote(it)).map((it) => ({
       key: it.key, label: it.label, anchor: it.anchor, tone: it.tone, fill: it.fill, badge: it.badge,
       history: it.c?.pin_history,
       lit: S.sel === it.key && (S.view === "item"
         || (S.view === "list" && (desk.matches || S.pos !== "strip"))),
     }));
-    if (S.compose && pinnable(S.compose.anchor)) {
+    if (S.compose && pinnable(S.compose.anchor) && (!sheet.dataset.version || S.compose.version === sheet.dataset.version)) {
       shown.push({ key: "new", label: "", anchor: S.compose.anchor, tone: "own", fill: "line", badge: "", lit: true });
     }
     return shown;
@@ -1126,6 +1180,7 @@
   // view, the sheet stays; otherwise it opens its item. On the new draft's
   // pin, its field.
   function tapPin(key) {
+    if (historyOpen()) return;
     const folded = desktopPanel() && document.body.classList.contains("comments-folded");
     if (key !== "new" && itemOf(key) && protectRetainedCompose()) return;
     if (folded) setPanel(true);
@@ -1165,8 +1220,8 @@
   // line on: nothing above it may call render() while the script first runs.
   const { page, drawPins, fitPins, reveal, revealSoon, syncPicking } = commentsPins({
     pinType, image, imageBox, imageLink: $("image-link"), pinLayer, frame,
-    pins: pinList,
-    picking: () => S.mode && (!dialog || dialog.hidden),
+    pins: () => historyOpen() ? [] : pinList(),
+    picking: () => !historyOpen() && S.mode && (!dialog || dialog.hidden),
     onPin: tapPin,
     onSpot: place,
     onEscape: escape,
@@ -1174,7 +1229,7 @@
       if (!dialog || dialog.hidden) setMode(true);
     },
     desktop: desk,
-    onBlank: blank,
+    onBlank: () => { if (!historyOpen()) blank(); },
     // What the frame was last told is kept, see keptChanged.
     hold: () => { kept = keeps(); return !kept; },
     // The list and the item say which spots were not found; a field being
@@ -1187,6 +1242,22 @@
   // Settings (menu-dialogs.js) changed how pins look: drawn again, and the
   // page's frame told.
   document.addEventListener("aa:look", () => drawPins());
+  let foldedBeforeHistory = null;
+  document.addEventListener("aa:history", (event) => {
+    if (historyOpen()) {
+      foldedBeforeHistory = panelIsFolded();
+      foldPanel(false);
+      document.body.classList.remove("commenting");
+      drawPins();
+      syncPicking();
+      return;
+    }
+    if (foldedBeforeHistory !== null && desk.matches) foldPanel(foldedBeforeHistory);
+    foldedBeforeHistory = null;
+    render();
+    if (event.detail?.openLatest) showNewFile();
+    else armRefreshRetry();
+  });
 
   // --- Navigation ------------------------------------------------------------------
   // Every view opens at its intrinsic middle height.
@@ -1358,6 +1429,7 @@
 
   const panelOpen = () => desk.matches ? !panelIsFolded() : S.pos !== "strip" || S.mode;
   function setPanel(open, focusStrip = false) {
+    if (historyOpen()) { if (desk.matches) foldPanel(!open); return; }
     const restoreFocus = !open && (focusStrip || sheet.contains(document.activeElement));
     if (!open) stopPlacement();
     if (desk.matches) foldPanel(!open);
@@ -1368,7 +1440,7 @@
   }
 
   function setMode(on) {
-    if (on === S.mode || (on && finishPending())) return;
+    if (historyOpen() || on === S.mode || (on && finishPending())) return;
     if (on && !pinType && S.reviewState) {
       if (desk.matches) foldPanel(false);
       openFinish("finish");
@@ -1407,7 +1479,7 @@
   const panelStyle = document.body.style;
   const preferredWidth = "--panel-preferred";
   const collapseZone = 32;
-  const widthOfPanel = () => Math.round(sheet.getBoundingClientRect().width);
+  const widthOfPanel = () => Math.round(visibleSheet().getBoundingClientRect().width);
   const setPanelWidth = (width) => panelStyle.setProperty(preferredWidth, `${width}px`);
   let panelDrag = null;
   let skipPanelClick = false;
@@ -1472,7 +1544,7 @@
 
   // --- A new draft -----------------------------------------------------------------
   function place(anchor) {
-    if (!S.mode) return;
+    if (historyOpen() || !S.mode) return;
     if (sheet.dataset.version && !pinVersion) return; // The previous file may still be visible during Show.
     if (S.compose && S.compose.anchor) {
       // Moving the spot keeps what is typed.
@@ -1583,11 +1655,16 @@
   // A decision replaces the person's earlier one on the comment (the server
   // does the same); Undo deletes it at once.
   let deciding = false;
+  function decisionDraft(c, kind) {
+    const draft = { kind, of: c.n };
+    if (kind === "accept") draft.accept_replies = c.replies.filter(r => r.agent).length;
+    return draft;
+  }
   async function decide(c, kind) {
     if (deciding) return;
     deciding = true;
     try {
-      const draft = await call("POST", "/drafts", { author: name, kind, of: c.n });
+      const draft = await call("POST", "/drafts", { author: name, ...decisionDraft(c, kind) });
       changed();
       S.drafts = S.drafts.filter((d) => isComment(d) || d.of !== c.n || d.kind === "reply");
       S.drafts.push(draft);
@@ -1612,7 +1689,7 @@
   // the server makes all of them or none. One Undo takes them all back.
   async function acceptAll() {
     if (deciding || sending) return;
-    const decisions = acceptable().map(([c, kind]) => ({ kind, of: c.n }));
+    const decisions = acceptable().map(([c, kind]) => decisionDraft(c, kind));
     if (!decisions.length) return;
     deciding = true;
     // A load already on its way would bring the drafts from before.
@@ -1627,6 +1704,8 @@
       deciding = false;
     }
     changed();
+    const replaced = new Set(made.map(d => d.of));
+    S.drafts = S.drafts.filter(d => isComment(d) || d.kind === "reply" || !replaced.has(d.of));
     S.drafts.push(...made);
     render();
     const approved = made.filter((d) => d.kind === "approve").length;
@@ -1936,6 +2015,7 @@
       return;
     }
     const area = closing ? fields.finalNote : fields.general;
+    const version = S.reviewState && sheet.dataset.version;
     sending = true;
     area.readOnly = true;
     paintSubmission(closing);
@@ -1953,8 +2033,7 @@
       // Omitted when empty: the review is then the drafts alone.
       if (general.trim()) payload.text = general;
       if (S.toAgent && !closing) payload.agent = true;
-      if (S.reviewState && sheet.dataset.version) {
-        const version = sheet.dataset.version;
+      if (S.reviewState && version) {
         const kind = closing ? "close" : "finish";
         const scope = JSON.stringify([version, payload]);
         if (S.submissions[kind]?.scope !== scope) S.submissions[kind] = { id: newRandomId(), scope };
@@ -2021,7 +2100,7 @@
 
   // --- Fields ------------------------------------------------------------------
   fields.compose.addEventListener("input", () => {
-    grow(fields.compose);
+    growWhileTyping(fields.compose);
     sendButton.disabled = savingDraft || !fields.compose.value.trim();
   });
   // The frame holds back a tap only while the comment would let go: told
@@ -2030,7 +2109,7 @@
     const now = keeps();
     if (now !== kept) { kept = now; drawPins(); }
   };
-  fields.edit.addEventListener("input", () => { grow(fields.edit); keptChanged(); });
+  fields.edit.addEventListener("input", () => { growWhileTyping(fields.edit); keptChanged(); });
   // While a reply is typed, Finish review steps aside: no tap meant for the
   // send arrow lands on it.
   fields.reply.addEventListener("focus", () => {
@@ -2042,7 +2121,7 @@
   // finger, and the keyboard stays up.
   replyButton.addEventListener("mousedown", (e) => e.preventDefault());
   fields.reply.addEventListener("input", () => {
-    grow(fields.reply);
+    growWhileTyping(fields.reply);
     keptChanged();
     replyButton.disabled = savingReply || !fields.reply.value.trim();
   });
@@ -2059,25 +2138,11 @@
     }
   });
   fields.general.addEventListener("input", () => {
-    const area = fields.general;
-    if (!desk.matches && document.activeElement === area) {
-      // Measuring with height:auto briefly shrinks the scrollable sheet.
-      // Restore its position instead of relying on the IME to reveal the
-      // caret again after it commits a word. Follow a newly wrapped line at
-      // the end, but don't pull someone editing earlier text to the end.
-      const scroll = body.scrollTop;
-      const before = area.getBoundingClientRect();
-      const viewport = body.getBoundingClientRect();
-      const followEnd = area.selectionStart === area.value.length
-        && before.bottom >= viewport.top && before.bottom <= viewport.bottom + 1;
-      grow(area);
-      const added = followEnd ? Math.max(0, area.getBoundingClientRect().height - before.height) : 0;
-      body.scrollTop = scroll + added;
-    } else grow(area);
+    growWhileTyping(fields.general);
     const done = finishButton;
     if (done && done.isConnected) done.disabled = sendBlocked(false);
   });
-  fields.finalNote.addEventListener("input", () => grow(fields.finalNote));
+  fields.finalNote.addEventListener("input", () => growWhileTyping(fields.finalNote));
   fields.compose.addEventListener("keydown", (e) => {
     if (e.key !== "Enter" || e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
     if (!desk.matches) {
@@ -2157,6 +2222,7 @@
 
   // --- Keys, resizes, coming back ---------------------------------------------------
   function escape() {
+    if (historyOpen()) return;
     if (dialog && !dialog.hidden) closeName(null);
     else if (S.mode) setMode(false);
     else if (desk.matches && panelOpen()) setPanel(false);
@@ -2203,12 +2269,26 @@
   // Some mobile browsers resize only the visual viewport for the keyboard.
   // Ignore pinch zoom, and remove the override when returning to desktop.
   const visual = window.visualViewport;
+  let visualFrame = 0;
   function syncVisualHeight() {
     const usable = visual && !desk.matches && Math.abs(visual.scale - 1) < 0.01;
     const height = usable ? Math.round(visual.height) : 0;
     if (height > 0) document.body.style.setProperty("--visual-height", `${height}px`);
     else document.body.style.removeProperty("--visual-height");
     document.body.classList.toggle("visual-compact", height > 0 && height <= 400);
+    cancelAnimationFrame(visualFrame);
+    const area = document.activeElement;
+    if (height && Object.values(fields).includes(area)) {
+      visualFrame = requestAnimationFrame(() => {
+        if (document.activeElement !== area || !typingAtEnd(area)) return;
+        const scroller = area.closest(".sbody, .sfoot");
+        const room = Math.min(visual.offsetTop + visual.height, scroller.getBoundingClientRect().bottom);
+        const areaBox = area.getBoundingClientRect();
+        const covered = areaBox.bottom - room;
+        if (covered > 1) scroller.scrollTop += covered / (areaBox.height / area.offsetHeight || 1);
+        area.scrollTop = area.scrollHeight;
+      });
+    }
   }
   if (visual) visual.addEventListener("resize", syncVisualHeight);
   window.addEventListener("resize", syncVisualHeight);
@@ -2231,6 +2311,7 @@
     });
   });
   desk.addEventListener("change", () => {
+    if (historyOpen()) { foldPanel(false); return; }
     const wasOpen = document.body.classList.contains("comments-open");
     foldPanel(desk.matches && !wasOpen);
     if (!desk.matches) {
@@ -2241,7 +2322,7 @@
   });
   // Others may have commented while this tab was in the background.
   document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "visible") load();
+    if (!historyOpen() && document.visibilityState === "visible") load();
   });
 
   // --- Live: the agent's progress and a replaced file ---------------------------
@@ -2273,9 +2354,7 @@
   // itself. The new file's time is taken from the next answer.
   let showing = false;
 
-  const hasReviewChanges = () => reviewCount() || fields.general.value.trim() || fields.finalNote.value.trim() ||
-    (S.compose && fields.compose.value.trim()) || fields.reply.value.trim() || S.edit || sending ||
-    S.finishRequest?.state === "pending";
+  const holdingInput = () => sending || Object.values(fields).includes(document.activeElement);
 
   let refreshRetry = null;
   let refreshTimer = null;
@@ -2288,7 +2367,7 @@
       refreshTimer = null;
       if (!refreshRetry || document.visibilityState !== "visible") return;
       if (Date.now() < refreshRetry.at) { armRefreshRetry(); return; }
-      if (hasReviewChanges() || Object.values(fields).includes(document.activeElement)) {
+      if (holdingInput()) {
         refreshRetry.at = Date.now() + 3000;
         armRefreshRetry();
       } else return showNewFile(true);
@@ -2305,7 +2384,7 @@
   document.addEventListener("visibilitychange", armRefreshRetry);
 
   async function showNewFile(automatic = false) {
-    if (showing || (refreshRetry && Date.now() < refreshRetry.at)) return;
+    if (historyOpen() || showing || (refreshRetry && Date.now() < refreshRetry.at)) return;
     clearTimeout(refreshTimer);
     refreshTimer = null;
     const content = document.querySelector("main iframe");
@@ -2337,6 +2416,7 @@
       clearTimeout(timeout);
       showing = false;
     }
+    if (historyOpen()) return;
     const sheetThere = fresh && fresh.getElementById("comments");
     if (workspaceMarker && (!sheetThere || sheetThere.dataset.workspaceMarker !== workspaceMarker)) {
       sessionChanged = true;
@@ -2345,7 +2425,7 @@
         { error: true, ms: 10000 });
       return;
     }
-    if (automatic && (hasReviewChanges() || Object.values(fields).includes(document.activeElement))) {
+    if (automatic && holdingInput()) {
       retryFileRefresh();
       return;
     }
@@ -2356,16 +2436,16 @@
         toast("Could not load the new file. Try again.", { error: true });
         return;
       }
-      if (nextVersion !== sheet.dataset.version && hasReviewChanges()) {
-        toast("Send or discard your draft review before showing the new version.", { error: true });
+      if (nextVersion === sheet.dataset.version) {
+        banner.hidden = true;
         return;
       }
       nextRaw = `/a/${artifact}/versions/${nextVersion}/raw`;
     }
     if ((!content && !img) || !sheetThere || sheetThere.dataset.kind !== sheet.dataset.kind) {
       const editing = S.edit && draftById(S.edit);
-      if ((S.compose && fields.compose.value) || fields.reply.value ||
-          (editing && fields.edit.value !== editing.text)) {
+      if ((S.compose && fields.compose.value) || fields.reply.value || fields.general?.value ||
+          fields.finalNote?.value || (editing && fields.edit.value !== editing.text)) {
         toast("Save or discard your changes before showing the new file", { error: true, ms: 6000 });
         return;
       }
@@ -2396,8 +2476,16 @@
         if (sheet.dataset.version === nextVersion) pinVersion = nextVersion;
       }, { once: true });
       for (const comment of S.comments) delete comment.pin_history;
+      const versionList = fresh.querySelector("#viewer-history .history-list");
+      if (versionList) document.dispatchEvent(new CustomEvent("aa:version-list", { detail: versionList }));
       const versionLink = document.querySelector("[data-versions-link]");
       if (versionLink) versionLink.href = `/a/${artifact}/versions/${nextVersion}`;
+      const label = $("viewer-version");
+      const freshLabel = fresh.getElementById("viewer-version");
+      if (label && freshLabel) {
+        label.dataset.number = freshLabel.dataset.number;
+        label.replaceChildren(...freshLabel.childNodes);
+      }
       const download = $("share-download");
       if (download) download.href = `/a/${artifact}/versions/${nextVersion}/download`;
       const link = $("image-link");
@@ -2419,6 +2507,7 @@
   // between opening the page and the very first discussion poll.
   function noteFile(at, latest) {
     if (sheet.dataset.version && latest) {
+      document.dispatchEvent(new CustomEvent("aa:latest-version", { detail: latest }));
       if (latest !== sheet.dataset.version) { placeBanner(); banner.hidden = false; }
     } else if (at && fileAt === null) fileAt = at;
     else if (at && at !== fileAt) { placeBanner(); banner.hidden = false; }
@@ -2426,7 +2515,7 @@
   let pollSeq = 0;
   let pollStopped = false;
   async function poll() {
-    if (pollStopped || document.visibilityState !== "visible" || sending || S.edit || S.compose) return;
+    if (historyOpen() || pollStopped || document.visibilityState !== "visible" || sending || S.edit || S.compose) return;
     // Not while something is typed: a redraw would take the keyboard away.
     if (Object.values(fields).includes(document.activeElement)) return;
     // A poll never cancels a load or a change: it checks they did not land.

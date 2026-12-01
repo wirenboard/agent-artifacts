@@ -16,10 +16,16 @@ const localDates = (() => {
     const zone = offset === 0 ? "UTC" : `UTC${offset > 0 ? "+" : "-"}${pad(Math.floor(Math.abs(offset) / 60))}:${pad(Math.abs(offset) % 60)}`;
     return `${day} at ${pad(t.getHours())}:${pad(t.getMinutes())} ${zone}`;
   }
+  function dateTime(instant) {
+    const clock = new Intl.DateTimeFormat("en-US", {hour: "2-digit", minute: "2-digit", hourCycle: "h23"});
+    return `${date(instant)}, ${clock.format(new Date(instant))}`;
+  }
   function apply(root) {
     if (typeof Intl === "undefined" || !Intl.DateTimeFormat) return;
-    root.querySelectorAll("time[data-local-deadline], time[data-local-date]").forEach((el) => {
-      try { el.textContent = el.hasAttribute("data-local-deadline") ? deadline(el.dateTime) : date(el.dateTime); }
+    root.querySelectorAll("time[data-local-deadline], time[data-local-date], time[data-version-time][datetime]").forEach((el) => {
+      const format = el.hasAttribute("data-local-deadline") ? deadline
+        : el.hasAttribute("data-version-time") ? dateTime : date;
+      try { el.textContent = format(el.dateTime); }
       catch { /* retain the server's UTC fallback */ }
     });
   }

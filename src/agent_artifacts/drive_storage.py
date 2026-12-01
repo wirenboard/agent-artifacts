@@ -11,6 +11,7 @@ import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager, suppress
 from dataclasses import dataclass
+from datetime import datetime
 from typing import BinaryIO
 from urllib.parse import quote
 
@@ -113,6 +114,10 @@ class DriveAuthorizedSession(AuthorizedSession):
 
     def resolve_redirects(self, *args, **kwargs):
         return iter(())
+
+
+def _revision_url(revision: DriveRevision) -> str:
+    return f"{_API}/{_segment(revision.file_id)}/revisions/{_segment(revision.revision_id)}"
 
 
 class DriveStorage:
@@ -441,13 +446,61 @@ class DriveStorage:
         if not isinstance(capabilities, dict) or capabilities.get("canDownload") is not True:
             raise DriveAccessError("this user cannot download the Drive file")
 
+    def revision_dates(
+        self, file_id: str, *, control: DriveReadControl | None = None,
+    ) -> dict[str, float]:
+        """Get timestamps for retained revisions without reading their content."""
+        url = f"{_API}/{_segment(file_id)}/revisions"
+        params = {"fields": "nextPageToken,revisions(id,modifiedTime)", "pageSize": 200}
+        dates: dict[str, float] = {}
+        seen_tokens: set[str] = set()
+        while True:
+            response = self._request("GET", url, params=params,
+                                     headers={"Accept-Encoding": "identity"}, control=control)
+            try:
+                listed = self._json(response, control=control)
+            finally:
+                response.close()
+            revisions = listed.get("revisions", [])
+            if not isinstance(revisions, list):
+                raise DriveProtocolError("unexpected Drive revision list")
+            for revision in revisions:
+                if not isinstance(revision, dict):
+                    continue
+                rid, value = revision.get("id"), revision.get("modifiedTime")
+                if isinstance(rid, str) and isinstance(value, str):
+                    try:
+                        moment = datetime.fromisoformat(value)
+                        if moment.tzinfo is not None:
+                            dates[rid] = moment.timestamp()
+                    except (ValueError, OverflowError, OSError):
+                        pass
+            token = listed.get("nextPageToken")
+            if not token:
+                return dates
+            if not isinstance(token, str) or token in seen_tokens:
+                raise DriveProtocolError("unexpected Drive revision page token")
+            seen_tokens.add(token)
+            params["pageToken"] = token
+
+    def check_revision_access(
+        self, revision: DriveRevision, *, control: DriveReadControl | None = None,
+    ) -> None:
+        self.check_read_access(revision.file_id, control=control)
+        response = self._request("GET", _revision_url(revision), params={"fields": "id"},
+                                 headers={"Accept-Encoding": "identity"}, control=control)
+        try:
+            if self._json(response, control=control).get("id") != revision.revision_id:
+                raise DriveProtocolError("unexpected Drive revision")
+        finally:
+            response.close()
+
     @contextmanager
     def open_revision(self, revision: DriveRevision, *,
                       control: DriveReadControl | None = None) -> Iterator[Iterator[bytes]]:
         drive_id = self.validate_folder(write=False, control=control)
         self._validate_file(revision.file_id, drive_id, edit=False, control=control)
-        url = f"{_API}/{_segment(revision.file_id)}/revisions/{_segment(revision.revision_id)}"
-        response = self._request("GET", url, params={"alt": "media"},
+        response = self._request("GET", _revision_url(revision), params={"alt": "media"},
                                  headers={"Accept-Encoding": "identity"}, control=control)
 
         def chunks() -> Iterator[bytes]:

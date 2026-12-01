@@ -648,11 +648,24 @@ links themselves (GET or HEAD) to build a preview. Only the POST does.
 
 ## Read-only version history
 
-In a Workspace Drive viewer, **Versions** opens the exact version shown in
-another tab so work on the current page is not discarded. The history view
-links to the versions of the same live file. The file and download are the
-selected revision; if that revision is unavailable, do not serve latest
-bytes. **Open latest** goes to the normal viewer.
+In a Workspace Drive viewer, the **Version history** toolbar action opens
+the version list in the viewer's panel or sheet. The header shows the number
+of the displayed version. Choosing an older version switches the same tab to
+its exact file and its recorded discussion. **Open latest** restores the live
+discussion, its drafts and any text in progress. The download follows the
+displayed version. Exact links remain available at `/a/{id}/versions/{version}`
+as read-only views. The selected row shows **Loading…** immediately and
+ignores repeat activation while loading. Another selection supersedes it.
+Until the selected content loads, the header and download describe the
+displayed file. If loading fails, the viewer restores that file's selection
+and offers **Retry**. The opened viewer includes the version list from the
+same authorized Drive file. Version rows show the saved date and time in the
+browser's time zone. Missing timestamps on earlier revisions are retrieved
+from authorized Drive metadata in the background when the viewer opens.
+A transient failure is retried once. The version download uses
+its recorded filename. A historical selection reads the protected
+review capture and the exact file in parallel. The capture request verifies
+Drive access and revision metadata without fetching the file bytes.
 
 The history view shows visible published threads recorded in rounds on the
 selected version, through their known reply boundaries. It does not load
@@ -773,9 +786,9 @@ and a toast says so. A comment that already has a decision or a reply draft
 of the person's is skipped; the agent's questions (`asked`) are left to be
 answered. One **Undo** in the toast takes them all back, again in one call.
 A publication cannot be sent again while its call is in flight. With
-drafts, **Review drafts · N** sits at the bottom of an item too. A saved
-comment draft's editor spans the narrow sheet and grows with it when pulled
-fully open, keeping the current text and caret. On a computer the same
+drafts, **Review drafts · N** sits at the bottom of an item too. Comment and reply editors
+span the narrow sheet and grow with it when pulled fully open, keeping the
+current text and caret. Collapse the sheet to see the thread again. On a computer the same
 views sit in a panel at the right, and the strip's line heads it. At 900 px
 and wider, drag the side handle to resize the panel; release within 32 px
 of the right edge to fold it. Clicking the tab, or pressing Enter or Space
@@ -830,7 +843,14 @@ is unchanged; if the viewer or replaceable content is unavailable or the kind
 changed, it reloads the page. Once the person chooses **Show**, a temporary
 viewer request failure is retried with backoff while the tab is visible.
 The displayed file stays in place while retrying. Automatic retries wait
-while the person edits or has a draft review.
+while someone is typing or publishing a review. For a replacement of the same
+kind, **Show** keeps the discussion, saved drafts and text in open fields.
+A draft pin stays with the version where it was placed and is marked in the
+list while another version is showing. **Show** sends no comments or decisions.
+An acceptance applies to the agent answer the person saw. A newer agent reply
+puts the thread back under Need you and leaves the earlier acceptance visible
+with its original answer. Publishing other drafts retains that acceptance
+until the person chooses a new decision or its draft expires.
 
 **Failures.** Comment errors use local, action-specific copy, never the server
 message. Network failures, rate limits, known limits and missing objects include

@@ -380,6 +380,14 @@ def _migrate_to_v22(db: sqlite3.Connection) -> None:
                "WHERE kind='close' AND substr(operation_key,1,8)<>'browser-'")
 
 
+def _migrate_to_v23(db: sqlite3.Connection) -> None:
+    db.execute("ALTER TABLE drafts ADD COLUMN accept_replies INTEGER")
+
+
+def _migrate_to_v24(db: sqlite3.Connection) -> None:
+    db.execute("ALTER TABLE drive_versions ADD COLUMN saved_at REAL")
+
+
 def _repair_comment_seq(db: sqlite3.Connection) -> None:
     """A counter behind its comments (added to a database that had comments,
     or comments written by an older version after a rollback) would hand out
@@ -417,6 +425,8 @@ _MIGRATIONS: tuple[Callable[[sqlite3.Connection], None], ...] = (
     _migrate_to_v20,
     _migrate_to_v21,
     _migrate_to_v22,
+    _migrate_to_v23,
+    _migrate_to_v24,
 )
 
 
@@ -556,14 +566,24 @@ class Draft:
     updated_at: float
     kind: str = "comment"  # one of DRAFT_KINDS
     of_n: int | None = None  # the comment a reply or a decision is about
+    pin_version: str | None = None
+    accept_replies: int | None = None
 
 
-_DRAFT_COLUMNS = "id, author, text, anchor, created_at, updated_at, kind, of_n"
+# Replies are append-only for a living thread. A count identifies the reply
+# prefix that the person saw. Older drafts retain their creation-time boundary.
+_ACCEPT_REPLIES = (
+    "CASE WHEN d.kind='accept' THEN COALESCE(d.accept_replies,(SELECT COUNT(*) FROM replies r "
+    "WHERE r.artifact_id=d.artifact_id AND r.n=d.of_n AND r.by_agent=1 "
+    "AND r.created_at<=d.created_at)) END"
+)
 
 # One author key's live drafts on a live artifact.
 _DRAFT_SQL = (
-    "SELECT d.id, d.author, d.text, d.anchor, d.created_at, d.updated_at, d.kind, d.of_n "
+    "SELECT d.id, d.author, d.text, d.anchor, d.created_at, d.updated_at, d.kind, d.of_n, "
+    f"p.version_id, {_ACCEPT_REPLIES} "
     "FROM drafts d JOIN visible_artifacts a ON a.id = d.artifact_id "
+    "LEFT JOIN draft_pin_origins p ON p.artifact_id=d.artifact_id AND p.draft_id=d.id "
     "WHERE d.artifact_id = :id AND d.author_key_hash = :key "
     "AND (a.expires_at IS NULL OR a.expires_at > :now) AND d.updated_at > :stale"
 )
@@ -595,6 +615,10 @@ class TooManyReplies(Exception):
 
 class NoSuchComment(Exception):
     """A reply or a decision about a comment that is not open on the file."""
+
+
+class DraftReviewChanged(Exception):
+    """The agent answered again before the draft acceptance was published."""
 
 
 class DraftRefused(Exception):
@@ -1055,15 +1079,18 @@ class Store:
             ).fetchone()
         return (Artifact(*row[:-2]), DriveRevision(*row[-2:])) if row else None
 
-    def drive_version_id(self, artifact: Artifact, revision: DriveRevision) -> str | None:
-        """Resolve the snapshot already selected by the viewer, not the latest head."""
+    def drive_version_position(self, artifact: Artifact, revision: DriveRevision) -> tuple[str, int] | None:
+        """Resolve the snapshot already selected by the viewer and its display number."""
         with self._conn() as db:
             row = db.execute(
-                "SELECT version_id FROM drive_versions WHERE artifact_id=? AND file_id=? AND revision_id=? "
-                "AND name=? AND kind=? AND size=? ORDER BY rowid DESC LIMIT 1",
+                "SELECT version_id, number FROM ("
+                "SELECT version_id, revision_id, name, kind, size, rowid, "
+                "ROW_NUMBER() OVER (ORDER BY rowid) AS number FROM drive_versions "
+                "WHERE artifact_id=? AND file_id=?"
+                ") WHERE revision_id=? AND name=? AND kind=? AND size=? ORDER BY rowid DESC LIMIT 1",
                 (artifact.id, revision.file_id, revision.revision_id, artifact.name, artifact.kind, artifact.size),
             ).fetchone()
-        return row[0] if row else None
+        return (row[0], row[1]) if row else None
 
     def browser_review_state(self, artifact_id: str, subject: str, *, read_only: bool) -> str | None:
         with self._conn() as db:
@@ -1264,8 +1291,10 @@ class Store:
                 )
             version_id = secrets.token_urlsafe(16)
             db.execute(
-                "INSERT INTO drive_versions VALUES (?, ?, ?, ?, ?, ?, ?)",
-                (version_id, new_id, revision.file_id, revision.revision_id, name, kind, size),
+                "INSERT INTO drive_versions "
+                "(version_id, artifact_id, file_id, revision_id, name, kind, size, saved_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                (version_id, new_id, revision.file_id, revision.revision_id, name, kind, size, now),
             )
             db.execute("DELETE FROM drive_attempts WHERE operation_id = ?", (operation_id,))
         return replace(artifact, version_id=version_id)
@@ -1760,6 +1789,7 @@ class Store:
         kind: str = "comment",
         of_n: int | None = None,
         pin_version: str | None = None,
+        accept_replies: int | None = None,
     ) -> Draft | None:
         """A new draft; None if the artifact is gone. A reply or a decision
         is about the open comment ``of_n``; a decision replaces the key's
@@ -1775,14 +1805,15 @@ class Store:
                 file_kind = origin_kind(db, artifact_id, pin_version)
                 if kind != "comment" or file_kind is None or not _anchor_fits(anchor, kinds.get(file_kind).pin):
                     raise DraftRefused("the displayed version cannot be used for this pin")
-            draft = self._add_draft(db, artifact_id, key_hash, author, text, anchor, kind, of_n)
+            draft = self._add_draft(db, artifact_id, key_hash, author, text, anchor, kind, of_n, accept_replies)
             if pin_version is not None:
                 db.execute("INSERT INTO draft_pin_origins (artifact_id,draft_id,version_id) VALUES (?,?,?)",
                            (artifact_id, draft.id, pin_version))
-            return draft
+            return replace(draft, pin_version=pin_version)
 
     def add_decisions(
-        self, artifact_id: str, key_hash: str, *, author: str, decisions: list[tuple[str, int]]
+        self, artifact_id: str, key_hash: str, *, author: str, decisions: list[tuple[str, int]],
+        accept_bounds: dict[int, int] | None = None,
     ) -> list[Draft] | None:
         """Decision drafts ``(kind, of_n)`` in one go, each as add_draft makes
         it: all of them or, if one is refused, none. None if the artifact is
@@ -1793,7 +1824,8 @@ class Store:
                 return None
             # An exception leaves the transaction, which rolls the earlier ones back.
             return [
-                self._add_draft(db, artifact_id, key_hash, author, "", None, kind, of_n)
+                self._add_draft(db, artifact_id, key_hash, author, "", None, kind, of_n,
+                                (accept_bounds or {}).get(of_n))
                 for kind, of_n in decisions
             ]
 
@@ -1807,6 +1839,7 @@ class Store:
         anchor: str | None,
         kind: str,
         of_n: int | None,
+        accept_replies: int | None = None,
     ) -> Draft:
         args = self._draft_args(artifact_id, key_hash, of=of_n)
         if of_n is not None:
@@ -1840,11 +1873,22 @@ class Store:
         if mine >= MAX_DRAFTS_PER_KEY or total >= MAX_DRAFTS:
             raise TooManyDrafts
         now = args["now"]
-        draft = Draft(secrets.token_urlsafe(8), author, text, anchor, now, now, kind, of_n)
+        reply_count = None
+        if kind == "accept":
+            (reply_count,) = db.execute(
+                "SELECT COUNT(*) FROM replies "
+                "WHERE artifact_id=:id AND n=:of AND by_agent=1", args,
+            ).fetchone()
+            if accept_replies is not None:
+                if not 0 <= accept_replies <= reply_count:
+                    raise DraftReviewChanged
+                reply_count = accept_replies
+        draft = Draft(secrets.token_urlsafe(8), author, text, anchor, now, now, kind, of_n,
+                      accept_replies=reply_count)
         db.execute(
             "INSERT INTO drafts (artifact_id, id, author_key_hash, author, text, anchor, "
-            "created_at, updated_at, kind, of_n) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            (artifact_id, draft.id, key_hash, author, text, anchor, now, now, kind, of_n),
+            "created_at, updated_at, kind, of_n, accept_replies) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (artifact_id, draft.id, key_hash, author, text, anchor, now, now, kind, of_n, reply_count),
         )
         return draft
 
@@ -1852,12 +1896,15 @@ class Store:
         """Change the text of a comment or reply draft; None if there is no
         such draft of ``key_hash``'s, or it is a decision, which has no text."""
         with self._conn(write=True) as db:
-            row = db.execute(
-                f"UPDATE drafts SET text = :text, updated_at = :now WHERE {_OWN_DRAFT} "  # noqa: S608
-                f"AND kind IN ('comment', 'reply') RETURNING {_DRAFT_COLUMNS}",
-                self._draft_args(artifact_id, key_hash, draft=draft_id, text=text),
-            ).fetchone()
-        return Draft(*row) if row else None
+            args = self._draft_args(artifact_id, key_hash, draft=draft_id, text=text)
+            result = db.execute(
+                f"UPDATE drafts SET text=:text, updated_at=:now WHERE {_OWN_DRAFT} "  # noqa: S608
+                "AND kind IN ('comment', 'reply')", args,
+            )
+            if not result.rowcount:
+                return None
+            row = db.execute(f"{_DRAFT_SQL} AND d.id=:draft", args).fetchone()
+            return Draft(*row)
 
     def delete_draft(self, artifact_id: str, key_hash: str, draft_id: str) -> bool:
         with self._conn(write=True) as db:
@@ -2052,39 +2099,52 @@ class Store:
             # viewer still uses the live type, as it always did.
             pin = kinds.get(kind).pin
             drafts = db.execute(
-                "SELECT d.rowid, d.author, d.text, d.anchor, d.created_at, d.kind, d.of_n, p.version_id "
+                "SELECT d.rowid, d.author, d.text, d.anchor, d.created_at, d.kind, d.of_n, "
+                f"p.version_id, {_ACCEPT_REPLIES} "
                 "FROM drafts d LEFT JOIN draft_pin_origins p ON p.artifact_id=d.artifact_id AND p.draft_id=d.id "
                 "WHERE d.artifact_id = :id AND d.author_key_hash = :key "
                 "AND d.updated_at > :stale ORDER BY d.created_at, d.rowid",
                 args,
             ).fetchall()
-            if not drafts and text is None and not (submission and submission.closing):
+            open_comments = dict(db.execute(
+                "SELECT n, by_agent FROM comments WHERE artifact_id=:id AND resolved_at IS NULL", args,
+            ))
+            replies_by_agent = dict(db.execute(
+                "SELECT n, COUNT(*) FROM replies WHERE artifact_id=:id AND by_agent=1 GROUP BY n", args,
+            )) if any(row[5] == "accept" for row in drafts) else {}
+            ready = [row for row in drafts if row[5] != "accept" or row[6] not in open_comments
+                     or row[8] == replies_by_agent.get(row[6], 0)]
+            if not ready and text is None and not (submission and submission.closing):
+                if drafts:
+                    raise DraftReviewChanged
                 raise NothingToPublish
+
+            from .pin_history import origin_kind
+
+            def anchor_on_origin(value, version):
+                if version is None:
+                    return value if _anchor_fits(value, pin) else None
+                origin = origin_kind(db, artifact_id, version)
+                return value if origin and _anchor_fits(value, kinds.get(origin).pin) else None
+
             items = [
                 (
                     d_author or author,
                     d_text,
-                    d_anchor if _anchor_fits(d_anchor, pin) else None,
+                    anchor_on_origin(d_anchor, version),
                     written,
                     version,
                 )
-                for _, d_author, d_text, d_anchor, written, kind, _, version in drafts
+                for _, d_author, d_text, d_anchor, written, kind, _, version, _ in ready
                 if kind == "comment"
             ]
             if text is not None:
                 items.append((author, text, None, args["now"], None))
             if artifact.comments + len(items) > MAX_COMMENTS:
                 raise TooManyComments
-            open_comments = dict(
-                db.execute(
-                    "SELECT n, by_agent FROM comments "
-                    "WHERE artifact_id = :id AND resolved_at IS NULL",
-                    args,
-                )
-            )
             about = [
                 (kind, of_n, d_author or author, d_text)
-                for _, d_author, d_text, _, _, kind, of_n, _ in drafts
+                for _, d_author, d_text, _, _, kind, of_n, _, _ in ready
                 if kind != "comment" and of_n in open_comments
             ]
             replies = [(of_n, a, t) for kind, of_n, a, t in about if kind == "reply"]
@@ -2155,7 +2215,7 @@ class Store:
                 )
                 if result.rowcount:
                     touched.add(n)
-            db.executemany("DELETE FROM drafts WHERE rowid = ?", [(d[0],) for d in drafts])
+            db.executemany("DELETE FROM drafts WHERE rowid = ?", [(d[0],) for d in ready])
             if submission is not None:
                 submission.record(db, artifact_id, fingerprint, args["now"], touched)
                 if staged_finish:

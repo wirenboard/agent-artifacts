@@ -19,6 +19,7 @@ class DriveVersion:
     name: str
     kind: str
     size: int
+    saved_at: float | None = None
 
 
 @dataclass(frozen=True)
@@ -58,6 +59,42 @@ class VersionHistory:
     marks: dict[int, PinHistory]
 
 
+def _version_index(
+    db: sqlite3.Connection, artifact_id: str, file_id: str, now: float,
+) -> tuple[tuple[DriveVersion, ...], str | None]:
+    rows = db.execute(
+        "SELECT v.version_id, v.name, v.kind, v.size, v.saved_at, "
+        "v.revision_id=r.revision_id AND v.name=a.name AND v.kind=a.kind AND v.size=a.size "
+        "FROM visible_artifacts a JOIN drive_refs r ON r.artifact_id=a.id "
+        "JOIN drive_versions v ON v.artifact_id=a.id AND v.file_id=r.file_id "
+        "WHERE a.id=? AND r.file_id=? AND (a.expires_at IS NULL OR a.expires_at>?) "
+        "ORDER BY v.rowid DESC",
+        (artifact_id, file_id, now),
+    ).fetchall()
+    versions = tuple(DriveVersion(*row[:5]) for row in rows)
+    # Match the live version's tie-break for repeated identical snapshots.
+    latest = next((row[0] for row in rows if row[5]), None)
+    return versions, latest
+
+
+def read_version_index(
+    store: Store, artifact_id: str, *, authorized_file_id: str,
+) -> tuple[tuple[DriveVersion, ...], str | None]:
+    """List facts for the already authorized Drive file."""
+    with store._conn() as db:
+        return _version_index(db, artifact_id, authorized_file_id, store.clock())
+
+
+def record_version_dates(store: Store, artifact_id: str, file_id: str, dates: dict[str, float]) -> None:
+    if dates:
+        with store._conn(write=True) as db:
+            db.executemany(
+                "UPDATE drive_versions SET saved_at=? WHERE artifact_id=? AND file_id=? "
+                "AND revision_id=? AND saved_at IS NULL",
+                ((saved_at, artifact_id, file_id, revision_id) for revision_id, saved_at in dates.items()),
+            )
+
+
 def read_version_history(
     store: Store, artifact_id: str, *, authorized_file_id: str, selected_version_id: str,
 ) -> VersionHistory | None:
@@ -70,22 +107,10 @@ def read_version_history(
     with store._conn() as db:
         # Versions, visibility and reply boundaries must share one read snapshot.
         db.execute("BEGIN")
-        rows = db.execute(
-            "SELECT v.version_id, v.name, v.kind, v.size, "
-            "v.revision_id=r.revision_id AND v.name=a.name AND v.kind=a.kind AND v.size=a.size "
-            "FROM visible_artifacts a JOIN drive_refs r ON r.artifact_id=a.id "
-            "JOIN drive_versions v ON v.artifact_id=a.id AND v.file_id=r.file_id "
-            "WHERE a.id=? AND r.file_id=? AND (a.expires_at IS NULL OR a.expires_at>?) "
-            "ORDER BY v.rowid DESC",
-            (artifact_id, authorized_file_id, store.clock()),
-        ).fetchall()
-        versions = tuple(DriveVersion(*row[:4]) for row in rows)
+        versions, latest = _version_index(db, artifact_id, authorized_file_id, store.clock())
         selected = next((v for v in versions if v.version_id == selected_version_id), None)
         if selected is None:
             return None
-        # Match Store.current_drive_version_id, including its tie-break for
-        # repeated identical snapshots; a different revision is never latest.
-        latest = next((row[0] for row in rows if row[4]), None)
         rounds = []
         for published_at, closing, threads, evidence in db.execute(
             "SELECT s.published_at, s.closing, s.threads, s.evidence "

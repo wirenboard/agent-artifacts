@@ -82,7 +82,7 @@ from .store import (
     Store,
     TooMany,
 )
-from .version_history import read_version_history
+from .version_history import read_version_history, read_version_index, record_version_dates
 from .workspace_auth import ACCOUNT_ENTRY_PATHS, WorkspaceAuth, WorkspaceAuthStore, same_origin
 from .workspace_drive import DriveGrantRequired, WorkspaceDrive
 
@@ -574,12 +574,14 @@ def create_app(
         if snapshot is None:
             return pages.not_found()
         a, revision = snapshot
-        version_id = None
+        version_id = version_number = None
+        versions, latest_version = (), None
         if revision is not None:
             if delegated is not None:
-                version_id = await run_in_threadpool(store.drive_version_id, a, revision)
-                if version_id is None:
+                position = await run_in_threadpool(store.drive_version_position, a, revision)
+                if position is None:
                     return _storage_unavailable()
+                version_id, version_number = position
             try:
                 temp = await materialize(request, a, revision)
             except _ClientDisconnected:
@@ -587,6 +589,10 @@ def create_app(
             except DriveError as exc:
                 return drive_failure(request, exc)
             temp.cleanup()
+            if version_id is not None:
+                versions, latest_version = await run_in_threadpool(
+                    read_version_index, store, a.id, authorized_file_id=revision.file_id,
+                )
         kind = kinds.get(a.kind)
         separate = (f"{config.raw_url}/a/{a.id}/raw" if config.raw_url and kind.viewable
                     and (revision is None or delegated is None) else None)
@@ -604,6 +610,10 @@ def create_app(
             workspace_marker=getattr(request.state, "workspace_marker", None),
             review_state=review_state,
             version_id=version_id,
+            version_number=version_number,
+            versions=versions, latest_version=latest_version,
+            drive_url=(f"https://drive.google.com/file/d/{quote(revision.file_id, safe='')}/view"
+                       if revision is not None else None),
             accounts=config.accounts,
         )
 
@@ -728,25 +738,71 @@ def create_app(
             return None
         return store.get_drive_version(request.path_params["id"], request.path_params["version"])
 
+    async def version_dates(request: Request) -> Response:
+        snapshot = live(request.path_params["id"])
+        if delegated is None or snapshot is None or snapshot[1] is None:
+            return error(404, "not_found", "File not found.")
+        a, revision = snapshot
+        marker = request.headers.getlist("x-workspace-session")
+        if len(marker) != 1 or not hmac.compare_digest(
+            marker[0].encode("utf-8"), request.state.workspace_marker.encode("ascii"),
+        ):
+            return error(409, "workspace_session_changed", "Reload this page after signing in.")
+
+        def dates() -> dict:
+            file_id = revision.file_id
+            control = DriveReadControl(time.monotonic() + _DRIVE_READ_BUDGET_SECONDS)
+            with delegated.open(request.state.workspace_identity.subject, control=control) as storage:
+                storage.check_read_access(file_id, control=control)
+                versions, _ = read_version_index(store, a.id, authorized_file_id=file_id)
+                if any(version.saved_at is None for version in versions):
+                    record_version_dates(store, a.id, file_id, storage.revision_dates(file_id, control=control))
+                    versions, _ = read_version_index(store, a.id, authorized_file_id=file_id)
+                return {version.version_id: iso(version.saved_at)
+                        for version in versions if version.saved_at is not None}
+
+        try:
+            values = await run_in_threadpool(dates)
+        except DriveError as exc:
+            return drive_failure(request, exc)
+        return JSONResponse(values)
+
     async def version_view(request: Request) -> Response:
         snapshot = version_snapshot(request)
         if snapshot is None:
             return pages.not_found()
         a, revision = snapshot
+        pane = request.query_params.get("pane") == "1"
+        if pane and delegated is None:
+            return pages.not_found()
+
+        def check_revision() -> None:
+            subject = request.state.workspace_identity.subject
+            control = DriveReadControl(time.monotonic() + _DRIVE_READ_BUDGET_SECONDS)
+            with delegated.open(subject, control=control) as storage:
+                storage.check_revision_access(revision, control=control)
+
         try:
-            temp = await materialize(request, a, revision)
+            if pane:
+                await run_in_threadpool(check_revision)
+            else:
+                temp = await materialize(request, a, revision)
+                temp.cleanup()
         except _ClientDisconnected:
             return _DisconnectedResponse()
         except DriveError as exc:
             return drive_failure(request, exc)
-        temp.cleanup()
         if delegated is not None:
             history = await run_in_threadpool(
                 read_version_history, store, a.id, authorized_file_id=revision.file_id,
                 selected_version_id=request.path_params["version"],
             )
             if history is not None:
-                return pages.version_history_page(a, history)
+                return pages.version_history_page(
+                    a, history, getattr(request.state, "workspace_marker", None), pane=pane,
+                )
+        if pane:
+            return pages.not_found()
         path = f"/a/{a.id}/versions/{request.path_params['version']}"
         name = html.escape(a.name)
         kind = kinds.get(a.kind)
@@ -861,6 +917,7 @@ def create_app(
             Route("/a/{id:artifact_id}", view),
             Route("/a/{id:artifact_id}/raw", raw),
             Route("/a/{id:artifact_id}/download", download),
+            Route("/a/{id:artifact_id}/version-dates", version_dates),
             Route("/a/{id:artifact_id}/versions/{version:artifact_id}", version_view),
             Route("/a/{id:artifact_id}/versions/{version:artifact_id}/raw", version_raw),
             Route("/a/{id:artifact_id}/versions/{version:artifact_id}/download", version_download),
