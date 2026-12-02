@@ -117,9 +117,7 @@ def test_does_not_claim_delivery_when_intercom_fails(bridge, monkeypatch, capsys
     )
 
 
-def test_subscription_forwards_later_events_without_marking_watch_finished(
-    bridge, monkeypatch, capsys
-):
+def test_subscription_forwards_later_events_without_marking_watch_finished(bridge, monkeypatch, capsys):
     mod, requests, _ = bridge
 
     def wait(args, *, emit):
@@ -134,8 +132,10 @@ def test_subscription_forwards_later_events_without_marking_watch_finished(
     monkeypatch.setattr(mod.cli, "run", wait)
     assert mod.main([FILE_ID]) == 0
     assert [send[-1].split("Follow")[0].strip() for send in requests[1:]] == [
-        (f"Agent Artifacts watcher for `{FILE_ID}` received: `waiting`."
-         " Verify take before starting work. Taking work does not answer the threads."),
+        (
+            f"Agent Artifacts watcher for `{FILE_ID}` received: `waiting`."
+            " Verify take before starting work. Taking work does not answer the threads."
+        ),
         f"Agent Artifacts watcher for `{FILE_ID}` received: `accepted`.",
         f"Agent Artifacts watcher for `{FILE_ID}` finished: `gone`.",
     ]

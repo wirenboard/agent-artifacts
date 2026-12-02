@@ -1,4 +1,5 @@
 """Read one live Drive file's exact versions and selected review captures."""
+
 from __future__ import annotations
 
 import json
@@ -60,7 +61,10 @@ class VersionHistory:
 
 
 def _version_index(
-    db: sqlite3.Connection, artifact_id: str, file_id: str, now: float,
+    db: sqlite3.Connection,
+    artifact_id: str,
+    file_id: str,
+    now: float,
 ) -> tuple[tuple[DriveVersion, ...], str | None]:
     rows = db.execute(
         "SELECT v.version_id, v.name, v.kind, v.size, v.saved_at, "
@@ -78,7 +82,10 @@ def _version_index(
 
 
 def read_version_index(
-    store: Store, artifact_id: str, *, authorized_file_id: str,
+    store: Store,
+    artifact_id: str,
+    *,
+    authorized_file_id: str,
 ) -> tuple[tuple[DriveVersion, ...], str | None]:
     """List facts for the already authorized Drive file."""
     with store._conn() as db:
@@ -96,7 +103,11 @@ def record_version_dates(store: Store, artifact_id: str, file_id: str, dates: di
 
 
 def read_version_history(
-    store: Store, artifact_id: str, *, authorized_file_id: str, selected_version_id: str,
+    store: Store,
+    artifact_id: str,
+    *,
+    authorized_file_id: str,
+    selected_version_id: str,
 ) -> VersionHistory | None:
     """Call only after the existing viewer and Drive access checks for this artifact.
 
@@ -122,8 +133,9 @@ def read_version_history(
             captured = _captured_threads(db, artifact_id, threads, evidence, kinds.get(selected.kind).pin)
             if captured:
                 rounds.append(CapturedReviewRound(published_at, bool(closing), captured))
-        return VersionHistory(versions, latest, selected_version_id, tuple(rounds),
-                              pin_history(db, artifact_id, selected_version_id))
+        return VersionHistory(
+            versions, latest, selected_version_id, tuple(rounds), pin_history(db, artifact_id, selected_version_id)
+        )
 
 
 def _checked_position(raw: str | None, pin: str | None) -> dict | None:
@@ -138,7 +150,11 @@ def _checked_position(raw: str | None, pin: str | None) -> dict | None:
 
 
 def _captured_threads(
-    db: sqlite3.Connection, artifact_id: str, threads: str, evidence: str, pin: str | None,
+    db: sqlite3.Connection,
+    artifact_id: str,
+    threads: str,
+    evidence: str,
+    pin: str | None,
 ) -> tuple[CapturedThread, ...]:
     try:
         touched, boundaries = json.loads(threads), json.loads(evidence)
@@ -156,24 +172,32 @@ def _captured_threads(
         if not isinstance(boundary, list) or len(boundary) != 3:
             continue
         count, decision, resolved = boundary
-        if (type(count) is not int or not 0 <= count <= MAX_REPLIES
-                or decision not in (None, "approved", "rejected") or type(resolved) is not bool):
+        if (
+            type(count) is not int
+            or not 0 <= count <= MAX_REPLIES
+            or decision not in (None, "approved", "rejected")
+            or type(resolved) is not bool
+        ):
             continue
         thread = db.execute(
-            "SELECT author, text, by_agent, anchor FROM comments "
-            "WHERE artifact_id=? AND n=? AND resolved_at IS NULL",
+            "SELECT author, text, by_agent, anchor FROM comments WHERE artifact_id=? AND n=? AND resolved_at IS NULL",
             (artifact_id, n),
         ).fetchone()
         if thread is None:
             continue
         author, text, by_agent, raw_anchor = thread
         # Same append order as review_submissions.read_evidence, not dates.
-        replies = tuple(CapturedReply(a, t, bool(agent)) for a, t, agent in db.execute(
-            "SELECT author, text, by_agent FROM replies "
-            "WHERE artifact_id=? AND n=? ORDER BY rowid LIMIT ?",
-            (artifact_id, n, count),
-        ))
+        replies = tuple(
+            CapturedReply(a, t, bool(agent))
+            for a, t, agent in db.execute(
+                "SELECT author, text, by_agent FROM replies WHERE artifact_id=? AND n=? ORDER BY rowid LIMIT ?",
+                (artifact_id, n, count),
+            )
+        )
         if len(replies) == count:
-            found.append(CapturedThread(n, author, text, bool(by_agent), decision, resolved, replies,
-                                        _checked_position(raw_anchor, pin)))
+            found.append(
+                CapturedThread(
+                    n, author, text, bool(by_agent), decision, resolved, replies, _checked_position(raw_anchor, pin)
+                )
+            )
     return tuple(found)

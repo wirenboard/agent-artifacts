@@ -59,8 +59,10 @@ def test_agent_download_and_guarded_replace_keep_the_same_snapshot(env):
     files = {"file": ("report.txt", b"second")}
     assert client.put(path, headers=alice, files=files).status_code == 428
     assert client.put(path, headers=alice | {"If-Match": "*"}, files=files).status_code == 400
-    assert client.patch(path.removesuffix("/content"), headers=alice,
-                        json={"title": "Annual report"}).json()["revision"] == original["revision"]
+    assert (
+        client.patch(path.removesuffix("/content"), headers=alice, json={"title": "Annual report"}).json()["revision"]
+        == original["revision"]
+    )
     snapshot, opened = store.open_owned_content(original["id"], owner="alice")
     headers = alice | {"If-Match": '"' + snapshot.revision + '"'}
     with opened:
@@ -187,7 +189,7 @@ def test_pages_get_the_pin_script_the_download_stays_the_file(env, filename, dat
     # The badge marks it shares with the viewer come first, in its block.
     assert script.startswith("<script>{\n// What a pin holds")
     # So are the pin styles, as a string the script puts in its shadow root.
-    assert "const pinCss = \"/* Pins and their badges" in script
+    assert 'const pinCss = "/* Pins and their badges' in script
     assert "</" not in script.split("const pinCss = ", 1)[1].split(";\n", 1)[0]
     assert raw.endswith(script if filename == "a.html" else script + "</body></html>")
     assert client.get(f"/a/{art['id']}/download").content == data
@@ -198,7 +200,7 @@ def test_pages_tell_links_to_other_files_by_one_copy_of_links_js():
     script = PINS_SCRIPT.decode()
     # In the pin script's block, before the script that uses it.
     assert script.index(links) < script.index("// Pins on a page.")
-    assert "pageLinks.target(link.getAttribute(\"href\"), location.href)" in script
+    assert 'pageLinks.target(link.getAttribute("href"), location.href)' in script
 
 
 def test_a_pinch_zooms_the_file_not_the_viewer(env):
@@ -259,30 +261,20 @@ def test_other_agents_cannot_touch_an_artifact(env):
     client, _, keys = env
     art = upload(client, keys["alice"], "a.txt", b"mine").json()
     assert upload(client, keys["bob"], "a.txt", b"x", artifact_id=art["id"]).status_code == 404
-    assert (
-        client.delete(f"/api/v1/artifacts/{art['id']}", headers=auth(keys["bob"])).status_code
-        == 404
-    )
+    assert client.delete(f"/api/v1/artifacts/{art['id']}", headers=auth(keys["bob"])).status_code == 404
     assert client.get("/api/v1/artifacts", headers=auth(keys["bob"])).json() == []
-    assert [
-        a["id"] for a in client.get("/api/v1/artifacts", headers=auth(keys["alice"])).json()
-    ] == [art["id"]]
+    assert [a["id"] for a in client.get("/api/v1/artifacts", headers=auth(keys["alice"])).json()] == [art["id"]]
 
 
 def test_delete(env):
     client, store, keys = env
     art = upload(client, keys["alice"], "a.txt", b"x").json()
-    assert (
-        client.delete(f"/api/v1/artifacts/{art['id']}", headers=auth(keys["alice"])).status_code
-        == 204
-    )
+    assert client.delete(f"/api/v1/artifacts/{art['id']}", headers=auth(keys["alice"])).status_code == 204
     assert client.get(f"/a/{art['id']}").status_code == 404
     assert not (store._db.parent / "files" / art["id"]).exists()
 
 
-@pytest.mark.parametrize(
-    "headers", [{}, {"Authorization": "Bearer nope"}, {"Authorization": "Basic x"}]
-)
+@pytest.mark.parametrize("headers", [{}, {"Authorization": "Bearer nope"}, {"Authorization": "Basic x"}])
 def test_api_needs_a_known_key(env, headers):
     client, _, _ = env
     assert client.get("/api/v1/artifacts", headers=headers).status_code == 401
@@ -325,9 +317,7 @@ def test_removing_an_agent_deletes_its_files(env):
 
 def test_viewer_page_escapes_the_name(env):
     client, _, keys = env
-    art = upload(
-        client, keys["alice"], "x.txt", b"x", name="<img src=x onerror=alert(1)>.txt"
-    ).json()
+    art = upload(client, keys["alice"], "x.txt", b"x", name="<img src=x onerror=alert(1)>.txt").json()
     page = client.get(f"/a/{art['id']}").text
     assert "<img src=x" not in page and "&lt;img src=x onerror=alert(1)&gt;.txt" in page
 
@@ -376,9 +366,7 @@ def test_public_url_must_be_https_on_public_hosts(url, ok):
 def test_raw_opened_as_a_page_goes_to_the_viewer(env):
     client, _, keys = env
     art = upload(client, keys["alice"], "a.html", b"<p>x</p>").json()
-    r = client.get(
-        f"/a/{art['id']}/raw", headers={"Sec-Fetch-Dest": "document"}, follow_redirects=False
-    )
+    r = client.get(f"/a/{art['id']}/raw", headers={"Sec-Fetch-Dest": "document"}, follow_redirects=False)
     assert (r.status_code, r.headers["location"]) == (303, f"/a/{art['id']}")
     framed = client.get(f"/a/{art['id']}/raw", headers={"Sec-Fetch-Dest": "iframe"})
     assert framed.content == b"<p>x</p>" + PINS_SCRIPT
@@ -417,9 +405,7 @@ def test_markdown_cap_and_raw_framing_headers(env, monkeypatch):
     monkeypatch.setattr("agent_artifacts.kinds.MAX_TEXT_BYTES", 10)
     assert upload(client, keys["alice"], "a.md", b"x" * 11).json()["error"] == "too_large"
     img = upload(client, keys["alice"], "a.png", PNG).json()
-    assert client.get(f"/a/{img['id']}/raw").headers["content-security-policy"] == (
-        "frame-ancestors 'self'"
-    )
+    assert client.get(f"/a/{img['id']}/raw").headers["content-security-policy"] == ("frame-ancestors 'self'")
     page = client.get(f"/a/{img['id']}")
     assert page.headers["cross-origin-opener-policy"] == "same-origin"
 
@@ -500,9 +486,7 @@ def test_raw_url_checks(url, public, result):
 
 @pytest.fixture
 def raw_env(tmp_path):
-    config = Config(
-        data_dir=tmp_path, public_url="https://art.example.org", raw_url="https://raw.example.net"
-    )
+    config = Config(data_dir=tmp_path, public_url="https://art.example.org", raw_url="https://raw.example.net")
     store = Store(tmp_path, max_total_bytes=config.max_total_bytes)
     key = store.add_agent("alice")
     with TestClient(create_app(config, store), base_url="https://art.example.org") as client:
@@ -564,9 +548,7 @@ def test_raw_origin_serves_only_raw(raw_env):
         assert (method, path, r.status_code) == (method, path, 404)
         assert "set-cookie" not in r.headers
     # The main origin is unchanged: a page opened on its own goes to the viewer.
-    r = client.get(
-        f"/a/{art['id']}/raw", headers={"Sec-Fetch-Dest": "document"}, follow_redirects=False
-    )
+    r = client.get(f"/a/{art['id']}/raw", headers={"Sec-Fetch-Dest": "document"}, follow_redirects=False)
     assert r.status_code == 303
 
 
@@ -579,8 +561,18 @@ def test_viewer_page_has_every_element_its_scripts_use(env):
     }
     # The sheet data, including the editor state set by the script.
     datasets = set(re.findall(r"sheet\.dataset\.(\w+)", (static / "comments.js").read_text()))
-    assert datasets == {"artifact", "count", "fullEditor", "kind", "pin", "pos", "reviewState", "version",
-                        "workspaceAuthor", "workspaceMarker"}
+    assert datasets == {
+        "artifact",
+        "count",
+        "fullEditor",
+        "kind",
+        "pin",
+        "pos",
+        "reviewState",
+        "version",
+        "workspaceAuthor",
+        "workspaceMarker",
+    }
     # Shown only for images, or only for pages in a frame.
     image_only = {"image", "image-box", "image-link", "pins"}
     for filename, data, missing in (
@@ -667,9 +659,7 @@ def test_new_key_replaces_the_old_one(env):
     assert r.headers["cache-control"] == "no-store"
     new = r.json()["key"]
     assert client.get("/api/v1/me", headers=auth(keys["alice"])).status_code == 401
-    assert [a["id"] for a in client.get("/api/v1/artifacts", headers=auth(new)).json()] == [
-        art["id"]
-    ]
+    assert [a["id"] for a in client.get("/api/v1/artifacts", headers=auth(new)).json()] == [art["id"]]
     assert client.post("/api/v1/me/key").status_code == 401
 
 
@@ -714,12 +704,7 @@ def test_admin_api(env):
         assert r.status_code == 400, bad
     r = client.patch("/api/v1/admin/users/alice", headers=auth(root), content=b"{not json")
     assert r.status_code == 400
-    assert (
-        client.patch(
-            "/api/v1/admin/users/nobody", headers=auth(root), json={"quota_bytes": mb}
-        ).status_code
-        == 404
-    )
+    assert client.patch("/api/v1/admin/users/nobody", headers=auth(root), json={"quota_bytes": mb}).status_code == 404
     for method, path in (
         ("PATCH", "/api/v1/admin/users/bob"),
         ("DELETE", "/api/v1/admin/users/bob"),
@@ -903,7 +888,11 @@ def test_viewer_page_has_comments_on_every_type(env):
     assert client.get("/static/marked.umd.js").status_code == 200
     assert client.get("/static/comment-markdown.js").status_code == 200
     assert client.get("/static/links.js").status_code == 200
-    pin_css = re.search(r'<link rel="stylesheet" href="(/static/pin\.css\?v=[0-9a-f]{12})">\n<link rel="stylesheet" href="/static/site\.css', page.text)
+    pin_css = re.search(
+        r'<link rel="stylesheet" href="(/static/pin\.css\?v=[0-9a-f]{12})">\n'
+        r'<link rel="stylesheet" href="/static/site\.css',
+        page.text,
+    )
     assert pin_css and client.get(pin_css.group(1)).status_code == 200
     css = re.search(r'href="(/static/site\.css\?v=[0-9a-f]{12})"', page.text)
     assert css and client.get(css.group(1)).status_code == 200
@@ -996,17 +985,20 @@ def test_a_tap_on_an_empty_spot_lets_go_only_outside_comment_mode():
     assert 'x.matches(ACTS) || getComputedStyle(x).cursor === "pointer"' in pins
     assert "press.y) <= 10;" in pins and "press.tap = near(e) && performance.now() - press.at <= 500;" in pins
     viewer_pins = (static / "comments-pins.js").read_text()
-    assert 'm.type === "blank" && !page.picking\n      && (!navigator.userActivation || navigator.userActivation.isActive)' in viewer_pins
+    assert (
+        'm.type === "blank" && !page.picking\n      && (!navigator.userActivation || navigator.userActivation.isActive)'
+        in viewer_pins
+    )
     assert 'imageBox.addEventListener("click"' in viewer_pins
     assert "press.y) <= 10 && performance.now() - press.at <= 500;" in viewer_pins
     handler = viewer_pins.index("function onFrameMessage(e) {")
-    assert "if (e.source !== frame.contentWindow) return;" in viewer_pins[handler:handler + 120]
+    assert "if (e.source !== frame.contentWindow) return;" in viewer_pins[handler : handler + 120]
     comments = (static / "comments.js").read_text()
-    blank = comments[comments.index("function blank() {"):]
-    blank = blank[:blank.index("\n  }\n")]
+    blank = comments[comments.index("function blank() {") :]
+    blank = blank[: blank.index("\n  }\n")]
     assert "if (S.mode || !S.sel || keeps()) return;" in blank and "toast" not in blank
-    keeps = comments[comments.index("function keeps() {"):]
-    assert "fields.reply.value.trim() ||" in keeps[:keeps.index("\n  }\n")]
+    keeps = comments[comments.index("function keeps() {") :]
+    assert "fields.reply.value.trim() ||" in keeps[: keeps.index("\n  }\n")]
 
 
 def test_with_a_pin_lit_the_first_tap_is_held_back_from_the_page():
@@ -1022,10 +1014,13 @@ def test_with_a_pin_lit_the_first_tap_is_held_back_from_the_page():
     assert "if (held && press && e.isPrimary && !near(e)) held = false;" in pins
     assert "if (!press.tap) held = false;" in pins
     assert "{ press = null; held = false; }" in pins
-    assert 'if (!picking && (e.type === "pointerdown" || (e.type === "mousedown" && !(press && press.up)))) return;' in pins
+    assert (
+        'if (!picking && (e.type === "pointerdown" || (e.type === "mousedown" && !(press && press.up)))) return;'
+        in pins
+    )
     assert "hold = m.hold !== false;" in pins
-    held = pins[pins.index("if (!held || picking || fromLayer(e) || e.detail === 0) return;"):]
-    held = held[:held.index("}, true);")]
+    held = pins[pins.index("if (!held || picking || fromLayer(e) || e.detail === 0) return;") :]
+    held = held[: held.index("}, true);")]
     assert "e.stopImmediatePropagation();\n    e.preventDefault();" in held
     assert 'tell({ type: "blank" });' in held
     viewer_pins = (static / "comments-pins.js").read_text()
@@ -1041,10 +1036,8 @@ def test_local_deadline_has_utc_fallback_and_neutral_api_timestamp(env):
     artifact = upload(client, keys["alice"], "date.html", b"date").json()
     assert artifact["expires_at"] == "2026-11-25T01:00:00Z"
     page = client.get(f"/a/{artifact['id']}")
-    assert ('<time datetime="2026-11-25T01:00:00Z" data-local-deadline>'
-            '2026-11-25 01:00 UTC</time>') in page.text
+    assert ('<time datetime="2026-11-25T01:00:00Z" data-local-deadline>2026-11-25 01:00 UTC</time>') in page.text
     invite, token = store.add_invite("guest", by="alice", ttl=86400)
     assert invite.expires_at == 1795482000.0
     join = client.get(f"/join/{token}")
-    assert ('<time datetime="2026-11-24T01:00:00Z" data-local-deadline>'
-            '2026-11-24 01:00 UTC</time>') in join.text
+    assert ('<time datetime="2026-11-24T01:00:00Z" data-local-deadline>2026-11-24 01:00 UTC</time>') in join.text

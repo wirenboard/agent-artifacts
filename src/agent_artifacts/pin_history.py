@@ -1,4 +1,5 @@
 """A placed pin's version and the distinct later review captures of its thread."""
+
 from __future__ import annotations
 
 import json
@@ -35,7 +36,8 @@ def origin_kind(db: sqlite3.Connection, artifact_id: str, version_id: str) -> st
     row = db.execute(
         "SELECT v.kind FROM visible_artifacts a JOIN drive_refs r ON r.artifact_id=a.id "
         "JOIN drive_versions v ON v.artifact_id=a.id AND v.file_id=r.file_id "
-        "WHERE a.id=? AND v.version_id=?", (artifact_id, version_id),
+        "WHERE a.id=? AND v.version_id=?",
+        (artifact_id, version_id),
     ).fetchone()
     return row[0] if row else None
 
@@ -45,15 +47,22 @@ def pin_history(db: sqlite3.Connection, artifact_id: str, selected: str) -> dict
     origins = db.execute(
         "SELECT p.n,p.version_id FROM comment_pin_origins p "
         "JOIN comments c ON c.artifact_id=p.artifact_id AND c.n=p.n "
-        "WHERE p.artifact_id=? AND c.anchor IS NOT NULL AND c.resolved_at IS NULL", (artifact_id,),
+        "WHERE p.artifact_id=? AND c.anchor IS NOT NULL AND c.resolved_at IS NULL",
+        (artifact_id,),
     ).fetchall()
     if not origins:
         return {}
-    ordinal = {version: i for i, (version,) in enumerate(db.execute(
-        "SELECT v.version_id FROM visible_artifacts a JOIN drive_refs r ON r.artifact_id=a.id "
-        "JOIN drive_versions v ON v.artifact_id=a.id AND v.file_id=r.file_id WHERE a.id=? ORDER BY v.rowid",
-        (artifact_id,),
-    ), 1)}
+    ordinal = {
+        version: i
+        for i, (version,) in enumerate(
+            db.execute(
+                "SELECT v.version_id FROM visible_artifacts a JOIN drive_refs r ON r.artifact_id=a.id "
+                "JOIN drive_versions v ON v.artifact_id=a.id AND v.file_id=r.file_id WHERE a.id=? ORDER BY v.rowid",
+                (artifact_id,),
+            ),
+            1,
+        )
+    }
     shown = ordinal.get(selected, 0)
     starts = {n: ordinal[v] for n, v in origins if v in ordinal and ordinal[v] < shown}
     if not starts:
@@ -80,8 +89,13 @@ def pin_history(db: sqlite3.Connection, artifact_id: str, selected: str) -> dict
             if type(n) is not int or n not in starts or at <= starts[n]:
                 continue
             boundary = captured.get(str(n))
-            if (isinstance(boundary, list) and len(boundary) == 3 and type(boundary[0]) is int
-                    and boundary[0] >= 0 and boundary[1] in (None, "approved", "rejected")
-                    and type(boundary[2]) is bool):
+            if (
+                isinstance(boundary, list)
+                and len(boundary) == 3
+                and type(boundary[0]) is int
+                and boundary[0] >= 0
+                and boundary[1] in (None, "approved", "rejected")
+                and type(boundary[2]) is bool
+            ):
                 seen[n].add(at)
     return {n: PinHistory(starts[n], len(versions)) for n, versions in seen.items() if versions}

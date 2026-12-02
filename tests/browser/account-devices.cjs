@@ -90,6 +90,31 @@ async function rowMenu(page, title, scale) {
   return trigger;
 }
 
+// Projects start folded. The square before a project's title shows its files
+// in place without moving its row, has a 44 px target, and stays open in the
+// tab across reloads; the title still opens the project.
+async function openProject(page, project, file, scale) {
+  const fold = page.getByRole('button',{name:`Files in ${project}`,exact:true});
+  await fold.scrollIntoViewIfNeeded();
+  assert.equal(await fold.getAttribute('aria-expanded'),'false');
+  assert.equal(await page.getByRole('link',{name:file,exact:true}).isVisible(),false);
+  const geometry = await fold.evaluate(el => {
+    const r = el.getBoundingClientRect(), x = r.left + r.width/2, y = r.top + r.height/2;
+    return {w:r.width, h:r.height, wide:matchMedia('(min-width:900px)').matches,
+      row:el.closest('.account-row').getBoundingClientRect().y,
+      hit:[[x-21,y],[x+21,y],[x,y-21],[x,y+21]].every(([px,py])=>el.contains(document.elementFromPoint(px,py)))};
+  });
+  const visual = (geometry.wide ? 28 : 40)*scale;
+  assert(Math.abs(geometry.w-visual)<1 && Math.abs(geometry.h-visual)<1, JSON.stringify(geometry));
+  assert(geometry.hit, `the fold needs a 44 px target ${JSON.stringify(geometry)}`);
+  await fold.click();
+  assert.equal(await fold.getAttribute('aria-expanded'),'true');
+  await page.getByRole('link',{name:file,exact:true}).waitFor();
+  assert.equal(await fold.evaluate(el=>el.closest('.account-row').getBoundingClientRect().y), geometry.row);
+  await page.reload();
+  assert.equal(await fold.getAttribute('aria-expanded'),'true');
+}
+
 async function googleSignIn(context, page, account) {
   const cdp = await context.newCDPSession(page);
   await cdp.send('Fetch.enable', { patterns:[{urlPattern:'https://accounts.google.com/*'}] });
@@ -192,6 +217,7 @@ async function googleSignIn(context, page, account) {
         await p.keyboard.press('Enter');
         await p.waitForURL(at('/account?linked=1#account-agents'));
         await pageFocus(p,p.getByRole('heading',{name:'Agent keys',exact:true}));
+        await openProject(p,'Product launch','Launch notes',scale);
         await p.getByRole('link',{name:'Launch notes',exact:true}).waitFor();
         assert(await p.getByRole('link',{name:'Draft outline',exact:true}).isVisible());
         const layout = await p.locator('.account-layout').evaluate(el => {
@@ -340,9 +366,13 @@ async function googleSignIn(context, page, account) {
           await target.fill(pair.toLowerCase());
           await r.keyboard.press('Enter');
           await r.waitForURL(at('/account'));
-          assert(await r.getByRole('link',{name:'Launch notes',exact:true}).isVisible());
+          await openProject(r,'Product launch','Launch notes',scale);
           await p.goto(at('/account'));
-          await p.getByRole('button',{name:'Sign out device',exact:true}).click();
+          // This device stays in sight; the others start folded.
+          const others = p.getByRole('button',{name:'Sign out device',exact:true});
+          assert.equal(await others.isVisible(),false);
+          await p.getByText('Other devices · 1',{exact:true}).click();
+          await others.click();
           await r.goto(at('/account'));
           await r.waitForURL(base.href);
           assert.equal(await r.getByLabel('Connection code').count(),0);

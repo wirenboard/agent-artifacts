@@ -80,7 +80,10 @@ def env(tmp_path, monkeypatch):
         def request(self, method, url, **kwargs):
             if method in {"POST", "PATCH", "DELETE"}:
                 with store._conn() as db:
-                    assert db.execute("SELECT folder_id, folder_kind FROM drive_destination").fetchone() == (ROOT, "my-drive")
+                    assert db.execute("SELECT folder_id, folder_kind FROM drive_destination").fetchone() == (
+                        ROOT,
+                        "my-drive",
+                    )
             calls["operations"].append((self.who, method, urlsplit(url).path))
             if "/revisions/" in urlsplit(url).path:
                 params = kwargs.get("params", {})
@@ -89,8 +92,13 @@ def env(tmp_path, monkeypatch):
                 return Response(status=403)
             if url.endswith("/" + ROOT):
                 assert method == "GET"
-                return Response(data=folder.entries[ROOT] | {"trashed": False, "capabilities": {
-                    "canListChildren": True, "canAddChildren": self.who == "author"}})
+                return Response(
+                    data=folder.entries[ROOT]
+                    | {
+                        "trashed": False,
+                        "capabilities": {"canListChildren": True, "canAddChildren": self.who == "author"},
+                    }
+                )
             if self.who == "viewer":
                 assert method == "GET"
             return folder.request(method, url, **kwargs)
@@ -103,8 +111,9 @@ def env(tmp_path, monkeypatch):
     unlinked = {"Authorization": "Bearer " + store.add_agent("old-disk-agent")}
     with TestClient(create_app(off, store), base_url=MAIN) as old:
         disk = upload(old, unlinked, "legacy.txt", b"old disk bytes").json()
-    config = Config(tmp_path, MAIN, raw_url=RAW, workspace=POLICY, accounts=True,
-                    drive=DriveFolderConfig(ROOT, "my-drive"))
+    config = Config(
+        tmp_path, MAIN, raw_url=RAW, workspace=POLICY, accounts=True, drive=DriveFolderConfig(ROOT, "my-drive")
+    )
     keys = {}
     for who in ("author", "viewer", "denied", "no-consent"):
         store.accounts.google_account(who)
@@ -227,7 +236,11 @@ def test_routes_use_each_actor_or_fail_closed(env):
     login(client, "denied", destination=exact)
     for path in (current, exact, exact + "/raw", exact + "/download"):
         response = client.get(path)
-        assert response.status_code == 403 and b"Ask your administrator" in response.content and DATA not in response.content
+        assert (
+            response.status_code == 403
+            and b"Ask your administrator" in response.content
+            and DATA not in response.content
+        )
     own_marker = page_marker(client, urlsplit(disk["url"]).path)
     refused = client.get(current + "/comments", headers={"X-Workspace-Session": own_marker})
     assert refused.status_code == 403 and refused.json()["error"] == "drive_access_denied"
@@ -249,10 +262,15 @@ def test_exact_history_opens_recorded_comments_and_preserves_live_viewer(env):
     item = upload(client, keys["author"], "review.html", b'<p id="spot">Old copy</p>', project=project.id).json()
     aid = item["id"]
     old = urlsplit(item["version_url"]).path
-    anchor = {"type": "element", "selector": "#spot", "text": "Old copy", "x": .5, "y": .5, "width": 900}
+    anchor = {"type": "element", "selector": "#spot", "text": "Old copy", "x": 0.5, "y": 0.5, "width": 900}
     store.add_draft(aid, "browser", author="Reviewer", text="Recorded on old revision", anchor=json.dumps(anchor))
-    (comment,) = store.publish(aid, "browser", author="Reviewer", text=None,
-                               submission=ReviewSubmission("author", "a" * 22, old.rsplit("/", 1)[-1], False))
+    (comment,) = store.publish(
+        aid,
+        "browser",
+        author="Reviewer",
+        text=None,
+        submission=ReviewSubmission("author", "a" * 22, old.rsplit("/", 1)[-1], False),
+    )
     store.agent_reply(aid, comment.n, "Later outside the capture", "wrote", owner="agent-author")
     second = upload(client, keys["author"], "review.html", b'<p id="spot">New copy</p>', aid).json()
     current = f"/a/{aid}"
@@ -260,22 +278,23 @@ def test_exact_history_opens_recorded_comments_and_preserves_live_viewer(env):
     assert 'id="versions-toggle"' in viewer.text and 'id="viewer-version" data-number="2"' in viewer.text
     assert urlsplit(second["version_url"]).path in viewer.text
     file_id = store.get_with_drive(aid)[1].file_id
-    assert (f'href="https://drive.google.com/file/d/{file_id}/view"'
-            ' target="_blank" rel="noopener noreferrer"') in viewer.text
+    assert (
+        f'href="https://drive.google.com/file/d/{file_id}/view" target="_blank" rel="noopener noreferrer"'
+    ) in viewer.text
     assert "Open in Google Drive" in viewer.text
     marker = page_marker(client, current)
     live = client.get(current + "/comments", headers={"X-Workspace-Session": marker}).json()
     assert live[0]["anchor"]["selector"] == "#spot"  # current carry-forward remains unchanged
     exact = client.get(old)
     assert exact.status_code == 200
-    assert 'Version 1 · Read only' in exact.text and 'aria-current="page"' in exact.text
-    assert 'Recorded on old revision' in exact.text and 'Later outside the capture' not in exact.text
+    assert "Version 1 · Read only" in exact.text and 'aria-current="page"' in exact.text
+    assert "Recorded on old revision" in exact.text and "Later outside the capture" not in exact.text
     assert f'src="{old}/raw"' in exact.text and f'href="{old}/download"' in exact.text
-    assert '"selector": "#spot"' in exact.text and 'history-view.js' in exact.text
-    assert '/static/comments.js?' not in exact.text and 'id="comments"' not in exact.text
-    assert b'Old copy' in client.get(old + '/raw').content
+    assert '"selector": "#spot"' in exact.text and "history-view.js" in exact.text
+    assert "/static/comments.js?" not in exact.text and 'id="comments"' not in exact.text
+    assert b"Old copy" in client.get(old + "/raw").content
     recent = client.get(urlsplit(second["version_url"]).path)
-    assert 'Recorded on old revision' not in recent.text
+    assert "Recorded on old revision" not in recent.text
     login(client, "denied")
     assert client.get(old).status_code == 403 and "Recorded on old revision" not in client.get(old).text
 
@@ -354,29 +373,33 @@ def test_workspace_pin_placement_keeps_displayed_version_across_replace_and_publ
     two = upload(client, keys["author"], "p.html", b'<p id="pin">New</p>', one["id"]).json()
     different = upload(client, keys["author"], "q.html", b"different file", project=project.id).json()
     first, second, foreign = (item["version_url"].rsplit("/", 1)[-1] for item in (one, two, different))
-    path = f'/a/{one["id"]}'
+    path = f"/a/{one['id']}"
     headers = {"Origin": MAIN, "X-Workspace-Session": page_marker(client, path)}
-    placed = {"text": "Pinned on displayed old bytes", "anchor": {
-        "type": "element", "selector": "#pin", "text": "Old", "x": .1, "y": .1, "width": 960}}
+    placed = {
+        "text": "Pinned on displayed old bytes",
+        "anchor": {"type": "element", "selector": "#pin", "text": "Old", "x": 0.1, "y": 0.1, "width": 960},
+    }
     for invalid in (foreign, "z" * 22):
         assert client.post(path + "/drafts", headers=headers, json=placed | {"version": invalid}).status_code == 409
-    assert client.post(path + "/drafts", headers=headers,
-                       json={"text": "Whole file", "version": first}).status_code == 400
+    assert (
+        client.post(path + "/drafts", headers=headers, json={"text": "Whole file", "version": first}).status_code == 400
+    )
     created = client.post(path + "/drafts", headers=headers, json=placed | {"version": first})
     assert created.status_code == 201, created.text
     draft = created.json()
     assert draft["version"] == first
     assert client.get(path + "/drafts", headers=headers).json() == [draft]
-    edited = client.patch(path + "/drafts/" + draft["id"], headers=headers,
-                          json={"text": "Edited on the same origin"})
+    edited = client.patch(path + "/drafts/" + draft["id"], headers=headers, json={"text": "Edited on the same origin"})
     assert edited.status_code == 200 and edited.json()["version"] == first
     result = client.post(path + "/review", headers=headers, json={"agent": False})
     assert result.status_code == 201, result.text
     number = result.json()[0]["n"]
-    store.add_draft(one["id"], "peer", author="Peer", text="Captured on new bytes", anchor=None,
-                    kind="reply", of_n=number)
-    store.publish(one["id"], "peer", author="Peer", text=None,
-                  submission=ReviewSubmission("author", "p" * 22, second, False))
+    store.add_draft(
+        one["id"], "peer", author="Peer", text="Captured on new bytes", anchor=None, kind="reply", of_n=number
+    )
+    store.publish(
+        one["id"], "peer", author="Peer", text=None, submission=ReviewSubmission("author", "p" * 22, second, False)
+    )
     for selection in (first, foreign, "z" * 22):
         recorded = client.get(path + "/comments", params={"version": selection}, headers=headers).json()
         assert "pin_history" not in recorded[0]
@@ -409,7 +432,7 @@ def test_history_does_not_substitute_latest_if_drive_drops_exact_revision(env, m
         response = client.get(old + suffix)
         assert response.status_code == 403 and response.headers["Cache-Control"] == "no-store"
         assert "unique latest content" not in response.text
-    assert client.get(f'/a/{first["id"]}/download').content == b"unique latest content"
+    assert client.get(f"/a/{first['id']}/download").content == b"unique latest content"
 
 
 def test_open_review_reads_the_displayed_revision_even_after_a_replace(env):
@@ -508,7 +531,7 @@ def test_grants_are_private_and_policy_bound(tmp_path):
     other_policy = WorkspaceDriveGrants(tmp_path, WorkspaceConfig("other-app", "secret", "company.example"))
     assert grants.get(subject) == REFRESH["author"] and other_policy.get(subject) is None
     assert stat.S_IMODE(grants.directory.stat().st_mode) == 0o700
-    file, = grants.directory.iterdir()
+    (file,) = grants.directory.iterdir()
     assert subject not in file.name and stat.S_IMODE(file.stat().st_mode) == 0o600
     file.chmod(0o644)
     with pytest.raises(DriveGrantStoreError, match="could not be read"):
@@ -523,12 +546,19 @@ def test_grants_are_private_and_policy_bound(tmp_path):
     assert not file.is_symlink() and symlink.read_text() == REFRESH["viewer"]
 
 
-@pytest.mark.parametrize(("status", "body", "failure"), [
-    (400, {"error": "invalid_grant"}, DriveGrantRequired),
-    (200, {"token_type": "Bearer", "access_token": ACCESS["author"], "scope": "openid"}, DriveGrantRequired),
-    (200, {"token_type": "Bearer", "access_token": "\r\nHeader: secret", "scope": DRIVE_SCOPE}, DriveTransientError),
-    (307, {}, DriveTransientError),
-])
+@pytest.mark.parametrize(
+    ("status", "body", "failure"),
+    [
+        (400, {"error": "invalid_grant"}, DriveGrantRequired),
+        (200, {"token_type": "Bearer", "access_token": ACCESS["author"], "scope": "openid"}, DriveGrantRequired),
+        (
+            200,
+            {"token_type": "Bearer", "access_token": "\r\nHeader: secret", "scope": DRIVE_SCOPE},
+            DriveTransientError,
+        ),
+        (307, {}, DriveTransientError),
+    ],
+)
 def test_refresh_rejections_are_not_retried_or_logged(monkeypatch, status, body, failure):
     calls = []
 

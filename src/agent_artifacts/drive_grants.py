@@ -39,8 +39,7 @@ class WorkspaceDriveGrants:
 
     def _check_directory(self) -> None:
         info = self.directory.lstat()
-        if (not stat.S_ISDIR(info.st_mode) or info.st_uid != os.geteuid()
-                or stat.S_IMODE(info.st_mode) != 0o700):
+        if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.geteuid() or stat.S_IMODE(info.st_mode) != 0o700:
             raise DriveGrantStoreError("Drive grants directory is not private and usable")
 
     def _path(self, subject: str) -> Path:
@@ -59,8 +58,12 @@ class WorkspaceDriveGrants:
                 return None
             with os.fdopen(fd, "rb") as source:
                 info = os.fstat(source.fileno())
-                if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid()
-                        or stat.S_IMODE(info.st_mode) != 0o600 or info.st_size > _MAX_GRANT):
+                if (
+                    not stat.S_ISREG(info.st_mode)
+                    or info.st_uid != os.geteuid()
+                    or stat.S_IMODE(info.st_mode) != 0o600
+                    or info.st_size > _MAX_GRANT
+                ):
                     raise DriveGrantStoreError("Drive grant is not a private regular file")
                 value = source.read(_MAX_GRANT + 1).decode("ascii")
             if not valid_oauth_token(value):

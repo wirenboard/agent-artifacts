@@ -5,17 +5,24 @@ _MAX_ALTERNATIVES = 24
 
 
 def _line(value: object) -> str:
-    if (not isinstance(value, str) or len(value) > _MAX_SUMMARY or not value.strip()
-            or len(value.splitlines(keepends=True)) != 1
-            or any(not c.isprintable() for c in value)):
+    if (
+        not isinstance(value, str)
+        or len(value) > _MAX_SUMMARY
+        or not value.strip()
+        or len(value.splitlines(keepends=True)) != 1
+        or any(not c.isprintable() for c in value)
+    ):
         raise ValueError("expected one line of review text")
     return value.strip()
 
 
 def thread_numbers(value: object) -> tuple[int, ...]:
-    if (not isinstance(value, list) or len(value) > 24
-            or any(type(n) is not int or not 1 <= n <= 2**31 - 1 for n in value)
-            or len(set(value)) != len(value)):
+    if (
+        not isinstance(value, list)
+        or len(value) > 24
+        or any(type(n) is not int or not 1 <= n <= 2**31 - 1 for n in value)
+        or len(set(value)) != len(value)
+    ):
         raise ValueError("invalid published thread references")
     return tuple(value)
 
@@ -25,12 +32,18 @@ def thread_line(threads: tuple[int, ...]) -> str:
 
 
 def _option(value: object) -> tuple[str, str, tuple[int, ...]]:
-    if (not isinstance(value, dict) or not {"label", "reason"} <= set(value)
-            or not set(value) <= {"label", "reason", "threads"}):
+    if (
+        not isinstance(value, dict)
+        or not {"label", "reason"} <= set(value)
+        or not set(value) <= {"label", "reason", "threads"}
+    ):
         raise ValueError("expected a review option and its reason")
     reason = value["reason"]
-    return (_line(value["label"]), "Not recorded" if reason is None else _line(reason),
-            thread_numbers(value.get("threads", [])))
+    return (
+        _line(value["label"]),
+        "Not recorded" if reason is None else _line(reason),
+        thread_numbers(value.get("threads", [])),
+    )
 
 
 def outcome_with_evidence(value: object, *, allow_unknown_choice: bool = False) -> tuple[str, tuple[int, ...]]:
@@ -40,8 +53,7 @@ def outcome_with_evidence(value: object, *, allow_unknown_choice: bool = False) 
     if not isinstance(value, dict) or not required <= set(value) <= allowed:
         raise ValueError("expected a chosen option and alternatives")
     alternatives, open_items = value["alternatives"], value.get("open_items", [])
-    if any(not isinstance(items, list) or len(items) > _MAX_ALTERNATIVES
-           for items in (alternatives, open_items)):
+    if any(not isinstance(items, list) or len(items) > _MAX_ALTERNATIVES for items in (alternatives, open_items)):
         raise ValueError("invalid list of alternatives or open items")
     has_choice = value["chosen"] is not None
     if has_choice or not allow_unknown_choice:

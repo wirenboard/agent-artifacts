@@ -159,9 +159,7 @@ def test_pi_adapter_retry_reattach_and_scope(tmp_path):
     state = WatchState(directory, origin, "a", target)
     state._commit(
         0,
-        json.dumps(
-            {"waiting": {}, "resolved": None, "since": None, "accepted": {}, "next_detail": None}
-        ),
+        json.dumps({"waiting": {}, "resolved": None, "since": None, "accepted": {}, "next_detail": None}),
         ['{"event":"waiting","comments":[{"n":1}]}'],
         None,
     )
@@ -230,7 +228,7 @@ else:
         wait(lambda: (tmp_path / "sent").exists())
         assert pi.poll() is None and status()["pending"] == 1
         time.sleep(6)
-        sent, = (tmp_path / "sent").read_text().splitlines()
+        (sent,) = (tmp_path / "sent").read_text().splitlines()
         assert "Taking work does not answer the threads." in sent
         pi.kill()
         pi.wait(timeout=5)

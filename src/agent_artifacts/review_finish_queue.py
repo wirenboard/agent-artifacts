@@ -1,4 +1,5 @@
 """A short, durable Undo window before a Workspace closing publication."""
+
 from __future__ import annotations
 
 import hashlib
@@ -32,6 +33,7 @@ def draft_digest(db: sqlite3.Connection, args: dict) -> str:
         "SELECT d.id,d.author,d.text,d.anchor,d.created_at,d.updated_at,d.kind,d.of_n,p.version_id "
         "FROM drafts d LEFT JOIN draft_pin_origins p ON p.artifact_id=d.artifact_id AND p.draft_id=d.id "
         "WHERE d.artifact_id=:id AND d.author_key_hash=:key AND d.updated_at>:stale "
-        "ORDER BY d.created_at,d.rowid", args,
+        "ORDER BY d.created_at,d.rowid",
+        args,
     ).fetchall()
     return hashlib.sha256(json.dumps(fields, ensure_ascii=True).encode("ascii")).hexdigest()

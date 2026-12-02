@@ -90,8 +90,16 @@ class FakeDrive:
 
 
 def put(store, drive, content, artifact_id=None, **kwargs):
-    return store.put_drive(drive, io.BytesIO(content), owner="alice", name="a.txt", kind="txt",
-                           size=len(content), artifact_id=artifact_id, **kwargs)
+    return store.put_drive(
+        drive,
+        io.BytesIO(content),
+        owner="alice",
+        name="a.txt",
+        kind="txt",
+        size=len(content),
+        artifact_id=artifact_id,
+        **kwargs,
+    )
 
 
 def read(store, drive, artifact_id):
@@ -103,8 +111,7 @@ def read(store, drive, artifact_id):
 @pytest.fixture
 def setup(tmp_path):
     clock = [100.0]
-    store = Store(tmp_path, max_total_bytes=1000, user_quota_bytes=100, ttl_seconds=10,
-                  clock=lambda: clock[0])
+    store = Store(tmp_path, max_total_bytes=1000, user_quota_bytes=100, ttl_seconds=10, clock=lambda: clock[0])
     store.add_agent("alice")
     return store, FakeDrive(), clock
 
@@ -112,8 +119,7 @@ def setup(tmp_path):
 def test_create_replace_and_read_committed_snapshot(setup):
     store, drive, _ = setup
     art = put(store, drive, b"old")
-    comment = store.agent_comment(art.id, "review", None, owner="alice",
-                                  validate_anchor=lambda anchor, pin: None)
+    comment = store.agent_comment(art.id, "review", None, owner="alice", validate_anchor=lambda anchor, pin: None)
     before, ref = store.get_drive(art.id)
     changed = put(store, drive, b"new", art.id)
     assert changed.id == art.id
@@ -131,8 +137,7 @@ def test_create_replace_and_read_committed_snapshot(setup):
 def test_drive_failures_preserve_metadata_and_comments(setup, failure):
     store, drive, _ = setup
     art = put(store, drive, b"old")
-    comment = store.agent_comment(art.id, "review", None, owner="alice",
-                                  validate_anchor=lambda anchor, pin: None)
+    comment = store.agent_comment(art.id, "review", None, owner="alice", validate_anchor=lambda anchor, pin: None)
     before = store.get_drive(art.id)
     drive.failure = failure
     with pytest.raises(type(failure)):
@@ -152,8 +157,10 @@ def test_project_rules_and_owner_rechecked(setup):
     clock[0] = 1000
     assert put(store, drive, b"new", art.id).project == project.id
     assert store.get_drive(art.id, owner="not-alice") is None
-    assert store.put_drive(drive, io.BytesIO(b"x"), owner="not-alice", name="x", kind="txt",
-                           size=1, artifact_id=art.id) is None
+    assert (
+        store.put_drive(drive, io.BytesIO(b"x"), owner="not-alice", name="x", kind="txt", size=1, artifact_id=art.id)
+        is None
+    )
     assert read(store, drive, art.id)[1] == b"new"
 
 
@@ -173,8 +180,10 @@ def test_failed_version_insert_rolls_back_publication_and_keeps_attempt(setup):
     art = put(store, drive, b"old")
     before = store.get_drive(art.id)
     with store._conn(write=True) as db:
-        db.execute("CREATE TRIGGER reject_version BEFORE INSERT ON drive_versions "
-                   "BEGIN SELECT RAISE(ABORT, 'version failure'); END")
+        db.execute(
+            "CREATE TRIGGER reject_version BEFORE INSERT ON drive_versions "
+            "BEGIN SELECT RAISE(ABORT, 'version failure'); END"
+        )
     with pytest.raises(sqlite3.IntegrityError):
         put(store, drive, b"new content", art.id)
     assert store.get_drive(art.id) == before
@@ -226,10 +235,13 @@ def test_initial_quota_failure_creates_no_remote_file(setup):
     assert drive.files == {}
 
 
-@pytest.mark.parametrize(("kwargs", "error"), [
-    ({"project": "missing"}, NoSuchProject),
-    ({"section": "orphan"}, SectionWithoutProject),
-])
+@pytest.mark.parametrize(
+    ("kwargs", "error"),
+    [
+        ({"project": "missing"}, NoSuchProject),
+        ({"section": "orphan"}, SectionWithoutProject),
+    ],
+)
 def test_initial_invalid_placement_has_no_remote_mutation(setup, kwargs, error):
     store, drive, _ = setup
     with pytest.raises(error):
@@ -286,8 +298,10 @@ def test_changes_during_spooling_cause_no_remote_mutation(setup, change):
             return super().read(size)
 
     def call():
-        return store.put_drive(drive, ChangingSource(b"new"), owner="alice", name="a.txt",
-                               kind="txt", size=3, artifact_id=art.id)
+        return store.put_drive(
+            drive, ChangingSource(b"new"), owner="alice", name="a.txt", kind="txt", size=3, artifact_id=art.id
+        )
+
     if change in ("expiry", "owner"):
         assert call() is None
     else:
@@ -444,8 +458,9 @@ def test_failed_commit_rolls_back_metadata_and_reference(setup):
     art = put(store, drive, b"old")
     old = store.get_drive(art.id)
     with store._conn(write=True) as db:
-        db.execute("CREATE TRIGGER reject_ref BEFORE UPDATE ON drive_refs "
-                   "BEGIN SELECT RAISE(ABORT, 'injected failure'); END")
+        db.execute(
+            "CREATE TRIGGER reject_ref BEFORE UPDATE ON drive_refs BEGIN SELECT RAISE(ABORT, 'injected failure'); END"
+        )
     with pytest.raises(sqlite3.IntegrityError):
         put(store, drive, b"new content", art.id)
     assert store.get_drive(art.id) == old
@@ -494,8 +509,7 @@ def test_disk_cannot_replace_and_no_deletion_policy(setup):
     store, drive, _ = setup
     art = put(store, drive, b"old")
     with pytest.raises(DriveArtifactError):
-        store.put(io.BytesIO(b"new"), owner="alice", name="a", kind="txt", size=3,
-                  artifact_id=art.id)
+        store.put(io.BytesIO(b"new"), owner="alice", name="a", kind="txt", size=3, artifact_id=art.id)
     with pytest.raises(sqlite3.IntegrityError):
         store.delete(art.id, owner="alice")
     assert read(store, drive, art.id)[1] == b"old"

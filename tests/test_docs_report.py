@@ -21,7 +21,7 @@ class Response:
 
     def iter_content(self, chunk_size):
         raw = json.dumps(self.data, separators=(",", ":")).encode()
-        yield from (raw[i:i + chunk_size] for i in range(0, len(raw), chunk_size))
+        yield from (raw[i : i + chunk_size] for i in range(0, len(raw), chunk_size))
 
     def close(self):
         self.closed = True
@@ -44,15 +44,23 @@ class Fake:
         self.calls.append((method, url, kwargs))
         path = urlsplit(url).path
         if path.endswith("/folder"):
-            data = {"id": "folder", "driveId": "drive", "trashed": False,
-                    "mimeType": "application/vnd.google-apps.folder",
-                    "capabilities": {"canAddChildren": True, "canListChildren": True}}
+            data = {
+                "id": "folder",
+                "driveId": "drive",
+                "trashed": False,
+                "mimeType": "application/vnd.google-apps.folder",
+                "capabilities": {"canAddChildren": True, "canListChildren": True},
+            }
         elif path.endswith("/doc") and "/drive/" in path:
-            data = {"id": "doc", "driveId": "drive", "trashed": False,
-                    "mimeType": "application/vnd.google-apps.document", "parents": ["folder"],
-                    "appProperties": {
-                        "agentArtifactsReport": "other" if self.bad_tag else ARTIFACT},
-                    "capabilities": {"canEdit": True}}
+            data = {
+                "id": "doc",
+                "driveId": "drive",
+                "trashed": False,
+                "mimeType": "application/vnd.google-apps.document",
+                "parents": ["folder"],
+                "appProperties": {"agentArtifactsReport": "other" if self.bad_tag else ARTIFACT},
+                "capabilities": {"canEdit": True},
+            }
         elif path.endswith("/files") and method == "GET":
             data = {"files": self.lookup}
         elif path.endswith("/files"):
@@ -61,8 +69,9 @@ class Fake:
             if self.batch_status == 200:
                 inserted = kwargs["json"]["requests"][0]["insertText"]["text"]
                 # Docs strips these characters from InsertTextRequest.
-                inserted = "".join(c for c in inserted if not (
-                    ord(c) <= 8 or 12 <= ord(c) <= 31 or 0xE000 <= ord(c) <= 0xF8FF))
+                inserted = "".join(
+                    c for c in inserted if not (ord(c) <= 8 or 12 <= ord(c) <= 31 or 0xE000 <= ord(c) <= 0xF8FF)
+                )
                 self.text = self.text[:-1] + inserted + "\n"
                 self.revision = "r2"
                 if self.fail_after_write:
@@ -80,10 +89,13 @@ class Fake:
                 end += len(line.encode("utf-16-le")) // 2
                 # Optionally pessimistically split every character into its own run.
                 parts = list(line) if self.split_runs else [line]
-                paragraphs.append({"endIndex": end, "paragraph": {"elements": [
-                    {"textRun": {"content": c}} for c in parts]}})
-            data = {"revisionId": self.revision, "tabs": [{"tabProperties": {"tabId": "t"},
-                    "documentTab": {"body": {"content": paragraphs}}}]}
+                paragraphs.append(
+                    {"endIndex": end, "paragraph": {"elements": [{"textRun": {"content": c}} for c in parts]}}
+                )
+            data = {
+                "revisionId": self.revision,
+                "tabs": [{"tabProperties": {"tabId": "t"}, "documentTab": {"body": {"content": paragraphs}}}],
+            }
         response = Response(data)
         self.responses.append(response)
         return response
@@ -96,8 +108,7 @@ def setup():
 
 
 def round_(**changes):
-    args = dict(key="round1", version_url=URL, goal="🎯 goal", decision="yes",
-                reasons="because", open_items="none")
+    args = dict(key="round1", version_url=URL, goal="🎯 goal", decision="yes", reasons="because", open_items="none")
     args.update(changes)
     return ReportRound(**args)
 
@@ -109,9 +120,12 @@ def test_create_and_lookup_same_folder(setup):
     assert report.create(ARTIFACT, claim=object()) == "doc"
     post = fake.calls[1]
     assert post[2]["params"]["supportsAllDrives"] == "true"
-    assert post[2]["json"] == {"name": "Review report", "parents": ["folder"],
+    assert post[2]["json"] == {
+        "name": "Review report",
+        "parents": ["folder"],
         "mimeType": "application/vnd.google-apps.document",
-        "appProperties": {"agentArtifactsReport": ARTIFACT}}
+        "appProperties": {"agentArtifactsReport": ARTIFACT},
+    }
     assert report.lookup(ARTIFACT) == "doc"
     assert "'folder' in parents" in fake.calls[3][2]["params"]["q"]
     assert all(r.closed for r in fake.responses)
@@ -154,7 +168,7 @@ def test_append_utf16_retry_and_conflict(setup):
     text = body["requests"][0]["insertText"]["text"]
     link = body["requests"][1]["updateTextStyle"]
     start = len("Existing 😀".encode("utf-16-le")) // 2 + 1
-    offset = len(text[:text.index(URL)].encode("utf-16-le")) // 2
+    offset = len(text[: text.index(URL)].encode("utf-16-le")) // 2
     assert link["range"]["startIndex"] == start + offset
     assert link["range"]["endIndex"] - link["range"]["startIndex"] == len(URL)
     assert link["textStyle"]["link"]["url"] == URL
@@ -174,10 +188,16 @@ def test_revision_conflict_is_not_replayed(setup):
     assert fake.text == "\n"
 
 
-@pytest.mark.parametrize("url", [
-    URL + "?x=1", URL + "/raw", URL.replace("app.example", "evil.example"),
-    URL.replace(ARTIFACT, "b" * 22), URL + "#fragment",
-])
+@pytest.mark.parametrize(
+    "url",
+    [
+        URL + "?x=1",
+        URL + "/raw",
+        URL.replace("app.example", "evil.example"),
+        URL.replace(ARTIFACT, "b" * 22),
+        URL + "#fragment",
+    ],
+)
 def test_reject_untrusted_urls_before_network(setup, url):
     fake, report = setup
     with pytest.raises(ValueError):
@@ -185,13 +205,26 @@ def test_reject_untrusted_urls_before_network(setup, url):
     assert not fake.calls
 
 
-@pytest.mark.parametrize("origin", [
-    "http://app.example", "https://app.example?", "https://app.example#",
-    "https://@app.example", "https://user:pass@app.example", "https://app.example:",
-    "https://app.example:99999", "https://app.example:0", "https://-bad.example",
-    "https://app..example", "https://999.999.999.999", "https://app.example\\\\evil", "https://[::1",
-    "https://app.example/path", "https://app.example\n",
-])
+@pytest.mark.parametrize(
+    "origin",
+    [
+        "http://app.example",
+        "https://app.example?",
+        "https://app.example#",
+        "https://@app.example",
+        "https://user:pass@app.example",
+        "https://app.example:",
+        "https://app.example:99999",
+        "https://app.example:0",
+        "https://-bad.example",
+        "https://app..example",
+        "https://999.999.999.999",
+        "https://app.example\\\\evil",
+        "https://[::1",
+        "https://app.example/path",
+        "https://app.example\n",
+    ],
+)
 def test_reject_invalid_origins(origin):
     with pytest.raises(ValueError):
         DocsReport.for_folder(Fake(), "folder", public_url=origin)
@@ -206,16 +239,28 @@ def test_valid_https_origin_version_link():
 @pytest.mark.parametrize("bad", ["foo", "a" * 21, "a" * 23, "a" * 21 + "!", None])
 def test_artifact_ids_are_consistent_before_network(setup, bad):
     fake, report = setup
-    for operation in (lambda: report.create(bad, claim=object()), lambda: report.lookup(bad),
-                      lambda: report.append("doc", bad, round_())):
+    for operation in (
+        lambda: report.create(bad, claim=object()),
+        lambda: report.lookup(bad),
+        lambda: report.append("doc", bad, round_()),
+    ):
         with pytest.raises(ValueError):
             operation()
     assert not fake.calls
 
 
-@pytest.mark.parametrize("character", [
-    "\x00", "\x08", "\x0c", "\x1f", "\ue000", "\uf8ff", "\ud800",
-])
+@pytest.mark.parametrize(
+    "character",
+    [
+        "\x00",
+        "\x08",
+        "\x0c",
+        "\x1f",
+        "\ue000",
+        "\uf8ff",
+        "\ud800",
+    ],
+)
 @pytest.mark.parametrize("field", ["goal", "open_items"])
 def test_docs_stripped_and_surrogate_characters_rejected_before_write(setup, character, field):
     fake, report = setup
@@ -227,9 +272,13 @@ def test_docs_stripped_and_surrogate_characters_rejected_before_write(setup, cha
 def test_fake_strips_docs_disallowed_characters_around_link():
     fake = Fake()
     inserted = f"before\x01{URL}after\ue000\n"
-    fake.request("POST", "https://docs.googleapis.com/v1/documents/doc:batchUpdate",
-                 stream=True, allow_redirects=False,
-                 json={"requests": [{"insertText": {"text": inserted}}]})
+    fake.request(
+        "POST",
+        "https://docs.googleapis.com/v1/documents/doc:batchUpdate",
+        stream=True,
+        allow_redirects=False,
+        json={"requests": [{"insertText": {"text": inserted}}]},
+    )
     assert fake.text == f"before{URL}after\n\n"
 
 
@@ -270,8 +319,7 @@ def test_large_candidate_rejected_before_post(setup, monkeypatch):
 def test_realistic_multilingual_rounds_and_lost_response(setup):
     fake, report = setup
     for n in range(6):
-        current = round_(key=f"real{n}", goal="Проверка 🎯",
-                         reasons="Причины решения — 日本語 😀 " * 140)
+        current = round_(key=f"real{n}", goal="Проверка 🎯", reasons="Причины решения — 日本語 😀 " * 140)
         fake.fail_after_write = True
         with pytest.raises(DriveTransientError):
             report.append("doc", ARTIFACT, current)
@@ -307,6 +355,7 @@ def test_append_callback_after_reads_and_budget_can_block_post(setup, monkeypatc
     import agent_artifacts.docs_report as docs_report
 
     fake, report = setup
+
     def stop():
         assert len(fake.calls) == 3
         assert fake.calls[-1][1].endswith("/documents/doc")
@@ -318,6 +367,5 @@ def test_append_callback_after_reads_and_budget_can_block_post(setup, monkeypatc
     monkeypatch.setattr(docs_report, "_DOC_JSON_LIMIT", 65536)
     called = []
     with pytest.raises(ReportLimitError):
-        report.append("doc", ARTIFACT, round_(goal="x" * 2000),
-                      before_write=lambda: called.append(True))
+        report.append("doc", ARTIFACT, round_(goal="x" * 2000), before_write=lambda: called.append(True))
     assert called == []

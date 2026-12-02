@@ -1,4 +1,5 @@
 """Journal and link lifecycle against a bounded offline Google Docs model."""
+
 from urllib.parse import urlsplit
 
 import pytest
@@ -18,8 +19,9 @@ class NotesDocs(AtomicDocs):
         assert method == "POST" and kwargs["json"]["writeControl"] == {"requiredRevisionId": f"r{self.revision}"}
         requests = list(kwargs["json"]["requests"])
         if self.text != "\n":
-            assert requests.pop(0) == {"deleteContentRange": {"range": {
-                "startIndex": 1, "endIndex": length(self.text), "tabId": "tab"}}}
+            assert requests.pop(0) == {
+                "deleteContentRange": {"range": {"startIndex": 1, "endIndex": length(self.text), "tabId": "tab"}}
+            }
         insert = requests.pop(0)["insertText"]
         assert insert["location"] == {"index": 1, "tabId": "tab"}
         self.text = insert["text"] + "\n"
@@ -30,7 +32,7 @@ class NotesDocs(AtomicDocs):
             assert style["fields"] == "link" and region["tabId"] == "tab"
             start, stop = region["startIndex"], region["endIndex"]
             expected = style["textStyle"]["link"]["url"]
-            actual = self.text.encode("utf-16-le")[2*(start-1):2*(stop-1)].decode("utf-16-le")
+            actual = self.text.encode("utf-16-le")[2 * (start - 1) : 2 * (stop - 1)].decode("utf-16-le")
             assert expected == actual
             self.link_spans.append((start, stop, actual))
         self.revision += 1
@@ -51,8 +53,9 @@ def test_one_verified_notes_doc_across_rounds_versions_and_completion(env, tmp_p
         return client.get(path + "/comments", headers=headers).headers["X-Review-State"]
 
     def round_(key, item, *, send=False):
-        return client.post(path + "/review", headers=headers,
-                           json=submission(item, key, text=f"Round {key} evidence", agent=send)).json()[0]["n"]
+        return client.post(
+            path + "/review", headers=headers, json=submission(item, key, text=f"Round {key} evidence", agent=send)
+        ).json()[0]["n"]
 
     n = round_("a", first)
     first_note = {"submission_id": "a" * 22, "summary": "Unicode evidence 🎯", "threads": [n]}
@@ -71,14 +74,15 @@ def test_one_verified_notes_doc_across_rounds_versions_and_completion(env, tmp_p
         watch = ws.WatchState(tmp_path / "watch", config.public_url, kind, identity)
         try:
             watch.poll(service)
-            event, = watch.pending()
+            (event,) = watch.pending()
             expected = {"event": "review_notes", "artifact": first["id"], "submission": "a" * 22}
             assert event["event"] == expected | ({"project": identity} if kind == "p" else {})
             assert watch.ack(event["id"])
             watch.poll(service)
             assert not watch.pending()
             assert recover(service, (config.public_url, kind, identity))["pending_notes"] == [
-                {"id": first["id"], "submission": "a" * 22}]
+                {"id": first["id"], "submission": "a" * 22}
+            ]
         finally:
             watch.close()
     assert client.post(notes, headers=keys["viewer"], json=first_note).status_code == 404
@@ -119,17 +123,21 @@ def test_one_verified_notes_doc_across_rounds_versions_and_completion(env, tmp_p
     published = client.post(path + "/review", headers=headers, json=close)
     assert published.status_code == 201
     assert state() == "pending:updating:doc"
-    final = {"closure_id": "d" * 22, "outcome": {"chosen": None, "alternatives": [],
-             "open_items": [{"label": "Question remains", "threads": [published.json()[0]["n"]]}]},
-             "rows": [{"version_id": version(item), "decision": "Not recorded", "reason": None}
-                      for item in (first, second)]}
+    final = {
+        "closure_id": "d" * 22,
+        "outcome": {
+            "chosen": None,
+            "alternatives": [],
+            "open_items": [{"label": "Question remains", "threads": [published.json()[0]["n"]]}],
+        },
+        "rows": [{"version_id": version(item), "decision": "Not recorded", "reason": None} for item in (first, second)],
+    }
     finish = endpoint(first, "finalize")
     assert client.post(finish, headers=owner, json=final).json()["error"] == "review_notes_pending"
     assert client.post(notes, headers=owner, json=third_note).json() == expect
     assert cloud.docs.text.count("Reviewed version\n") == 2
     assert state() == "pending:notes:doc"
-    assert client.post(finish, headers=owner, json=final).json() == {
-        "status": "finalized", "report_url": doc}
+    assert client.post(finish, headers=owner, json=final).json() == {"status": "finalized", "report_url": doc}
     assert state() == "ready:doc"
     assert cloud.creates == 1 and cloud.appends == 4
     assert cloud.docs.text.startswith("Review outcome\nChosen: Not recorded\n")
@@ -146,8 +154,12 @@ def test_one_verified_notes_doc_across_rounds_versions_and_completion(env, tmp_p
     previous_links = list(cloud.docs.link_spans)
     closure = {"closure": "d" * 22}
     assert client.get(path + "/comments", headers=headers).headers["X-Review-Reopen"] == closure["closure"]
-    assert client.post(path + "/review/reopen", headers=headers | {"X-Workspace-Session": "stale"},
-                       json=closure).status_code == 409
+    assert (
+        client.post(
+            path + "/review/reopen", headers=headers | {"X-Workspace-Session": "stale"}, json=closure
+        ).status_code
+        == 409
+    )
     assert client.post(path + "/review/reopen", headers=headers, json=closure).status_code == 200
     assert client.post(path + "/review/reopen", headers=headers, json=closure).status_code == 200
     assert state() == "closable:notes:doc"
@@ -155,25 +167,28 @@ def test_one_verified_notes_doc_across_rounds_versions_and_completion(env, tmp_p
     newest = {"submission_id": "f" * 22, "summary": "Second-cycle evidence", "threads": [n3]}
     assert client.post(notes, headers=owner, json=newest).json() == expect
     assert cloud.docs.text.startswith(previous_body + "\n\n")
-    assert cloud.docs.link_spans[:len(previous_links)] == previous_links
+    assert cloud.docs.link_spans[: len(previous_links)] == previous_links
     assert cloud.creates == 1
     assert client.post(finish, headers=owner, json=final).json()["status"] == "already_finalized"
     now = [store.clock()]
     store.clock = lambda: now[0]
-    assert client.post(path + "/review", headers=headers,
-                       json=submission(second, "g", close=True, undo=True)).status_code == 202
+    assert (
+        client.post(path + "/review", headers=headers, json=submission(second, "g", close=True, undo=True)).status_code
+        == 202
+    )
     now[0] += 10
     store.publish_due_review_finishes()
     second_source = client.get(endpoint(first, "source"), headers=owner).json()
     assert second_source["id"] == "g" * 22
     assert [row["threads"] for row in second_source["versions"]] == [[n3]]
-    second_final = {"closure_id": second_source["id"],
-                    "outcome": {"chosen": None, "alternatives": []},
-                    "rows": [{"version_id": version(second), "decision": "Not recorded", "reason": None}]}
-    assert client.post(finish, headers=owner, json=second_final).json() == {
-        "status": "finalized", "report_url": doc}
+    second_final = {
+        "closure_id": second_source["id"],
+        "outcome": {"chosen": None, "alternatives": []},
+        "rows": [{"version_id": version(second), "decision": "Not recorded", "reason": None}],
+    }
+    assert client.post(finish, headers=owner, json=second_final).json() == {"status": "finalized", "report_url": doc}
     assert cloud.docs.text.startswith(previous_body + "\n\n")
-    assert cloud.docs.link_spans[:len(previous_links)] == previous_links
+    assert cloud.docs.link_spans[: len(previous_links)] == previous_links
     assert newest["summary"] in cloud.docs.text
     assert cloud.creates == 1 and cloud.appends == 6
     assert client.post(path + "/review/reopen", headers=headers, json=closure).status_code == 409

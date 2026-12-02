@@ -23,17 +23,25 @@ from google.auth.transport.requests import AuthorizedSession
 _API = "https://www.googleapis.com/drive/v3/files"
 _UPLOAD = "https://www.googleapis.com/upload/drive/v3/files"
 _FOLDER = "application/vnd.google-apps.folder"
-_FIELDS = ("id,name,driveId,mimeType,trashed,parents,headRevisionId,appProperties,"
-           "capabilities(canAddChildren,canListChildren,canEdit,canDownload,canRename)")
+_FIELDS = (
+    "id,name,driveId,mimeType,trashed,parents,headRevisionId,appProperties,"
+    "capabilities(canAddChildren,canListChildren,canEdit,canDownload,canRename)"
+)
 _MARKER = "agentArtifactsOperation"
 _FOLDER_MARKER = "agentArtifactsFolder"
 _FOLDER_SCOPE = re.compile(r"(?:unfiled|p-[A-Za-z0-9_-]{22})")
 _JSON_LIMIT = 64 * 1024
-_CAPACITY_REASONS = frozenset({
-    "dailyLimitExceeded", "downloadQuotaExceeded", "rateLimitExceeded",
-    "sharingRateLimitExceeded", "storageQuotaExceeded", "teamDriveFileLimitExceeded",
-    "userRateLimitExceeded",
-})
+_CAPACITY_REASONS = frozenset(
+    {
+        "dailyLimitExceeded",
+        "downloadQuotaExceeded",
+        "rateLimitExceeded",
+        "sharingRateLimitExceeded",
+        "storageQuotaExceeded",
+        "teamDriveFileLimitExceeded",
+        "userRateLimitExceeded",
+    }
+)
 
 
 class DriveError(Exception):
@@ -128,8 +136,16 @@ class DriveStorage:
     Folder checks are not a tenant authorization test or an atomic containment lock.
     """
 
-    def __init__(self, session, folder_id: str, *, max_bytes: int, timeout: float = 30,
-                 project_layout: bool = False, folder_kind: str = "shared-drive") -> None:
+    def __init__(
+        self,
+        session,
+        folder_id: str,
+        *,
+        max_bytes: int,
+        timeout: float = 30,
+        project_layout: bool = False,
+        folder_kind: str = "shared-drive",
+    ) -> None:
         self._session = session
         self._folder_id = _reference(folder_id)
         self.project_layout = project_layout
@@ -149,13 +165,9 @@ class DriveStorage:
     def _request(self, method: str, url: str, *, control: DriveReadControl | None = None, **kwargs):
         timeout = min(self._timeout, 2.0, control.check()) if control else self._timeout
         try:
-            response = self._session.request(
-                method, url, timeout=timeout, allow_redirects=False, stream=True, **kwargs
-            )
+            response = self._session.request(method, url, timeout=timeout, allow_redirects=False, stream=True, **kwargs)
         except (requests.RequestException, GoogleAuthError):
-            raise DriveTransientError(
-                "Drive transport failed; write outcome may be unknown"
-            ) from None
+            raise DriveTransientError("Drive transport failed; write outcome may be unknown") from None
         if control is not None:
             try:
                 control.check()
@@ -171,8 +183,7 @@ class DriveStorage:
                         data = self._json(response, control=control)
                         errors = data.get("error", {}).get("errors", [])
                         capacity = isinstance(errors, list) and any(
-                            isinstance(item, dict) and item.get("reason") in _CAPACITY_REASONS
-                            for item in errors
+                            isinstance(item, dict) and item.get("reason") in _CAPACITY_REASONS for item in errors
                         )
                     except (DriveProtocolError, AttributeError, TypeError):
                         pass
@@ -237,9 +248,16 @@ class DriveStorage:
             raise DriveProtocolError("invalid Drive JSON response") from None
 
     def _metadata(self, file_id: str, *, control: DriveReadControl | None = None) -> dict:
-        response = self._request("GET", f"{_API}/{_segment(file_id)}", params={
-            "supportsAllDrives": "true", "fields": _FIELDS,
-        }, headers={"Accept-Encoding": "identity"}, control=control)
+        response = self._request(
+            "GET",
+            f"{_API}/{_segment(file_id)}",
+            params={
+                "supportsAllDrives": "true",
+                "fields": _FIELDS,
+            },
+            headers={"Accept-Encoding": "identity"},
+            control=control,
+        )
         try:
             return self._json(response, control=control)
         finally:
@@ -249,10 +267,14 @@ class DriveStorage:
         data = self._metadata(self._folder_id, control=control)
         drive_id = data.get("driveId")
         caps = data.get("capabilities")
-        if (data.get("id") != self._folder_id or data.get("mimeType") != _FOLDER
-                or data.get("trashed") is not False or not isinstance(caps, dict)
-                or caps.get("canListChildren") is not True
-                or (write and caps.get("canAddChildren") is not True)):
+        if (
+            data.get("id") != self._folder_id
+            or data.get("mimeType") != _FOLDER
+            or data.get("trashed") is not False
+            or not isinstance(caps, dict)
+            or caps.get("canListChildren") is not True
+            or (write and caps.get("canAddChildren") is not True)
+        ):
             raise DriveAccessError("configured Drive folder is not accessible for this operation")
         if self._folder_kind == "my-drive":
             if drive_id is not None:
@@ -269,16 +291,23 @@ class DriveStorage:
         self._drive_id = drive_id
         return drive_id
 
-    def _validate_child(self, data: dict, folder_id: str, drive_id: str | None, *,
-                        scope: str | None = None, write: bool = False) -> None:
+    def _validate_child(
+        self, data: dict, folder_id: str, drive_id: str | None, *, scope: str | None = None, write: bool = False
+    ) -> None:
         props, caps = data.get("appProperties"), data.get("capabilities")
         marker = props.get(_FOLDER_MARKER) if isinstance(props, dict) else None
-        if (not self.project_layout or data.get("id") != folder_id or data.get("driveId") != drive_id
-                or data.get("mimeType") != _FOLDER or data.get("trashed") is not False
-                or data.get("parents") != [self._folder_id]
-                or not isinstance(marker, str) or not _FOLDER_SCOPE.fullmatch(marker)
-                or (scope is not None and marker != scope)
-                or (write and (not isinstance(caps, dict) or caps.get("canAddChildren") is not True))):
+        if (
+            not self.project_layout
+            or data.get("id") != folder_id
+            or data.get("driveId") != drive_id
+            or data.get("mimeType") != _FOLDER
+            or data.get("trashed") is not False
+            or data.get("parents") != [self._folder_id]
+            or not isinstance(marker, str)
+            or not _FOLDER_SCOPE.fullmatch(marker)
+            or (scope is not None and marker != scope)
+            or (write and (not isinstance(caps, dict) or caps.get("canAddChildren") is not True))
+        ):
             raise DriveAccessError("folder is not a managed child of the configured root")
 
     def check_managed_folder(self, folder_id: str, scope: str) -> None:
@@ -289,27 +318,46 @@ class DriveStorage:
         if not self.project_layout or not _FOLDER_SCOPE.fullmatch(scope):
             raise ValueError("invalid managed Drive folder scope")
         drive_id = self.validate_folder()
-        response = self._request("POST", _API, params={"supportsAllDrives": "true", "fields": _FIELDS},
-                                 json={"id": _reference(folder_id), "name": label, "mimeType": _FOLDER,
-                                       "parents": [self._folder_id],
-                                       "appProperties": {_FOLDER_MARKER: scope}})
+        response = self._request(
+            "POST",
+            _API,
+            params={"supportsAllDrives": "true", "fields": _FIELDS},
+            json={
+                "id": _reference(folder_id),
+                "name": label,
+                "mimeType": _FOLDER,
+                "parents": [self._folder_id],
+                "appProperties": {_FOLDER_MARKER: scope},
+            },
+        )
         try:
             self._validate_child(self._json(response), folder_id, drive_id, scope=scope, write=True)
         finally:
             response.close()
 
-    def _validate_file(self, file_id: str, drive_id: str | None, *, edit: bool,
-                       control: DriveReadControl | None = None,
-                       expected_parent: tuple[str, str] | None = None) -> dict:
+    def _validate_file(
+        self,
+        file_id: str,
+        drive_id: str | None,
+        *,
+        edit: bool,
+        control: DriveReadControl | None = None,
+        expected_parent: tuple[str, str] | None = None,
+    ) -> dict:
         data = self._metadata(file_id, control=control)
         caps, parents = data.get("capabilities"), data.get("parents")
-        if (data.get("id") != file_id or data.get("driveId") != drive_id
-                or data.get("trashed") is not False
-                or not isinstance(parents, list) or len(parents) != 1
-                or not isinstance(parents[0], str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,1024}", parents[0])
-                or not isinstance(data.get("mimeType"), str)
-                or data["mimeType"].startswith("application/vnd.google-apps.")
-                or (edit and (not isinstance(caps, dict) or caps.get("canEdit") is not True))):
+        if (
+            data.get("id") != file_id
+            or data.get("driveId") != drive_id
+            or data.get("trashed") is not False
+            or not isinstance(parents, list)
+            or len(parents) != 1
+            or not isinstance(parents[0], str)
+            or not re.fullmatch(r"[A-Za-z0-9_-]{1,1024}", parents[0])
+            or not isinstance(data.get("mimeType"), str)
+            or data["mimeType"].startswith("application/vnd.google-apps.")
+            or (edit and (not isinstance(caps, dict) or caps.get("canEdit") is not True))
+        ):
             raise DriveAccessError("file is not an accessible blob in the configured folder")
         parent = parents[0]
         if expected_parent is not None and (parent == self._folder_id or parent != expected_parent[0]):
@@ -317,15 +365,25 @@ class DriveStorage:
         if parent != self._folder_id:
             if not self.project_layout:
                 raise DriveAccessError("file is outside the configured folder")
-            self._validate_child(self._metadata(parent, control=control), parent, drive_id,
-                                 scope=expected_parent[1] if expected_parent is not None else None)
+            self._validate_child(
+                self._metadata(parent, control=control),
+                parent,
+                drive_id,
+                scope=expected_parent[1] if expected_parent is not None else None,
+            )
         return data
 
     def generate_file_id(self) -> str:
         """Reserve an ID for a binary blob, without creating a file."""
-        response = self._request("GET", f"{_API}/generateIds", params={
-            "count": 1, "space": "drive", "type": "files",
-        })
+        response = self._request(
+            "GET",
+            f"{_API}/generateIds",
+            params={
+                "count": 1,
+                "space": "drive",
+                "type": "files",
+            },
+        )
         try:
             data = self._json(response)
             ids = data.get("ids")
@@ -353,9 +411,16 @@ class DriveStorage:
                 raise DriveProtocolError("invalid observed Drive revision") from None
         return matched, head
 
-    def create(self, name: str, source: BinaryIO, *, file_id: str | None = None,
-               operation_id: str | None = None, parent: tuple[str, str] | None = None,
-               before_write: Callable[[], None] | None = None) -> DriveRevision:
+    def create(
+        self,
+        name: str,
+        source: BinaryIO,
+        *,
+        file_id: str | None = None,
+        operation_id: str | None = None,
+        parent: tuple[str, str] | None = None,
+        before_write: Callable[[], None] | None = None,
+    ) -> DriveRevision:
         if not isinstance(name, str) or not name or len(name) > 1024:
             raise ValueError("invalid file name")
         if self.project_layout != (parent is not None):
@@ -365,8 +430,7 @@ class DriveStorage:
         if parent is not None:
             folder, scope = parent
             self._validate_child(self._metadata(folder), folder, drive_id, scope=scope, write=True)
-        metadata = {"name": name, "parents": [folder],
-                    "mimeType": "application/octet-stream"}
+        metadata = {"name": name, "parents": [folder], "mimeType": "application/octet-stream"}
         if file_id is not None:
             metadata["id"] = _reference(file_id)
         if operation_id is not None:
@@ -376,19 +440,33 @@ class DriveStorage:
             raise DriveProtocolError("Drive returned a different file ID")
         return revision
 
-    def replace(self, file_id: str, source: BinaryIO, *, operation_id: str | None = None,
-                before_write: Callable[[], None] | None = None) -> DriveRevision:
+    def replace(
+        self,
+        file_id: str,
+        source: BinaryIO,
+        *,
+        operation_id: str | None = None,
+        before_write: Callable[[], None] | None = None,
+    ) -> DriveRevision:
         _reference(file_id)
         metadata = {"appProperties": {_MARKER: _reference(operation_id)}} if operation_id else {}
-        result = self._upload("PATCH", f"{_UPLOAD}/{_segment(file_id)}", metadata, source,
-                              file_id=file_id, before_write=before_write)
+        result = self._upload(
+            "PATCH", f"{_UPLOAD}/{_segment(file_id)}", metadata, source, file_id=file_id, before_write=before_write
+        )
         if result.file_id != file_id:
             raise DriveProtocolError("Drive returned a different file ID")
         return result
 
-    def _upload(self, method: str, url: str, metadata: dict, source: BinaryIO,
-                *, file_id: str | None = None,
-                before_write: Callable[[], None] | None = None) -> DriveRevision:
+    def _upload(
+        self,
+        method: str,
+        url: str,
+        metadata: dict,
+        source: BinaryIO,
+        *,
+        file_id: str | None = None,
+        before_write: Callable[[], None] | None = None,
+    ) -> DriveRevision:
         boundary = "drive_" + secrets.token_hex(16)
         body, length = self._spool_upload(metadata, source, boundary)
         with body:
@@ -398,18 +476,23 @@ class DriveStorage:
                 self._validate_file(file_id, drive_id, edit=True)
             if before_write is not None:
                 before_write()
-            response = self._request(method, url, params={
-                "uploadType": "multipart", "supportsAllDrives": "true",
-                "keepRevisionForever": "true", "fields": "id,headRevisionId",
-            }, headers={"Content-Type": f"multipart/related; boundary={boundary}",
-                        "Content-Length": str(length)}, data=body)
+            response = self._request(
+                method,
+                url,
+                params={
+                    "uploadType": "multipart",
+                    "supportsAllDrives": "true",
+                    "keepRevisionForever": "true",
+                    "fields": "id,headRevisionId",
+                },
+                headers={"Content-Type": f"multipart/related; boundary={boundary}", "Content-Length": str(length)},
+                data=body,
+            )
             try:
                 data = self._json(response)
                 return DriveRevision(data["id"], data["headRevisionId"])
             except (ValueError, TypeError, KeyError):
-                raise DriveProtocolError(
-                    "missing Drive file or head revision ID; write may have succeeded"
-                ) from None
+                raise DriveProtocolError("missing Drive file or head revision ID; write may have succeeded") from None
             finally:
                 response.close()
 
@@ -417,9 +500,14 @@ class DriveStorage:
         body = None
         try:
             body = tempfile.TemporaryFile()
-            body.write((f"--{boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n"
-                        + json.dumps(metadata) + f"\r\n--{boundary}\r\n"
-                        "Content-Type: application/octet-stream\r\n\r\n").encode())
+            body.write(
+                (
+                    f"--{boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n"
+                    + json.dumps(metadata)
+                    + f"\r\n--{boundary}\r\n"
+                    "Content-Type: application/octet-stream\r\n\r\n"
+                ).encode()
+            )
             total = 0
             while chunk := source.read(min(64 * 1024, self._max_bytes + 1 - total)):
                 total += len(chunk)
@@ -447,7 +535,10 @@ class DriveStorage:
             raise DriveAccessError("this user cannot download the Drive file")
 
     def revision_dates(
-        self, file_id: str, *, control: DriveReadControl | None = None,
+        self,
+        file_id: str,
+        *,
+        control: DriveReadControl | None = None,
     ) -> dict[str, float]:
         """Get timestamps for retained revisions without reading their content."""
         url = f"{_API}/{_segment(file_id)}/revisions"
@@ -455,8 +546,9 @@ class DriveStorage:
         dates: dict[str, float] = {}
         seen_tokens: set[str] = set()
         while True:
-            response = self._request("GET", url, params=params,
-                                     headers={"Accept-Encoding": "identity"}, control=control)
+            response = self._request(
+                "GET", url, params=params, headers={"Accept-Encoding": "identity"}, control=control
+            )
             try:
                 listed = self._json(response, control=control)
             finally:
@@ -484,11 +576,19 @@ class DriveStorage:
             params["pageToken"] = token
 
     def check_revision_access(
-        self, revision: DriveRevision, *, control: DriveReadControl | None = None,
+        self,
+        revision: DriveRevision,
+        *,
+        control: DriveReadControl | None = None,
     ) -> None:
         self.check_read_access(revision.file_id, control=control)
-        response = self._request("GET", _revision_url(revision), params={"fields": "id"},
-                                 headers={"Accept-Encoding": "identity"}, control=control)
+        response = self._request(
+            "GET",
+            _revision_url(revision),
+            params={"fields": "id"},
+            headers={"Accept-Encoding": "identity"},
+            control=control,
+        )
         try:
             if self._json(response, control=control).get("id") != revision.revision_id:
                 raise DriveProtocolError("unexpected Drive revision")
@@ -496,12 +596,18 @@ class DriveStorage:
             response.close()
 
     @contextmanager
-    def open_revision(self, revision: DriveRevision, *,
-                      control: DriveReadControl | None = None) -> Iterator[Iterator[bytes]]:
+    def open_revision(
+        self, revision: DriveRevision, *, control: DriveReadControl | None = None
+    ) -> Iterator[Iterator[bytes]]:
         drive_id = self.validate_folder(write=False, control=control)
         self._validate_file(revision.file_id, drive_id, edit=False, control=control)
-        response = self._request("GET", _revision_url(revision), params={"alt": "media"},
-                                 headers={"Accept-Encoding": "identity"}, control=control)
+        response = self._request(
+            "GET",
+            _revision_url(revision),
+            params={"alt": "media"},
+            headers={"Accept-Encoding": "identity"},
+            control=control,
+        )
 
         def chunks() -> Iterator[bytes]:
             total = 0

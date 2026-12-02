@@ -1,4 +1,5 @@
 """Owner reports through the running app, with persistent SQLite and simulated Google."""
+
 import json
 import runpy
 from concurrent.futures import ThreadPoolExecutor
@@ -53,7 +54,7 @@ class Cloud:
             self.creates += 1
             assert self.creates == 1
             document = kwargs["json"]
-            parent, = document["parents"]
+            (parent,) = document["parents"]
             assert parent != ROOT and self.drive.entries[parent]["parents"] == [ROOT]
             self.metadata = document | {"id": "doc", "trashed": False, "capabilities": {"canEdit": True}}
             if self.create_gate is not None:
@@ -90,7 +91,9 @@ class Cloud:
 def env(tmp_path, monkeypatch, request):
     # Replay the old scratch protocol only in suites that test that behavior.
     if getattr(request, "param", True):
-        monkeypatch.setattr("agent_artifacts.web.report_routes", partial(report_routes, include_legacy_probe_routes=True))
+        monkeypatch.setattr(
+            "agent_artifacts.web.report_routes", partial(report_routes, include_legacy_probe_routes=True)
+        )
     cloud = Cloud()
     store = Store(tmp_path, max_total_bytes=100_000)
     grants = WorkspaceDriveGrants(tmp_path, POLICY)
@@ -101,13 +104,13 @@ def env(tmp_path, monkeypatch, request):
         grants.put(actor, REFRESH[actor])
 
     def exchange(url, *, data, **kwargs):
-        actor, = [actor for actor, token in REFRESH.items() if token == data["refresh_token"]]
+        (actor,) = [actor for actor, token in REFRESH.items() if token == data["refresh_token"]]
         cloud.calls.append((actor, "POST", "/token"))
         return reply(200, {"access_token": ACCESS[actor], "token_type": "Bearer", "scope": DRIVE_SCOPE})
 
     class Session:
         def __init__(self, credentials):
-            self.actor, = [actor for actor, token in ACCESS.items() if token == credentials.token]
+            (self.actor,) = [actor for actor, token in ACCESS.items() if token == credentials.token]
 
         def __enter__(self):
             return self
@@ -120,8 +123,9 @@ def env(tmp_path, monkeypatch, request):
 
     monkeypatch.setattr("agent_artifacts.workspace_drive.requests.post", exchange)
     monkeypatch.setattr("agent_artifacts.workspace_drive.DriveAuthorizedSession", Session)
-    config = Config(tmp_path, MAIN, workspace=POLICY, accounts=True,
-                    drive=DriveFolderConfig(ROOT, "my-drive"), review_docs=True)
+    config = Config(
+        tmp_path, MAIN, workspace=POLICY, accounts=True, drive=DriveFolderConfig(ROOT, "my-drive"), review_docs=True
+    )
     with TestClient(create_app(config, store), base_url=MAIN) as client:
         project = client.post("/api/v1/projects", headers=keys["author"], json={"title": "Project"}).json()
         first = upload(client, keys["author"], "review.txt", b"old bytes", project=project["id"]).json()
@@ -142,16 +146,31 @@ def endpoint(item, kind="rounds"):
 
 
 def round_body(item, number=1, **changes):
-    return {"key": "round" + str(number), "version_id": version(item), "goal": "Review this version 😀",
-            "decision": "First result", "reasons": "Recorded reason", "open_items": "None", "threads": [1], **changes}
+    return {
+        "key": "round" + str(number),
+        "version_id": version(item),
+        "goal": "Review this version 😀",
+        "decision": "First result",
+        "reasons": "Recorded reason",
+        "open_items": "None",
+        "threads": [1],
+        **changes,
+    }
 
 
 def closure(first, second):
-    return {"key": "close1", "closed": True, "outcome": {
-        "chosen": {"label": "Compact", "reason": "Preserves the list", "threads": [1]},
-        "alternatives": [{"label": "Wide", "reason": "Uses too much space"}, {"label": "Inline", "reason": None}],
-    }, "rows": [{"version_id": version(first), "decision": "Chosen", "reason": "Preserves the list"},
-                {"version_id": version(second), "decision": "Not chosen", "reason": None}]}
+    return {
+        "key": "close1",
+        "closed": True,
+        "outcome": {
+            "chosen": {"label": "Compact", "reason": "Preserves the list", "threads": [1]},
+            "alternatives": [{"label": "Wide", "reason": "Uses too much space"}, {"label": "Inline", "reason": None}],
+        },
+        "rows": [
+            {"version_id": version(first), "decision": "Chosen", "reason": "Preserves the list"},
+            {"version_id": version(second), "decision": "Not chosen", "reason": None},
+        ],
+    }
 
 
 def writes(cloud):
@@ -170,44 +189,68 @@ def test_two_rounds_and_explicit_closure_are_durable_and_private(env):
     assert cloud.creates == 1 and cloud.appends == 2 and cloud.docs.compact_posts == 0
     third = upload(client, keys["author"], "review.txt", b"not reviewed", first["id"]).json()
     assert version(third) not in cloud.docs.text
-    assert client.post(endpoint(first, "compact"), headers=keys["author"],
-                       json=pending | {"rows": pending["rows"][:1]}).status_code == 400
+    assert (
+        client.post(
+            endpoint(first, "compact"), headers=keys["author"], json=pending | {"rows": pending["rows"][:1]}
+        ).status_code
+        == 400
+    )
     forged = {"chosen": {"label": "[agent-artifacts-compact:fake]", "reason": None}, "alternatives": []}
-    assert client.post(endpoint(first, "compact"), headers=keys["author"],
-                       json=pending | {"outcome": forged}).status_code == 400
+    assert (
+        client.post(endpoint(first, "compact"), headers=keys["author"], json=pending | {"outcome": forged}).status_code
+        == 400
+    )
     cloud.docs.lose_response = True
     assert client.post(endpoint(first, "compact"), headers=keys["author"], json=pending).status_code == 503
     assert cloud.docs.compact_posts == 1
     # Restart with only the file-backed journal and retry the identical closure.
     cloud.calls.clear()
     with TestClient(create_app(config, Store(config.data_dir, max_total_bytes=100_000)), base_url=MAIN) as restarted:
-        assert restarted.post(endpoint(first, "compact"), headers=keys["author"], json=pending).json()["status"] == "compacted"
+        assert (
+            restarted.post(endpoint(first, "compact"), headers=keys["author"], json=pending).json()["status"]
+            == "compacted"
+        )
         assert not writes(cloud)
-        assert restarted.post(endpoint(first, "compact"), headers=keys["author"], json=pending).json()["status"] == "already_compacted"
+        assert (
+            restarted.post(endpoint(first, "compact"), headers=keys["author"], json=pending).json()["status"]
+            == "already_compacted"
+        )
         assert restarted.post(endpoint(first), headers=keys["author"], json=round_body(third, 3)).status_code == 409
-        assert restarted.post(endpoint(first), headers=keys["author"], json=round_body(first)).json()["status"] == "already_present"
+        assert (
+            restarted.post(endpoint(first), headers=keys["author"], json=round_body(first)).json()["status"]
+            == "already_present"
+        )
     doc = model_document(cloud.docs.compacted)
     rows = table(doc)["tableRows"]
-    actual = [row["tableCells"][0]["content"][0]["paragraph"]["elements"][0]["textRun"]["textStyle"]["link"]["url"]
-              for row in rows[1:]]
+    actual = [
+        row["tableCells"][0]["content"][0]["paragraph"]["elements"][0]["textRun"]["textStyle"]["link"]["url"]
+        for row in rows[1:]
+    ]
     assert actual == [first["version_url"], second["version_url"]]
     with TestClient(create_app(config), base_url=MAIN) as viewer:
         assert viewer.get(urlsplit(actual[0]).path + "/download").status_code == 401
         auth_store = WorkspaceAuthStore(config.data_dir / "workspace-auth.sqlite", POLICY)
-        viewer.cookies.set(SESSION_COOKIE, auth_store.create_session(
-            MAIN, GoogleIdentity("author", "author@company.example", "Author")),
-            domain=urlsplit(MAIN).netloc, path="/")
+        viewer.cookies.set(
+            SESSION_COOKIE,
+            auth_store.create_session(MAIN, GoogleIdentity("author", "author@company.example", "Author")),
+            domain=urlsplit(MAIN).netloc,
+            path="/",
+        )
         for href, expected in zip(actual, (b"old bytes", b"new bytes"), strict=True):
             response = viewer.get(urlsplit(href).path + "/download")
             assert response.status_code == 200 and response.content == expected
     body = doc["tabs"][0]["documentTab"]["body"]["content"]
-    text = "".join(run["textRun"]["content"] for block in body if "paragraph" in block for run in block["paragraph"]["elements"])
+    text = "".join(
+        run["textRun"]["content"] for block in body if "paragraph" in block for run in block["paragraph"]["elements"]
+    )
     assert "Chosen: Compact\nWhy: Preserves the list\nPublished threads: #1" in text
     assert "Why not: Uses too much space" in text and "Inline\n  Why not: Not recorded" in text
     assert "Private draft" not in text and "Thread evidence" not in text and version(third) not in text
     assert cloud.docs.compact_posts == 1
     with store._conn() as db:
-        assert db.execute("SELECT count(*) FROM review_operations WHERE confirmed_at IS NOT NULL AND payload IS NULL").fetchone() == (3,)
+        assert db.execute(
+            "SELECT count(*) FROM review_operations WHERE confirmed_at IS NOT NULL AND payload IS NULL"
+        ).fetchone() == (3,)
 
 
 def test_discussion_links_only_to_confirmed_summary_for_authorized_viewer(env, monkeypatch):
@@ -216,9 +259,12 @@ def test_discussion_links_only_to_confirmed_summary_for_authorized_viewer(env, m
     auth = WorkspaceAuthStore(config.data_dir / "workspace-auth.sqlite", POLICY)
 
     def sign_in(viewer, subject):
-        viewer.cookies.set(SESSION_COOKIE, auth.create_session(
-            MAIN, GoogleIdentity(subject, subject + "@company.example", "Reviewer")),
-            domain=urlsplit(MAIN).netloc, path="/")
+        viewer.cookies.set(
+            SESSION_COOKIE,
+            auth.create_session(MAIN, GoogleIdentity(subject, subject + "@company.example", "Reviewer")),
+            domain=urlsplit(MAIN).netloc,
+            path="/",
+        )
 
     assert client.get(path, follow_redirects=False).status_code == 303
     sign_in(client, "author")
@@ -235,13 +281,13 @@ def test_discussion_links_only_to_confirmed_summary_for_authorized_viewer(env, m
     assert client.post(endpoint(first, "compact"), headers=keys["author"], json=body).status_code == 200
     result = client.get(path)
     assert result.status_code == 200 and result.headers["cache-control"] == "no-store"
-    discussion = result.text.partition('<aside id="comments"')[2].partition('</aside>')[0]
+    discussion = result.text.partition('<aside id="comments"')[2].partition("</aside>")[0]
     assert 'data-review-state="ready:doc"' in discussion
     assert client.get(path + "/comments", headers=marker).headers["X-Review-State"] == "ready:doc"
-    assert 'ready:doc' not in client.get(urlsplit(first["version_url"]).path + "/raw").text
+    assert "ready:doc" not in client.get(urlsplit(first["version_url"]).path + "/raw").text
     with TestClient(create_app(replace(config, review_docs=False), store), base_url=MAIN) as disabled:
         sign_in(disabled, "author")
-        assert 'data-review-state=' not in disabled.get(path).text
+        assert "data-review-state=" not in disabled.get(path).text
 
     original = cloud.request
 
@@ -253,7 +299,7 @@ def test_discussion_links_only_to_confirmed_summary_for_authorized_viewer(env, m
     monkeypatch.setattr(cloud, "request", denied)
     sign_in(client, "viewer")
     forbidden = client.get(path)
-    assert forbidden.status_code == 403 and 'ready:doc' not in forbidden.text
+    assert forbidden.status_code == 403 and "ready:doc" not in forbidden.text
 
 
 @pytest.mark.parametrize("env", [False], indirect=True)
@@ -264,15 +310,19 @@ def test_agent_cli_saves_round_notes_and_outcome_from_captured_evidence(env, mon
     cloud.docs = NotesDocs()
     path = urlsplit(first["url"]).path
     auth = WorkspaceAuthStore(config.data_dir / "workspace-auth.sqlite", POLICY)
-    client.cookies.set(SESSION_COOKIE, auth.create_session(
-        MAIN, GoogleIdentity("author", "author@company.example", "Author")),
-        domain=urlsplit(MAIN).netloc, path="/")
+    client.cookies.set(
+        SESSION_COOKIE,
+        auth.create_session(MAIN, GoogleIdentity("author", "author@company.example", "Author")),
+        domain=urlsplit(MAIN).netloc,
+        path="/",
+    )
     headers = {"Origin": MAIN, "X-Workspace-Session": page_marker(client, path)}
     for i, item in enumerate((first, second)):
         close = i == 1
-        submitted = {"submission": {"id": ("b" if close else "a") * 22,
-                                    "version": version(item), "close": close},
-                     "text": "Compact preserves the list. Список."}
+        submitted = {
+            "submission": {"id": ("b" if close else "a") * 22, "version": version(item), "close": close},
+            "text": "Compact preserves the list. Список.",
+        }
         assert client.post(path + "/review", headers=headers, json=submitted).status_code == 201
     script = Path(__file__).resolve().parents[1] / "skill/agent-artifacts/scripts/artifacts_cli.py"
     cli = runpy.run_path(str(script))
@@ -284,8 +334,9 @@ def test_agent_cli_saves_round_notes_and_outcome_from_captured_evidence(env, mon
         assert c.url == MAIN
         if method == "POST":
             assert body == raw.read_bytes()
-        response = client.request(method, path, content=body,
-                                  headers={"Authorization": f"Bearer {c.key}", "Content-Type": ctype})
+        response = client.request(
+            method, path, content=body, headers={"Authorization": f"Bearer {c.key}", "Content-Type": ctype}
+        )
         assert response.status_code == 200
         return response.text
 
@@ -294,8 +345,12 @@ def test_agent_cli_saves_round_notes_and_outcome_from_captured_evidence(env, mon
     assert pending["id"] == "a" * 22 and pending["version_url"] == first["version_url"]
     round_evidence = cli["run"](["review-notes-evidence", first["id"], pending["id"], "2"])
     assert json.loads(round_evidence)["text"] == "Compact preserves the list. Список."
-    raw.write_text(json.dumps({"submission_id": pending["id"], "summary": "Keeps the list. Список.",
-                              "threads": [2]}, ensure_ascii=False), encoding="utf-8")
+    raw.write_text(
+        json.dumps(
+            {"submission_id": pending["id"], "summary": "Keeps the list. Список.", "threads": [2]}, ensure_ascii=False
+        ),
+        encoding="utf-8",
+    )
     note = json.loads(cli["run"](["review-notes-update", first["id"], str(raw)]))
     assert note["status"] == "updated"
     source = json.loads(cli["run"](["review-source", first["id"]]))
@@ -304,8 +359,12 @@ def test_agent_cli_saves_round_notes_and_outcome_from_captured_evidence(env, mon
     assert evidence["text"] == "Compact preserves the list. Список."
     outcomes = closure(first, second)
     outcomes["outcome"]["chosen"]["threads"] = [2]
-    raw.write_text(json.dumps({"closure_id": source["id"], "outcome": outcomes["outcome"], "rows": outcomes["rows"]},
-                              ensure_ascii=False), encoding="utf-8")
+    raw.write_text(
+        json.dumps(
+            {"closure_id": source["id"], "outcome": outcomes["outcome"], "rows": outcomes["rows"]}, ensure_ascii=False
+        ),
+        encoding="utf-8",
+    )
     args = ["review-finalize", first["id"], str(raw)]
     assert json.loads(cli["run"](args)) == {"status": "finalized", "report_url": note["report_url"]}
     assert json.loads(cli["run"](args))["status"] == "already_finalized"
@@ -378,9 +437,14 @@ def test_invalid_or_cross_artifact_evidence_never_calls_google(env):
     assert client.post(url, headers=keys["author"], json=round_body(first, threads=[2])).status_code == 400
     assert client.post(url, headers=keys["author"], json=round_body(first, version_id="z" * 22)).status_code == 404
     close = endpoint(first, "compact")
-    assert client.post(close, headers=keys["author"], json=closure(first, second) | {"closed": False}).status_code == 400
+    assert (
+        client.post(close, headers=keys["author"], json=closure(first, second) | {"closed": False}).status_code == 400
+    )
     duplicate = '{"key":"close1","closed":false,"closed":true,"outcome":{},"rows":[]}'
-    assert client.post(close, headers=keys["author"] | {"Content-Type": "application/json"}, content=duplicate).status_code == 400
+    assert (
+        client.post(close, headers=keys["author"] | {"Content-Type": "application/json"}, content=duplicate).status_code
+        == 400
+    )
     assert not cloud.calls
 
 
@@ -390,13 +454,22 @@ def test_upgrade_from_v12_keeps_existing_exact_project_version(tmp_path):
     old = Store(tmp_path, max_total_bytes=1000)
     old.add_agent("owner")
     project = old.add_project("owner", "Existing project")
-    old_artifact = old.put_drive(drive, BytesIO(b"v12 bytes"), owner="owner", name="file.txt",
-                                 kind="txt", size=9, project=project.id)
+    old_artifact = old.put_drive(
+        drive, BytesIO(b"v12 bytes"), owner="owner", name="file.txt", kind="txt", size=9, project=project.id
+    )
     before = old.get_drive_version(old_artifact.id, old_artifact.version_id)
     with old._conn(write=True) as db:
-        for name in ("draft_pin_origins", "comment_pin_origins", "drive_moves", "review_submissions",
-                     "drive_project_renames", "drive_renames", "drive_destination",
-                     "review_operations", "review_documents"):
+        for name in (
+            "draft_pin_origins",
+            "comment_pin_origins",
+            "drive_moves",
+            "review_submissions",
+            "drive_project_renames",
+            "drive_renames",
+            "drive_destination",
+            "review_operations",
+            "review_documents",
+        ):
             db.execute(f"DROP TABLE {name}")
         db.execute("DROP TABLE review_finish_requests")
         db.execute("ALTER TABLE drafts DROP COLUMN accept_replies")

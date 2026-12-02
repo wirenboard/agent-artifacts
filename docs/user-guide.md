@@ -56,6 +56,18 @@ then Enter). Without uv, use `python3` (`python` on Windows) instead of `uv run`
 key with the service and prints where it saved it. If the file already held a
 different key, the old file is kept next to it as `env.bak-<date>-<time>`.
 
+If you have an account on the service, you can skip the key: `login`
+opens **Connect an agent?** in your browser, you sign in if asked and press
+**Connect agent**, and it saves a new key the same way:
+
+```bash
+uv run ~/.claude/skills/agent-artifacts/scripts/artifacts_cli.py login https://art.example.org
+```
+
+On a service without Google sign-in, use a browser already linked to your
+account. A service without accounts says it has no browser sign-in; use
+`setup` there.
+
 You can also keep the key in the environment variables `AGENT_ARTIFACTS_URL`
 and `AGENT_ARTIFACTS_KEY`. Set both: together they win over the file, and one
 of them alone is an error.

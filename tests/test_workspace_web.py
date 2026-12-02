@@ -49,9 +49,7 @@ def env(tmp_path, monkeypatch):
     app.router.routes.append(Route("/a/{id:artifact_id}/identity", identity))
     with TestClient(app, base_url=MAIN) as client:
         headers = {"Authorization": f"Bearer {key}"}
-        project = client.post(
-            "/api/v1/projects", headers=headers, json={"title": "private project"}
-        )
+        project = client.post("/api/v1/projects", headers=headers, json={"title": "private project"})
         assert project.status_code == 201
         project_id = project.json()["id"]
         uploaded = client.post(
@@ -69,9 +67,7 @@ def sign_in(client, origin, destination):
     response = client.get(origin + route, params={"return": destination}, follow_redirects=False)
     assert response.status_code == 303
     state = parse_qs(urlsplit(response.headers["location"]).query)["state"][0]
-    response = client.get(
-        origin + "/auth/callback", params={"state": state, "code": "fake"}, follow_redirects=False
-    )
+    response = client.get(origin + "/auth/callback", params={"state": state, "code": "fake"}, follow_redirects=False)
     assert response.status_code == 303 and response.headers["location"] == destination
 
 
@@ -162,12 +158,7 @@ def test_anonymous_denied_without_bytes_or_mutations(env):
         response = client.post(path, json={"author": "x", "text": "bad"}, headers={"Origin": MAIN})
         assert response.status_code == 401 and not response.content
     assert store.invite_for_token(invite) is not None
-    assert (
-        client.get(
-            f"/api/v1/artifacts/{artifact}/comments", headers={"Authorization": f"Bearer {key}"}
-        ).json()
-        == []
-    )
+    assert client.get(f"/api/v1/artifacts/{artifact}/comments", headers={"Authorization": f"Bearer {key}"}).json() == []
 
 
 def test_raw_origin_isolation_and_navigation(env):
@@ -177,19 +168,13 @@ def test_raw_origin_isolation_and_navigation(env):
         response = client.get(RAW + path, headers=headers, follow_redirects=False)
         assert response.status_code == 401 and not response.content
     assert client.head(RAW + path).status_code == 401
-    response = client.get(
-        RAW + path, headers={"sec-fetch-dest": "document"}, follow_redirects=False
-    )
-    assert (
-        response.status_code == 303 and response.headers["location"] == "/auth/login?return=" + path
-    )
+    response = client.get(RAW + path, headers={"sec-fetch-dest": "document"}, follow_redirects=False)
+    assert response.status_code == 303 and response.headers["location"] == "/auth/login?return=" + path
     for path in (f"/p/{project}", "/api/v1/me", f"/a/{artifact}", "/static/site.css"):
         assert client.get(RAW + path, follow_redirects=False).status_code == 404
     sign_in(client, MAIN, f"/a/{artifact}")
     token = client.cookies.get(SESSION_COOKIE, domain="app.example")
-    response = client.get(
-        RAW + f"/a/{artifact}/raw", headers={"Cookie": f"{SESSION_COOKIE}={token}"}
-    )
+    response = client.get(RAW + f"/a/{artifact}/raw", headers={"Cookie": f"{SESSION_COOKIE}={token}"})
     assert response.status_code == 401 and not response.content
     sign_in(client, RAW, f"/a/{artifact}/raw")
     response = client.get(RAW + f"/a/{artifact}/raw")
@@ -246,22 +231,15 @@ def test_authorities_host_header_and_auth_methods(env):
     client, _, key, artifact, _, _ = env
     path = f"/a/{artifact}"
     for host in ("evil.example", "app.example:444", "raw.example:444", "app.example.evil"):
-        response = client.get(
-            path, headers={"Host": host, "X-Forwarded-Host": "app.example"}, follow_redirects=False
-        )
+        response = client.get(path, headers={"Host": host, "X-Forwarded-Host": "app.example"}, follow_redirects=False)
         assert response.status_code == 400 and not response.content
     response = client.get(
         path,
         headers={"Host": "app.example:443", "X-Forwarded-Host": "evil.example"},
         follow_redirects=False,
     )
-    assert (
-        response.status_code == 303 and response.headers["location"] == "/auth/login?return=" + path
-    )
-    assert (
-        client.get(RAW + "/api/v1/me", headers={"Authorization": f"Bearer {key}"}).status_code
-        == 404
-    )
+    assert response.status_code == 303 and response.headers["location"] == "/auth/login?return=" + path
+    assert client.get(RAW + "/api/v1/me", headers={"Authorization": f"Bearer {key}"}).status_code == 404
     for origin in (MAIN, RAW):
         assert client.post(origin + "/auth/login").status_code == 405
         assert client.head(origin + "/auth/callback").status_code == 405
@@ -283,9 +261,7 @@ def test_public_mode_still_anonymous_and_no_workspace_db(tmp_path):
         assert page.status_code == 200 and "data-workspace-marker" not in page.text
         assert SECRET in client.get(f"/a/{artifact}/raw").content
         assert client.get(f"/a/{artifact}/comments").status_code == 200
-        assert (
-            client.get("/api/v1/me", headers={"Authorization": f"Bearer {key}"}).status_code == 200
-        )
+        assert client.get("/api/v1/me", headers={"Authorization": f"Bearer {key}"}).status_code == 200
         assert client.get("/").status_code == 404
         assert client.get("/auth/login").status_code == 404
         assert client.get("/auth/start", params={"return": "/"}).status_code == 404
@@ -324,9 +300,7 @@ def test_verified_identity_draft_isolation_and_attribution(env, monkeypatch):
         other_key["X-Workspace-Session"] = marker
 
     login_as_current()
-    response = client.post(
-        path + "/drafts", headers=first_key, json={"author": None, "text": "private draft"}
-    )
+    response = client.post(path + "/drafts", headers=first_key, json={"author": None, "text": "private draft"})
     assert response.status_code == 201
     draft = response.json()
     assert draft["author"] == "Alice <script>"
@@ -349,19 +323,9 @@ def test_verified_identity_draft_isolation_and_attribution(env, monkeypatch):
     item = path + "/drafts/" + draft["id"]
     assert client.patch(item, headers=first_key, json={"text": "stolen"}).status_code == 404
     assert client.delete(item, headers=first_key).status_code == 404
-    assert (
-        client.post(
-            path + "/drafts/delete", headers=first_key, json={"ids": [draft["id"]]}
-        ).status_code
-        == 204
-    )
-    assert (
-        client.post(path + "/review", headers=first_key, json={"author": "Alice"}).status_code
-        == 400
-    )
-    response = client.post(
-        path + "/review", headers=first_key, json={"author": "Alice", "text": "Bob's comment"}
-    )
+    assert client.post(path + "/drafts/delete", headers=first_key, json={"ids": [draft["id"]]}).status_code == 204
+    assert client.post(path + "/review", headers=first_key, json={"author": "Alice"}).status_code == 400
+    response = client.post(path + "/review", headers=first_key, json={"author": "Alice", "text": "Bob's comment"})
     assert response.status_code == 201 and response.json()[0]["author"] == "Bob"
     comment_n = response.json()[0]["n"]
     client.cookies.clear()
@@ -390,9 +354,7 @@ def test_verified_identity_draft_isolation_and_attribution(env, monkeypatch):
     assert bob["replies"][0]["author"] == "Alice <script>" and bob["replies"][0]["mine"]
     assert alice["author"] == "Alice <script>" and alice["mine"]
     assert (
-        client.get(
-            f"/api/v1/artifacts/{artifact}/comments", headers={"Authorization": f"Bearer {key}"}
-        ).status_code
+        client.get(f"/api/v1/artifacts/{artifact}/comments", headers={"Authorization": f"Bearer {key}"}).status_code
         == 200
     )
     client.cookies.clear()
@@ -435,8 +397,9 @@ def test_sessions_and_pending_logins_follow_workspace_policy_on_restart(tmp_path
         return Config(data_dir=tmp_path, public_url=MAIN, workspace=workspace)
 
     with TestClient(create_app(config(policy), store), base_url=MAIN) as client:
-        upload = client.post("/api/v1/artifacts", headers={"Authorization": f"Bearer {key}"},
-                             files={"file": ("a.html", SECRET)})
+        upload = client.post(
+            "/api/v1/artifacts", headers={"Authorization": f"Bearer {key}"}, files={"file": ("a.html", SECRET)}
+        )
         assert upload.status_code == 201
         path = f"/a/{upload.json()['id']}"
         sign_in(client, MAIN, path)
@@ -446,26 +409,35 @@ def test_sessions_and_pending_logins_follow_workspace_policy_on_restart(tmp_path
         state = parse_qs(urlsplit(started.headers["location"]).query)["state"][0]
         browser = client.cookies.get(LOGIN_COOKIE, domain="app.example")
 
-    for changed in (WorkspaceConfig("client-a", "secret", "b.example"),
-                    WorkspaceConfig("client-b", "secret", "a.example")):
+    for changed in (
+        WorkspaceConfig("client-a", "secret", "b.example"),
+        WorkspaceConfig("client-b", "secret", "a.example"),
+    ):
         with TestClient(create_app(config(changed), store), base_url=MAIN) as client:
-            response = client.get(path + "/comments",
-                                  headers={"Cookie": f"{SESSION_COOKIE}={session}"})
+            response = client.get(path + "/comments", headers={"Cookie": f"{SESSION_COOKIE}={session}"})
             assert response.status_code == 401 and not response.content
-            response = client.get("/auth/callback", params={"state": state, "code": "fake"},
-                                  headers={"Cookie": f"{LOGIN_COOKIE}={browser}"},
-                                  follow_redirects=False)
+            response = client.get(
+                "/auth/callback",
+                params={"state": state, "code": "fake"},
+                headers={"Cookie": f"{LOGIN_COOKIE}={browser}"},
+                follow_redirects=False,
+            )
             assert response.status_code == 400
 
     # Secret rotation is not a change of identity policy; unchanged policy still works.
-    with TestClient(create_app(config(WorkspaceConfig("client-a", "rotated", "a.example")), store),
-                    base_url=MAIN) as client:
-        response = client.get(path + "/comments", headers={"Cookie": f"{SESSION_COOKIE}={session}",
-                                                           "X-Workspace-Session": marker})
+    with TestClient(
+        create_app(config(WorkspaceConfig("client-a", "rotated", "a.example")), store), base_url=MAIN
+    ) as client:
+        response = client.get(
+            path + "/comments", headers={"Cookie": f"{SESSION_COOKIE}={session}", "X-Workspace-Session": marker}
+        )
         assert response.status_code == 200
-        response = client.get("/auth/callback", params={"state": state, "code": "fake"},
-                              headers={"Cookie": f"{LOGIN_COOKIE}={browser}"},
-                              follow_redirects=False)
+        response = client.get(
+            "/auth/callback",
+            params={"state": state, "code": "fake"},
+            headers={"Cookie": f"{LOGIN_COOKIE}={browser}"},
+            follow_redirects=False,
+        )
         assert response.status_code == 303
 
 
@@ -479,8 +451,7 @@ def test_stale_viewer_cannot_read_or_publish_another_session(env, monkeypatch):
     alice_cookie = client.cookies.get(SESSION_COOKIE, domain="app.example")
     assert alice_marker != alice_cookie and "alice" not in alice_marker
     alice_headers = {"Origin": MAIN, "X-Workspace-Session": alice_marker}
-    assert client.post(path + "/drafts", headers=alice_headers,
-                       json={"text": "Alice's draft"}).status_code == 201
+    assert client.post(path + "/drafts", headers=alice_headers, json={"text": "Alice's draft"}).status_code == 201
 
     # A second session for the same subject owns the same drafts, but must use its own marker.
     sign_in(client, MAIN, path)
@@ -498,7 +469,8 @@ def test_stale_viewer_cannot_read_or_publish_another_session(env, monkeypatch):
     assert bob_draft.status_code == 201
     draft_id = bob_draft.json()["id"]
     for method, suffix, payload in (
-        ("GET", "/comments", None), ("GET", "/drafts", None),
+        ("GET", "/comments", None),
+        ("GET", "/drafts", None),
         ("POST", "/drafts", {"text": "stale compose"}),
         ("POST", "/drafts/batch", {"decisions": [{"kind": "approve", "of": 1}]}),
         ("POST", "/drafts/delete", {"ids": [draft_id]}),
@@ -511,8 +483,10 @@ def test_stale_viewer_cannot_read_or_publish_another_session(env, monkeypatch):
         assert response.json()["error"] == "workspace_session_changed"
         assert response.headers["cache-control"] == "no-store"
     assert client.get(path + "/drafts").status_code == 409
-    assert client.post(path + "/review", headers={"X-Workspace-Session": bob_marker},
-                       json={"text": "x"}).status_code == 403
+    assert (
+        client.post(path + "/review", headers={"X-Workspace-Session": bob_marker}, json={"text": "x"}).status_code
+        == 403
+    )
     assert client.get(path + "/drafts", headers=bob_headers).json()[0]["text"] == "Bob's draft"
     response = client.post(path + "/review", headers=bob_headers, json={"agent": False})
     assert response.status_code == 201

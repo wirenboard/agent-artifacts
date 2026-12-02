@@ -54,9 +54,7 @@ def notice(target: str, event: str, data: dict, *, terminal: bool) -> str:
             dict.fromkeys(
                 f["id"]
                 for f in files
-                if isinstance(f, dict)
-                and isinstance(f.get("id"), str)
-                and cli.ID_RE.fullmatch(f["id"])
+                if isinstance(f, dict) and isinstance(f.get("id"), str) and cli.ID_RE.fullmatch(f["id"])
             )
         )
         if ids:
@@ -85,9 +83,7 @@ def record(path: Path, state: str, *, event: str | None = None, reason: str | No
             data["event"] = event
         if reason:
             data["reason"] = reason
-        with tempfile.NamedTemporaryFile(
-            dir=path.parent, mode="w", encoding="utf-8", delete=False
-        ) as f:
+        with tempfile.NamedTemporaryFile(dir=path.parent, mode="w", encoding="utf-8", delete=False) as f:
             pending = Path(f.name)
             json.dump(data, f)
         pending.replace(path)
@@ -134,10 +130,7 @@ class DeliveryError(Exception):
 
 def main(args: list[str]) -> int:
     if not args or args[0] in ("-h", "--help"):
-        print(
-            "usage: watch_pi.py ID [--once] [--every SECONDS] [--timeout SECONDS]\n"
-            "       watch_pi.py status ID"
-        )
+        print("usage: watch_pi.py ID [--once] [--every SECONDS] [--timeout SECONDS]\n       watch_pi.py status ID")
         return 0 if args else 2
     checking = args[0] == "status"
     try:
@@ -186,9 +179,7 @@ def main(args: list[str]) -> int:
                 raise ValueError("notification not delivered")
         except (OSError, ValueError, subprocess.SubprocessError) as exc:
             record(path, "failed", event=event, reason="delivery_failed")
-            print(
-                f"watch_pi: {target} produced {event}, but Pi notification failed", file=sys.stderr
-            )
+            print(f"watch_pi: {target} produced {event}, but Pi notification failed", file=sys.stderr)
             raise DeliveryError from exc
         record(path, "notified" if terminal else "polling", event=event)
         print(f"Notified Pi: {target} {event}", flush=True)

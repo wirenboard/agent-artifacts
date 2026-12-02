@@ -49,7 +49,12 @@ def _number(value):
 
 def _event(event, kind, target):
     # Construct an allowlisted record; never serialize arbitrary server data.
-    if not isinstance(event, dict) or event.get("event") not in ("waiting", "accepted", "review_closed", "review_notes"):
+    if not isinstance(event, dict) or event.get("event") not in (
+        "waiting",
+        "accepted",
+        "review_closed",
+        "review_notes",
+    ):
         raise ValueError("invalid event")
     name = event["event"]
     if name in ("review_closed", "review_notes"):
@@ -91,9 +96,7 @@ def _checkpoint(state):
     for fid, comments in state.waiting.items():
         waiting[_id(fid)] = {str(_number(n)): _number(count) for n, count in comments.items()}
     resolved = None if state.resolved is None else sorted(_number(n) for n in state.resolved)
-    if state.since is not None and (
-        type(state.since) not in (int, float) or not math.isfinite(state.since)
-    ):
+    if state.since is not None and (type(state.since) not in (int, float) or not math.isfinite(state.since)):
         raise ValueError("invalid server clock")
     data = {
         "waiting": waiting,
@@ -114,10 +117,7 @@ def _restore(state, encoded):
     if encoded is None:
         return
     data = json.loads(encoded)
-    state.waiting = {
-        fid: {int(n): count for n, count in comments.items()}
-        for fid, comments in data["waiting"].items()
-    }
+    state.waiting = {fid: {int(n): count for n, count in comments.items()} for fid, comments in data["waiting"].items()}
     state.resolved = None if data["resolved"] is None else set(data["resolved"])
     state.since, state.accepted, state.next_detail = (
         data["since"],
@@ -149,9 +149,7 @@ def _origin(origin):
     host = parsed.hostname.lower()
     if ":" in host:
         host = f"[{ipaddress.IPv6Address(host).compressed}]"
-    suffix = (
-        f":{port}" if port is not None and port != {"http": 80, "https": 443}[parsed.scheme] else ""
-    )
+    suffix = f":{port}" if port is not None and port != {"http": 80, "https": 443}[parsed.scheme] else ""
     return f"{parsed.scheme}://{host}{suffix}"
 
 
@@ -175,9 +173,7 @@ def read_pending(directory, key):
     if os.name != "nt" and (mode | path.parent.stat().st_mode) & 0o077:
         raise PermissionError("watch state must be private")
     try:
-        with closing(
-            sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro", uri=True, timeout=0)
-        ) as db:
+        with closing(sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro", uri=True, timeout=0)) as db:
             return _pending(db, key)
     except sqlite3.OperationalError as e:
         # A collector may be initializing or committing while the reader attaches.
@@ -218,9 +214,7 @@ class WatchState:
                 FOREIGN KEY(origin, kind, target) REFERENCES watches(origin, kind, target));
         """)
         with self.db:
-            self.db.execute(
-                "INSERT OR IGNORE INTO watches(origin,kind,target) VALUES(?,?,?)", self.key
-            )
+            self.db.execute("INSERT OR IGNORE INTO watches(origin,kind,target) VALUES(?,?,?)", self.key)
 
     @property
     def key(self):
@@ -287,9 +281,7 @@ class WatchState:
             if count + len(encoded) > MAX_PENDING:
                 raise StateFull("pending mailbox full")
             for event in encoded:
-                self.db.execute(
-                    "INSERT INTO pending VALUES(?,?,?,?,?)", (uuid.uuid4().hex, *self.key, event)
-                )
+                self.db.execute("INSERT INTO pending VALUES(?,?,?,?,?)", (uuid.uuid4().hex, *self.key, event))
 
     def pending(self):
         return _pending(self.db, self.key)
@@ -304,17 +296,14 @@ class WatchState:
             )
 
     def delivery(self, recipient, *, succeeded):
-        if recipient is not None and (
-            not isinstance(recipient, str) or not _RECIPIENT.fullmatch(recipient)
-        ):
+        if recipient is not None and (not isinstance(recipient, str) or not _RECIPIENT.fullmatch(recipient)):
             raise ValueError("invalid recipient")
         if type(succeeded) is not bool:
             raise ValueError("delivery outcome must be boolean")
         query = (
             "UPDATE watches SET recipient=?,last_delivery=? WHERE origin=? AND kind=? AND target=?"
             if succeeded
-            else "UPDATE watches SET recipient=?,delivery_failure=? "
-            "WHERE origin=? AND kind=? AND target=?"
+            else "UPDATE watches SET recipient=?,delivery_failure=? WHERE origin=? AND kind=? AND target=?"
         )
         with self.db:
             self.db.execute(query, (recipient, time.time(), *self.key))

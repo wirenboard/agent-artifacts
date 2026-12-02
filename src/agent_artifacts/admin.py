@@ -54,9 +54,7 @@ def admin_routes(store: Store, public_url: str) -> list[Route]:
             try:
                 await run_in_threadpool(store.remove_agent, name)
             except DriveRetentionBlocked:
-                raise ApiError(
-                    409, "retention_unresolved", "Drive retention policy is unresolved"
-                ) from None
+                raise ApiError(409, "retention_unresolved", "Drive retention policy is unresolved") from None
             return Response(status_code=204)
         data = await json_body(request, {"quota_bytes"}, {"quota_bytes"}, strict=False)
         quota = data["quota_bytes"]
@@ -83,28 +81,20 @@ def admin_routes(store: Store, public_url: str) -> list[Route]:
     async def settings(request: Request) -> Response:
         require_admin(store, request)
         if request.method == "PATCH":
-            data = await json_body(
-                request, {"user_quota_bytes", "max_total_bytes", "ttl_seconds"}, strict=False
-            )
+            data = await json_body(request, {"user_quota_bytes", "max_total_bytes", "ttl_seconds"}, strict=False)
             values = {}
             if "user_quota_bytes" in data:
-                values["user_quota_bytes"] = _int(
-                    data["user_quota_bytes"], "user_quota_bytes", MIN_BYTES, MAX_BYTES
-                )
+                values["user_quota_bytes"] = _int(data["user_quota_bytes"], "user_quota_bytes", MIN_BYTES, MAX_BYTES)
             if "max_total_bytes" in data:
                 total = _int(data["max_total_bytes"], "max_total_bytes", MIN_BYTES, MAX_BYTES)
                 infos = await run_in_threadpool(store.agent_infos)
                 free = await run_in_threadpool(disk_free)
                 room = sum(i.used_bytes for i in infos) + free - max(RESERVE_BYTES, free // 20)
                 if total > room:
-                    raise ApiError(
-                        400, "bad_request", f"the disk has room for {room} bytes at most"
-                    )
+                    raise ApiError(400, "bad_request", f"the disk has room for {room} bytes at most")
                 values["max_total_bytes"] = total
             if "ttl_seconds" in data:
-                values["ttl_seconds"] = _int(
-                    data["ttl_seconds"], "ttl_seconds", MIN_SECONDS, MAX_TTL_SECONDS
-                )
+                values["ttl_seconds"] = _int(data["ttl_seconds"], "ttl_seconds", MIN_SECONDS, MAX_TTL_SECONDS)
             await run_in_threadpool(lambda: store.set_settings(**values))
         return JSONResponse(await run_in_threadpool(store.settings))
 
@@ -121,9 +111,7 @@ def admin_routes(store: Store, public_url: str) -> list[Route]:
                 "bad_request",
                 "name may use letters, digits, '.', '_', '-', and not start with '.'",
             )
-        ttl = _int(
-            data.get("ttl_seconds", INVITE_TTL_SECONDS), "ttl_seconds", MIN_SECONDS, MAX_TTL_SECONDS
-        )
+        ttl = _int(data.get("ttl_seconds", INVITE_TTL_SECONDS), "ttl_seconds", MIN_SECONDS, MAX_TTL_SECONDS)
         try:
             invite, token = await run_in_threadpool(store.add_invite, name, by=admin, ttl=ttl)
         except NameTaken:

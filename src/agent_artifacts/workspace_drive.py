@@ -24,11 +24,19 @@ class DriveGrantRequired(DriveError):
 
 def refresh_access(workspace: WorkspaceConfig, refresh_token: str, *, timeout: float) -> str:
     try:
-        with requests.post(TOKEN_ENDPOINT, data={
-            "grant_type": "refresh_token", "refresh_token": refresh_token,
-            "client_id": workspace.client_id, "client_secret": workspace.client_secret,
-            "scope": DRIVE_SCOPE,
-        }, allow_redirects=False, stream=True, timeout=timeout) as response:
+        with requests.post(
+            TOKEN_ENDPOINT,
+            data={
+                "grant_type": "refresh_token",
+                "refresh_token": refresh_token,
+                "client_id": workspace.client_id,
+                "client_secret": workspace.client_secret,
+                "scope": DRIVE_SCOPE,
+            },
+            allow_redirects=False,
+            stream=True,
+            timeout=timeout,
+        ) as response:
             status = response.status_code
             if status not in (200, 400):
                 raise DriveTransientError("Google authorization is temporarily unavailable")
@@ -55,9 +63,16 @@ def refresh_access(workspace: WorkspaceConfig, refresh_token: str, *, timeout: f
 
 
 class WorkspaceDrive:
-    def __init__(self, workspace: WorkspaceConfig, grants: WorkspaceDriveGrants, *,
-                 folder_id: str, folder_kind: str, max_bytes: int,
-                 check_destination: Callable[[], object] | None = None) -> None:
+    def __init__(
+        self,
+        workspace: WorkspaceConfig,
+        grants: WorkspaceDriveGrants,
+        *,
+        folder_id: str,
+        folder_kind: str,
+        max_bytes: int,
+        check_destination: Callable[[], object] | None = None,
+    ) -> None:
         self._workspace, self._grants = workspace, grants
         self._folder_id, self._folder_kind, self._max_bytes = folder_id, folder_kind, max_bytes
         self._check_destination = check_destination
@@ -81,5 +96,6 @@ class WorkspaceDrive:
         # The bearer is held for this operation only. This session never retries a
         # write after expiry, refreshes itself, or follows a redirect.
         with DriveAuthorizedSession(Credentials(access)) as session:
-            yield DriveStorage(session, self._folder_id, folder_kind=self._folder_kind,
-                               max_bytes=self._max_bytes, project_layout=True)
+            yield DriveStorage(
+                session, self._folder_id, folder_kind=self._folder_kind, max_bytes=self._max_bytes, project_layout=True
+            )

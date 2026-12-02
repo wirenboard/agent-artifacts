@@ -16,13 +16,12 @@ from agent_artifacts.report_compaction import (
 ARTIFACT = "a" * 22
 URL1 = f"https://app.example/a/{ARTIFACT}/versions/{'b' * 22}"
 URL2 = f"https://app.example/a/{ARTIFACT}/versions/{'c' * 22}"
-ROWS = (CompactionRow(URL1, "Принято 😀", "Reason one\nwith context"),
-        CompactionRow(URL2, "Rejected", "Not recorded"))
+ROWS = (CompactionRow(URL1, "Принято 😀", "Reason one\nwith context"), CompactionRow(URL2, "Rejected", "Not recorded"))
 
 
 def units(text):
     raw = text.encode("utf-16-le")
-    return [int.from_bytes(raw[i:i + 2], "little") for i in range(0, len(raw), 2)]
+    return [int.from_bytes(raw[i : i + 2], "little") for i in range(0, len(raw), 2)]
 
 
 def decode(values):
@@ -58,7 +57,7 @@ class AtomicTableModel:
                 start, end = span["startIndex"], span["endIndex"]
                 if span["tabId"] != "tab" or start != 1 or end > len(body) or start >= end:
                     raise ValueError("cannot delete final newline or invalid range")
-                del body[start - 1:end - 1]
+                del body[start - 1 : end - 1]
             elif "insertText" in request:
                 item = request["insertText"]
                 index = item["location"]["index"]
@@ -68,12 +67,16 @@ class AtomicTableModel:
                 if anchor["kind"] not in ("char", "cell_newline"):
                     raise ValueError("not an editable paragraph anchor")
                 cell = anchor.get("cell")
-                body[index - 1:index - 1] = chars(item["text"], cell)
+                body[index - 1 : index - 1] = chars(item["text"], cell)
             elif "insertTable" in request:
                 item = request["insertTable"]
                 index = item["location"]["index"]
-                if (item["location"]["tabId"] != "tab" or not 1 <= index <= len(body)
-                        or body[index - 1]["kind"] != "char" or body[index - 1]["unit"] != 10):
+                if (
+                    item["location"]["tabId"] != "tab"
+                    or not 1 <= index <= len(body)
+                    or body[index - 1]["kind"] != "char"
+                    or body[index - 1]["unit"] != 10
+                ):
                     raise ValueError("table insertion must be in a paragraph")
                 # The API inserts a newline then table/row/cell structural boundaries.
                 table = chars("\n") + [{"kind": "table_open"}]
@@ -83,16 +86,15 @@ class AtomicTableModel:
                         table.append({"kind": "cell_open", "cell": (row, col)})
                         table.append({"kind": "cell_newline", "cell": (row, col)})
                 table.append({"kind": "table_close"})
-                body[index - 1:index - 1] = table
+                body[index - 1 : index - 1] = table
             elif "updateTextStyle" in request:
                 style = request["updateTextStyle"]
                 span = style["range"]
                 start, end = span["startIndex"], span["endIndex"]
                 if span["tabId"] != "tab" or not 1 <= start < end <= len(body) + 1:
                     raise ValueError("bad hyperlink range")
-                selected = body[start - 1:end - 1]
-                if (any(x["kind"] != "char" for x in selected)
-                        or len({x["cell"] for x in selected}) != 1):
+                selected = body[start - 1 : end - 1]
+                if any(x["kind"] != "char" for x in selected) or len({x["cell"] for x in selected}) != 1:
                     raise ValueError("hyperlink crosses cell boundary")
                 url = style["textStyle"]["link"]["url"]
                 if decode([x["unit"] for x in selected]) != url:
@@ -110,15 +112,22 @@ class AtomicTableModel:
 
 
 def snapshot(model, **changes):
-    data = dict(document_id="doc", artifact_id=ARTIFACT, revision_id=model.revision,
-                tab_id="tab", end_index=len(model.body) + 1, version_urls=frozenset({URL1, URL2}),
-                app_authored_only=True)
+    data = dict(
+        document_id="doc",
+        artifact_id=ARTIFACT,
+        revision_id=model.revision,
+        tab_id="tab",
+        end_index=len(model.body) + 1,
+        version_urls=frozenset({URL1, URL2}),
+        app_authored_only=True,
+    )
     return VerifiedReportSnapshot(**(data | changes))
 
 
 def plan(model, **changes):
-    args = dict(public_url="https://app.example", operation_key="close1",
-                summary="Итог 😀\nDecision summary", rows=ROWS)
+    args = dict(
+        public_url="https://app.example", operation_key="close1", summary="Итог 😀\nDecision summary", rows=ROWS
+    )
     return plan_compaction(snapshot(model), **(args | changes))
 
 
@@ -126,11 +135,13 @@ def test_model_matches_official_empty_two_by_two_table_offsets():
     from types import SimpleNamespace
 
     model = AtomicTableModel("\n")
-    candidate = SimpleNamespace(document_id="doc", batch={
-        "writeControl": {"requiredRevisionId": "revision1"},
-        "requests": [{"insertTable": {"rows": 2, "columns": 2,
-                                      "location": {"index": 1, "tabId": "tab"}}}],
-    })
+    candidate = SimpleNamespace(
+        document_id="doc",
+        batch={
+            "writeControl": {"requiredRevisionId": "revision1"},
+            "requests": [{"insertTable": {"rows": 2, "columns": 2, "location": {"index": 1, "tabId": "tab"}}}],
+        },
+    )
     model.apply(candidate)
     indexed = {i: (x["kind"], x.get("cell")) for i, x in enumerate(model.body, 1)}
     start = 2
@@ -173,8 +184,7 @@ def test_invalid_anchor_and_stale_revision_are_atomic():
     original = copy.deepcopy(model.body)
     broken = copy.deepcopy(candidate)
     inserts = [r["insertText"] for r in broken.batch["requests"] if "insertText" in r]
-    table_location = next(r["insertTable"]["location"]["index"]
-                          for r in broken.batch["requests"] if "insertTable" in r)
+    table_location = next(r["insertTable"]["location"]["index"] for r in broken.batch["requests"] if "insertTable" in r)
     inserts[1]["location"]["index"] = table_location + 1  # Table start structural boundary.
     with pytest.raises(ValueError):
         model.apply(broken)
@@ -185,13 +195,16 @@ def test_invalid_anchor_and_stale_revision_are_atomic():
     assert model.body == original and model.document_id == "doc"
 
 
-@pytest.mark.parametrize("rows", [
-    (ROWS[0],),
-    (ROWS[0], CompactionRow(URL2.replace("app.example", "evil.example"), "x", "x")),
-    (ROWS[0], CompactionRow(URL2.replace(ARTIFACT, "z" * 22), "x", "x")),
-    (*ROWS, CompactionRow(URL2.replace("c" * 22, "d" * 22), "x", "x")),
-    (ROWS[0], CompactionRow(URL2, "x", "")),
-])
+@pytest.mark.parametrize(
+    "rows",
+    [
+        (ROWS[0],),
+        (ROWS[0], CompactionRow(URL2.replace("app.example", "evil.example"), "x", "x")),
+        (ROWS[0], CompactionRow(URL2.replace(ARTIFACT, "z" * 22), "x", "x")),
+        (*ROWS, CompactionRow(URL2.replace("c" * 22, "d" * 22), "x", "x")),
+        (ROWS[0], CompactionRow(URL2, "x", "")),
+    ],
+)
 def test_missing_foreign_or_invalid_rows_are_rejected(rows):
     model = AtomicTableModel()
     before = copy.deepcopy(model.body)
@@ -203,8 +216,13 @@ def test_missing_foreign_or_invalid_rows_are_rejected(rows):
 def test_unverified_snapshot_and_unsafe_text_rejected():
     model = AtomicTableModel()
     with pytest.raises(CompactionInputError):
-        plan_compaction(snapshot(model, app_authored_only=False), public_url="https://app.example",
-                        operation_key="x", summary="summary", rows=ROWS)
+        plan_compaction(
+            snapshot(model, app_authored_only=False),
+            public_url="https://app.example",
+            operation_key="x",
+            summary="summary",
+            rows=ROWS,
+        )
     with pytest.raises(CompactionInputError):
         plan(model, summary="unsafe\x00summary")
     with pytest.raises(CompactionInputError):

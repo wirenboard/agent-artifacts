@@ -67,12 +67,17 @@ def harness(tmp_path):
         async def me(request):
             identity = await auth.identity(request)
             return JSONResponse(None if identity is None else identity.subject)
-        return Starlette(routes=[Route("/auth/login", auth.login),
-                                 Route("/auth/callback", auth.callback),
-                                 Route("/auth/logout", auth.logout, methods=["POST"]),
-                                 Route("/me", me)])
-    return SimpleHarness(now, store, google, TestClient(app(main), base_url=MAIN),
-                         TestClient(app(raw), base_url=RAW))
+
+        return Starlette(
+            routes=[
+                Route("/auth/login", auth.login),
+                Route("/auth/callback", auth.callback),
+                Route("/auth/logout", auth.logout, methods=["POST"]),
+                Route("/me", me),
+            ]
+        )
+
+    return SimpleHarness(now, store, google, TestClient(app(main), base_url=MAIN), TestClient(app(raw), base_url=RAW))
 
 
 class SimpleHarness:
@@ -87,8 +92,7 @@ class SimpleHarness:
 
     def callback(self, state, client=None):
         client = client or self.main
-        return client.get("/auth/callback", params={"state": state, "code": "code"},
-                          follow_redirects=False)
+        return client.get("/auth/callback", params={"state": state, "code": "code"}, follow_redirects=False)
 
 
 def cookie_header(response, name):
@@ -126,8 +130,7 @@ def test_login_callback_cookie_pkce_and_session(harness):
     assert challenge.decode() == auth["code_challenge"]
     assert harness.main.get("/me").json() == "stable-sub"
     with sqlite3.connect(harness.store.path) as db:
-        token_hash, origin, subject = db.execute(
-            "SELECT token_hash, origin, subject FROM sessions").fetchone()
+        token_hash, origin, subject = db.execute("SELECT token_hash, origin, subject FROM sessions").fetchone()
     assert token_hash != cookie.value and len(token_hash) == 64
     assert (origin, subject) == (MAIN, "stable-sub")
 
@@ -201,9 +204,17 @@ def test_devices_keep_legacy_issue_time_and_record_the_new_one(harness):
     old_token = "a" * 43
     old_issued = harness.now[0] - 100
     with sqlite3.connect(harness.store.path) as db:
-        db.execute("INSERT INTO sessions VALUES (?, ?, ?, ?, ?, ?)",
-                   (harness.store._hash(old_token), MAIN, "stable-sub", "person@company.example",
-                    "Person", old_issued + 8 * 3600))
+        db.execute(
+            "INSERT INTO sessions VALUES (?, ?, ?, ?, ?, ?)",
+            (
+                harness.store._hash(old_token),
+                MAIN,
+                "stable-sub",
+                "person@company.example",
+                "Person",
+                old_issued + 8 * 3600,
+            ),
+        )
     _, state = harness.start()
     harness.callback(state)
     token = harness.main.cookies.get(SESSION_COOKIE)
@@ -230,10 +241,21 @@ def test_separate_origin_binding(harness):
     assert harness.google.exchanges[-1][0]["redirect_uri"] == RAW + "/auth/callback"
 
 
-@pytest.mark.parametrize("path", ["//evil.example", "https://evil.example", "/a/../evil",
-                                  PATH + "?q=1", PATH + "#fragment", PATH + "/raw/extra",
-                                  "/auth/logout", "/a/" + "a" * 23,
-                                  "/\\evil.example", "/%2f%2fevil.example"])
+@pytest.mark.parametrize(
+    "path",
+    [
+        "//evil.example",
+        "https://evil.example",
+        "/a/../evil",
+        PATH + "?q=1",
+        PATH + "#fragment",
+        PATH + "/raw/extra",
+        "/auth/logout",
+        "/a/" + "a" * 23,
+        "/\\evil.example",
+        "/%2f%2fevil.example",
+    ],
+)
 def test_reject_unsafe_return_paths(harness, path):
     response = harness.main.get("/auth/login", params={"return": path}, follow_redirects=False)
     assert response.status_code == 400 and response.headers["cache-control"] == "no-store"
@@ -288,12 +310,16 @@ def test_legacy_unbound_auth_rows_are_not_accepted(tmp_path):
 
     def legacy_hash(value):
         return hashlib.sha256(value.encode("ascii")).hexdigest()
+
     with sqlite3.connect(path) as db:
-        db.execute("INSERT INTO sessions VALUES (?, ?, ?, ?, ?, ?)",
-                   (legacy_hash(token), MAIN, "sub", "a@example.com", "Alice", 2000))
-        db.execute("INSERT INTO login_attempts VALUES (?, ?, ?, ?, ?, ?, ?)",
-                   (legacy_hash(state), legacy_hash(browser), MAIN, "nonce", "verifier",
-                    PATH, 2000))
+        db.execute(
+            "INSERT INTO sessions VALUES (?, ?, ?, ?, ?, ?)",
+            (legacy_hash(token), MAIN, "sub", "a@example.com", "Alice", 2000),
+        )
+        db.execute(
+            "INSERT INTO login_attempts VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (legacy_hash(state), legacy_hash(browser), MAIN, "nonce", "verifier", PATH, 2000),
+        )
     reopened = WorkspaceAuthStore(path, policy, clock=lambda: 1000)
     assert reopened.identity(token, MAIN) is None
     assert reopened.consume(state, browser, MAIN) is None

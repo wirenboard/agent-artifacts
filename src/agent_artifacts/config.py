@@ -73,7 +73,9 @@ class Config:
         if review_docs not in ("0", "1"):
             raise ValueError("AA_REVIEW_DOCS must be 0 or 1")
         drive_id = env.get("AA_DRIVE_FOLDER_ID", "").strip()
-        drive = DriveFolderConfig(drive_id, env.get("AA_DRIVE_FOLDER_KIND", "shared-drive").strip()) if drive_id else None
+        drive = (
+            DriveFolderConfig(drive_id, env.get("AA_DRIVE_FOLDER_KIND", "shared-drive").strip()) if drive_id else None
+        )
         return cls(
             data_dir=Path(env.get("AA_DATA_DIR", "./data")),
             public_url=public_url,
@@ -98,8 +100,12 @@ def workspace_from_env(env, public_url: str, raw_url: str) -> WorkspaceConfig | 
     if not all(values):
         raise ValueError("all Workspace settings are required: " + ", ".join(names))
     client_id, client_secret, domain = values
-    if (not domain.isascii() or not _HOST_RE.fullmatch(domain) or len(domain) > 253
-            or any(len(label) > 63 for label in domain.split("."))):
+    if (
+        not domain.isascii()
+        or not _HOST_RE.fullmatch(domain)
+        or len(domain) > 253
+        or any(len(label) > 63 for label in domain.split("."))
+    ):
         raise ValueError("AA_GOOGLE_HOSTED_DOMAIN must be a lowercase DNS domain")
     for name, url in (("AA_PUBLIC_URL", public_url), ("AA_RAW_URL", raw_url)):
         if not url:
@@ -114,10 +120,17 @@ def check_https_origin(url: str, name: str, context: str) -> None:
         port = parts.port
     except ValueError:
         raise ValueError(f"{name} has a bad port") from None
-    if (parts.scheme != "https" or not parts.hostname or parts.username is not None
-            or parts.password is not None or parts.path not in ("", "/")
-            or parts.query or parts.fragment or parts.netloc.endswith(":")
-            or (port is not None and port == 0)):
+    if (
+        parts.scheme != "https"
+        or not parts.hostname
+        or parts.username is not None
+        or parts.password is not None
+        or parts.path not in ("", "/")
+        or parts.query
+        or parts.fragment
+        or parts.netloc.endswith(":")
+        or (port is not None and port == 0)
+    ):
         raise ValueError(f"{name} must be an HTTPS origin {context}")
 
 

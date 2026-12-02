@@ -51,9 +51,7 @@ def test_anchors_made_and_checked_in_the_frame():
     assert number(r"return length\(best\) <= (\d+) \? best", PINS_JS) == comments.MAX_SELECTOR
     assert number(r'el\.title \|\| "", (\d+)\);', PINS_JS) == comments.MAX_ANCHOR_TEXT
     assert number(r'document\.title \|\| "", (\d+)\);', PINS_JS) == comments.MAX_SCREEN
-    length, hash_re = one(
-        r"const isHash = .+?h\.length <= (\d+) && /\^(#.+?)\$/\.test\(h\)", PINS_JS
-    )
+    length, hash_re = one(r"const isHash = .+?h\.length <= (\d+) && /\^(#.+?)\$/\.test\(h\)", PINS_JS)
     assert int(length) == comments.MAX_HASH
     assert hash_re == comments._HASH_RE.pattern
     js = one(r"const isAnchor = (.+?);\n", PINS_JS)[0]

@@ -26,7 +26,13 @@ from starlette.routing import Route
 from . import kinds
 from .api import ApiError, error, iso, json_body, on_api_error, require_agent
 from .pin_history import pin_history
-from .review_submissions import ReviewSubmission, SubmissionConflict, SubmissionUnavailable, pending_closures, pending_notes
+from .review_submissions import (
+    ReviewSubmission,
+    SubmissionConflict,
+    SubmissionUnavailable,
+    pending_closures,
+    pending_notes,
+)
 from .store import (
     ANSWERED,
     DECISIONS,
@@ -54,9 +60,7 @@ MAX_WIDTH = 100_000  # pixels; any real window is far below
 # Refused in every field: control characters other than tab and line breaks;
 # bidi controls and Unicode line separators, which can disguise a text; lone
 # surrogates, which JSON can carry but UTF-8 cannot.
-_REFUSED = re.compile(
-    r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\u2028\u2029\u202a-\u202e\u2066-\u2069\ud800-\udfff]"
-)
+_REFUSED = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\u2028\u2029\u202a-\u202e\u2066-\u2069\ud800-\udfff]")
 # Names, selectors and anchor texts are one line: no tabs or line breaks.
 _LINE_BREAKS = re.compile(r"[\t\n\r]")
 # Every method reaches _route's check, so even a 405 is JSON.
@@ -69,8 +73,9 @@ _AUTHOR_KEY_RE = re.compile(r"[A-Za-z0-9_-]{22}")
 _DRAFT_ID_RE = re.compile(r"[A-Za-z0-9_-]{11}")
 
 
-def comment_routes(store: Store, *, drive_viewer: bool = False, versioned_reviews: bool = False,
-                   read_only: bool = False) -> list[Route]:
+def comment_routes(
+    store: Store, *, drive_viewer: bool = False, versioned_reviews: bool = False, read_only: bool = False
+) -> list[Route]:
     def artifact_kind(artifact_id: str) -> kinds.Kind:
         a = store.get(artifact_id)
         if a is None:
@@ -92,8 +97,11 @@ def comment_routes(store: Store, *, drive_viewer: bool = False, versioned_review
         updated_at, comments = found
         identity = getattr(request.state, "workspace_identity", None)
         shown = request.query_params.get("version", "")
-        marks = (await run_in_threadpool(marks_for, artifact_id, shown)
-                 if drive_viewer and identity is not None and _AUTHOR_KEY_RE.fullmatch(shown) else {})
+        marks = (
+            await run_in_threadpool(marks_for, artifact_id, shown)
+            if drive_viewer and identity is not None and _AUTHOR_KEY_RE.fullmatch(shown)
+            else {}
+        )
         records = [_json(c) | ({"pin_history": asdict(marks[c.n])} if c.n in marks else {}) for c in comments]
         response = _updated(_answer(records), updated_at)
         if drive_viewer and identity is not None:
@@ -101,8 +109,9 @@ def comment_routes(store: Store, *, drive_viewer: bool = False, versioned_review
             if version_id is not None:
                 response.headers["X-Artifact-Version"] = version_id
         if versioned_reviews and identity is not None:
-            state = await run_in_threadpool(store.browser_review_state, artifact_id, identity.subject,
-                                            read_only=read_only)
+            state = await run_in_threadpool(
+                store.browser_review_state, artifact_id, identity.subject, read_only=read_only
+            )
             if state is not None:
                 response.headers["X-Review-State"] = state
             finishing = await run_in_threadpool(store.review_finish, artifact_id, key)
@@ -148,8 +157,13 @@ def comment_routes(store: Store, *, drive_viewer: bool = False, versioned_review
         text = _text(data["text"]) if "text" in data else ""
         version = data.get("version")
         if "version" in data:
-            if (not drive_viewer or not _workspace_author(request) or data.get("anchor") is None
-                    or not isinstance(version, str) or not _AUTHOR_KEY_RE.fullmatch(version)):
+            if (
+                not drive_viewer
+                or not _workspace_author(request)
+                or data.get("anchor") is None
+                or not isinstance(version, str)
+                or not _AUTHOR_KEY_RE.fullmatch(version)
+            ):
                 raise ApiError(400, "bad_request", "version is only for a pin on a displayed Drive version")
             snapshot = await run_in_threadpool(store.get_drive_version, artifact_id, version)
             if snapshot is None:
@@ -187,9 +201,12 @@ def comment_routes(store: Store, *, drive_viewer: bool = False, versioned_review
         made = []
         accept_bounds = {}
         for d in decisions:
-            if (not isinstance(d, dict) or not {"kind", "of"} <= d.keys()
-                    or d["kind"] not in DECISIONS
-                    or d.keys() - {"kind", "of"} - ({"accept_replies"} if d["kind"] == "accept" else set())):
+            if (
+                not isinstance(d, dict)
+                or not {"kind", "of"} <= d.keys()
+                or d["kind"] not in DECISIONS
+                or d.keys() - {"kind", "of"} - ({"accept_replies"} if d["kind"] == "accept" else set())
+            ):
                 raise ApiError(
                     400,
                     "bad_request",
@@ -204,8 +221,9 @@ def comment_routes(store: Store, *, drive_viewer: bool = False, versioned_review
         if len({of for _, of in made}) < len(made):
             raise ApiError(400, "bad_request", "one decision per comment")
         found = await _adding(
-            functools.partial(store.add_decisions, artifact_id, key, author=author, decisions=made,
-                              accept_bounds=accept_bounds)
+            functools.partial(
+                store.add_decisions, artifact_id, key, author=author, decisions=made, accept_bounds=accept_bounds
+            )
         )
         if found is None:
             raise _no_artifact()
@@ -233,9 +251,7 @@ def comment_routes(store: Store, *, drive_viewer: bool = False, versioned_review
                 return Response(status_code=204)
             raise _no_draft()
         data = await json_body(request, {"text"}, {"text"})
-        draft = await run_in_threadpool(
-            store.edit_draft, artifact_id, key, draft_id, _text(data["text"])
-        )
+        draft = await run_in_threadpool(store.edit_draft, artifact_id, key, draft_id, _text(data["text"]))
         if draft is None:
             raise _no_draft()
         return _answer(_draft_json(draft))
@@ -269,11 +285,21 @@ def comment_routes(store: Store, *, drive_viewer: bool = False, versioned_review
         try:
             if staged:
                 finishing = await run_in_threadpool(
-                    store.schedule_review_finish, artifact_id, key, author=author, text=text, submission=submission,
+                    store.schedule_review_finish,
+                    artifact_id,
+                    key,
+                    author=author,
+                    text=text,
+                    submission=submission,
                 )
                 return _answer(finishing, 202)
             made = await run_in_threadpool(
-                store.publish, artifact_id, key, author=author, text=text, for_agent=for_agent,
+                store.publish,
+                artifact_id,
+                key,
+                author=author,
+                text=text,
+                for_agent=for_agent,
                 submission=submission,
             )
         except SubmissionUnavailable:
@@ -285,9 +311,7 @@ def comment_routes(store: Store, *, drive_viewer: bool = False, versioned_review
         except NothingToPublish:
             raise ApiError(400, "bad_request", "no drafts and no text to publish") from None
         except TooManyComments:
-            raise ApiError(
-                409, "too_many_comments", "this file has the most comments it can hold"
-            ) from None
+            raise ApiError(409, "too_many_comments", "this file has the most comments it can hold") from None
         except TooManyReplies:
             raise _too_many_replies() from None
         if made is None:
@@ -348,9 +372,7 @@ def comment_routes(store: Store, *, drive_viewer: bool = False, versioned_review
                     )
                 )
             except TooManyComments:
-                raise ApiError(
-                    409, "too_many_comments", "this file has the most comments it can hold"
-                ) from None
+                raise ApiError(409, "too_many_comments", "this file has the most comments it can hold") from None
             if comment is None:
                 raise _no_artifact()
             return _answer(_json(comment), 201)
@@ -407,9 +429,7 @@ def comment_routes(store: Store, *, drive_viewer: bool = False, versioned_review
                 return Response(status_code=204)
             raise _no_comment()
         data = await json_body(request, {"resolved"}, {"resolved"})
-        comment = await run_in_threadpool(
-            store.resolve_comment, artifact_id, n, _bool(data["resolved"]), owner=agent
-        )
+        comment = await run_in_threadpool(store.resolve_comment, artifact_id, n, _bool(data["resolved"]), owner=agent)
         if comment is None:
             raise _no_comment()
         return _answer(_json(comment))
@@ -676,14 +696,8 @@ def _anchor(v: object, pin: str | None) -> str | None:
         "element": {"type", "selector", "text", "x", "y", "width"},
     }
     optional = {"point": set(), "element": {"screen", "hash"}}
-    if (
-        not isinstance(v, dict)
-        or v.get("type") != pin
-        or not fields[pin] <= set(v) <= fields[pin] | optional[pin]
-    ):
-        raise ApiError(
-            400, "bad_request", f"anchor must be null or {sorted(fields[pin])} of type {pin!r}"
-        )
+    if not isinstance(v, dict) or v.get("type") != pin or not fields[pin] <= set(v) <= fields[pin] | optional[pin]:
+        raise ApiError(400, "bad_request", f"anchor must be null or {sorted(fields[pin])} of type {pin!r}")
     anchor: dict = {
         "type": pin,
         "x": _fraction(v["x"], "anchor.x"),

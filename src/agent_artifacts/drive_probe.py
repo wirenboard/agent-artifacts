@@ -1,4 +1,5 @@
 """Operator-run isolated Drive probe. Never used by server startup."""
+
 from __future__ import annotations
 
 import argparse
@@ -38,8 +39,12 @@ def load_probe_credentials(path: Path) -> Credentials:
         fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
         with os.fdopen(fd, "rb") as file:
             info = os.fstat(file.fileno())
-            if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid()
-                    or info.st_mode & 0o077 or info.st_size > _MAX_AUTH_FILE):
+            if (
+                not stat.S_ISREG(info.st_mode)
+                or info.st_uid != os.geteuid()
+                or info.st_mode & 0o077
+                or info.st_size > _MAX_AUTH_FILE
+            ):
                 raise ProbeConfigurationError("credential file must be private, regular and owned by you")
             content = file.read(_MAX_AUTH_FILE + 1)
         if len(content) > _MAX_AUTH_FILE:
@@ -61,8 +66,14 @@ def load_probe_credentials(path: Path) -> Credentials:
         raise ProbeConfigurationError("Drive OAuth grant is missing required fields")
     # Do not use a bearer token from a file; refresh with the explicitly
     # requested scope and send it only to the fixed Drive endpoints.
-    return _ProbeCredentials(token=None, refresh_token=data["refresh_token"], token_uri=TOKEN_ENDPOINT,
-                             client_id=data["client_id"], client_secret=data["client_secret"], scopes=[SCOPE])
+    return _ProbeCredentials(
+        token=None,
+        refresh_token=data["refresh_token"],
+        token_uri=TOKEN_ENDPOINT,
+        client_id=data["client_id"],
+        client_secret=data["client_secret"],
+        scopes=[SCOPE],
+    )
 
 
 def exercise(drive: DriveStorage, path: Path) -> None:
@@ -77,12 +88,21 @@ def exercise(drive: DriveStorage, path: Path) -> None:
     project = store.add_project(owner, "Drive test " + secrets.token_hex(5))
     first = b"Agent Artifacts Drive exercise: revision one\n"
     second = b"Agent Artifacts Drive exercise: revision two\n"
-    old = store.put_drive(drive, io.BytesIO(first), owner=owner, title="Connection check",
-                          name="probe.txt", kind="txt", size=len(first), project=project.id)
+    old = store.put_drive(
+        drive,
+        io.BytesIO(first),
+        owner=owner,
+        title="Connection check",
+        name="probe.txt",
+        kind="txt",
+        size=len(first),
+        project=project.id,
+    )
     if old is None:
         raise DriveError("first exercise revision did not publish")
-    latest = store.put_drive(drive, io.BytesIO(second), owner=owner, name="probe.txt", kind="txt",
-                             size=len(second), artifact_id=old.id)
+    latest = store.put_drive(
+        drive, io.BytesIO(second), owner=owner, name="probe.txt", kind="txt", size=len(second), artifact_id=old.id
+    )
     if latest is None or not old.version_id or not latest.version_id:
         raise DriveError("exercise revision did not publish")
     versions = [store.get_drive_version(old.id, version) for version in (old.version_id, latest.version_id)]
@@ -94,14 +114,16 @@ def exercise(drive: DriveStorage, path: Path) -> None:
                 raise DriveError("exercise revision differs from uploaded bytes")
     scope = project_scope(project.id)
     with store._conn() as db:
-        folder_id, = db.execute("SELECT folder_id FROM drive_folders WHERE scope=? AND ready=1",
-                                (scope,)).fetchone()
+        (folder_id,) = db.execute("SELECT folder_id FROM drive_folders WHERE scope=? AND ready=1", (scope,)).fetchone()
     drive_id = drive.validate_folder()
     folder = drive._metadata(folder_id)
     drive._validate_child(folder, folder_id, drive_id, scope=scope)
     file = drive._validate_file(versions[0][1].file_id, drive_id, edit=False)
-    if (file.get("name") != "Connection check.txt" or file.get("parents") != [folder_id]
-            or folder.get("name") != project.title):
+    if (
+        file.get("name") != "Connection check.txt"
+        or file.get("parents") != [folder_id]
+        or folder.get("name") != project.title
+    ):
         raise DriveError("Drive project folder or readable file name did not match")
 
 
@@ -109,8 +131,12 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--folder-id", required=True, help="ID of the approved isolated shared-drive folder")
     parser.add_argument("--credentials", required=True, type=Path, help="private OAuth user grant file")
-    parser.add_argument("--exercise", type=Path, metavar="NEW_LOCAL_STATE_DIR",
-                        help="write one synthetic test file and keep its local journal; omitting this is read-only")
+    parser.add_argument(
+        "--exercise",
+        type=Path,
+        metavar="NEW_LOCAL_STATE_DIR",
+        help="write one synthetic test file and keep its local journal; omitting this is read-only",
+    )
     args = parser.parse_args(argv)
     try:
         creds = load_probe_credentials(args.credentials)

@@ -48,7 +48,11 @@ def require_admin(store: Store, request: Request) -> str:
 
 
 async def json_body(
-    request: Request, allowed: Set[str], required: Set[str] = frozenset(), *, strict: bool = True,
+    request: Request,
+    allowed: Set[str],
+    required: Set[str] = frozenset(),
+    *,
+    strict: bool = True,
     reject_ambiguous: bool = False,
 ) -> dict:
     """The request's JSON object, with only ``allowed`` keys and all ``required``.
@@ -91,7 +95,9 @@ def _reject_constant(_: str) -> None:
 def _json_object(body: bytes, allowed: Set[str], required: Set[str], *, reject_ambiguous: bool = False) -> dict:
     """``body`` parsed as a JSON object, with only ``allowed`` keys and all ``required``."""
     try:
-        options = {"object_pairs_hook": _unique_json_object, "parse_constant": _reject_constant} if reject_ambiguous else {}
+        options = (
+            {"object_pairs_hook": _unique_json_object, "parse_constant": _reject_constant} if reject_ambiguous else {}
+        )
         data = json.loads(body, **options)
     except (ValueError, RecursionError):  # RecursionError: nested too deep
         data = None

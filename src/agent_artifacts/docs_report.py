@@ -41,8 +41,10 @@ _DOC_JSON_LIMIT = 4 * 1024 * 1024
 _MIME = "application/vnd.google-apps.document"
 _MARKER = "agentArtifactsReport"
 _PREFIX = "[agent-artifacts-round:"
-_DOC_FIELDS = ("revisionId,tabs(tabProperties(tabId),childTabs(tabProperties(tabId)),"
-               "documentTab(body(content(endIndex,sectionBreak,paragraph(elements(textRun(content)))))))")
+_DOC_FIELDS = (
+    "revisionId,tabs(tabProperties(tabId),childTabs(tabProperties(tabId)),"
+    "documentTab(body(content(endIndex,sectionBreak,paragraph(elements(textRun(content)))))))"
+)
 
 
 def _artifact_id(value: str) -> None:
@@ -51,25 +53,35 @@ def _artifact_id(value: str) -> None:
 
 
 def _origin(value: str) -> str:
-    if (not isinstance(value, str) or not value.startswith("https://")
-            or any(c in value for c in "?#@\\%") or not value.isascii()
-            or any(ord(c) <= 32 or ord(c) == 127 for c in value)):
+    if (
+        not isinstance(value, str)
+        or not value.startswith("https://")
+        or any(c in value for c in "?#@\\%")
+        or not value.isascii()
+        or any(ord(c) <= 32 or ord(c) == 127 for c in value)
+    ):
         raise ValueError("public_url must be an HTTPS app origin")
     try:
         parsed = urlsplit(value)
         host, port = parsed.hostname, parsed.port
-        if (not host or parsed.path not in ("", "/") or parsed.username is not None
-                or parsed.password is not None or (port is not None and port < 1)):
+        if (
+            not host
+            or parsed.path not in ("", "/")
+            or parsed.username is not None
+            or parsed.password is not None
+            or (port is not None and port < 1)
+        ):
             raise ValueError
         authority = parsed.netloc
         if authority.startswith("["):
             ipaddress.IPv6Address(host)
             if not re.fullmatch(r"\[[0-9A-Fa-f:.]+\](?::[0-9]+)?", authority):
                 raise ValueError
-        elif (not re.fullmatch(r"[A-Za-z0-9.-]+(?::[0-9]+)?", authority)
-              or len(host) > 253
-              or any(not re.fullmatch(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?", p)
-                     for p in host.split("."))):
+        elif (
+            not re.fullmatch(r"[A-Za-z0-9.-]+(?::[0-9]+)?", authority)
+            or len(host) > 253
+            or any(not re.fullmatch(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?", p) for p in host.split("."))
+        ):
             raise ValueError
         elif re.fullmatch(r"[0-9.]+", host):
             ipaddress.IPv4Address(host)
@@ -120,11 +132,14 @@ class DocsReport:
         self._origin = _origin(public_url)
 
     @classmethod
-    def for_folder(cls, session, folder_id: str, *, public_url: str, timeout: float = 30,
-                   folder_kind: str = "shared-drive") -> DocsReport:
+    def for_folder(
+        cls, session, folder_id: str, *, public_url: str, timeout: float = 30, folder_kind: str = "shared-drive"
+    ) -> DocsReport:
         """Standalone mode for probes, without application project routing."""
-        return cls(DriveStorage(session, folder_id, max_bytes=1, timeout=timeout, folder_kind=folder_kind),
-                   public_url=public_url)
+        return cls(
+            DriveStorage(session, folder_id, max_bytes=1, timeout=timeout, folder_kind=folder_kind),
+            public_url=public_url,
+        )
 
     def _parent(self, drive_id: str | None, *, create: bool = False) -> str:
         if self._artifact_file_id is None:
@@ -178,8 +193,7 @@ class DocsReport:
         """Validate a candidate without contacting Google."""
         self._block(artifact_id, round_)
 
-    def create(self, artifact_id: str, *, claim: object,
-               before_create: Callable[[], None] | None = None) -> str:
+    def create(self, artifact_id: str, *, claim: object, before_create: Callable[[], None] | None = None) -> str:
         """Create once while holding a caller-managed exclusive per-artifact claim.
 
         The claim is an explicit acknowledgement, not a lock verified by this adapter.
@@ -193,11 +207,17 @@ class DocsReport:
         parent = self._parent(drive_id, create=True)
         if before_create is not None:
             before_create()
-        data = self._json_request("POST", _API,
-                                  params={"supportsAllDrives": "true", "fields": "id"},
-                                  json={"name": "Review report", "mimeType": _MIME,
-                                        "parents": [parent],
-                                        "appProperties": {_MARKER: artifact_id}})
+        data = self._json_request(
+            "POST",
+            _API,
+            params={"supportsAllDrives": "true", "fields": "id"},
+            json={
+                "name": "Review report",
+                "mimeType": _MIME,
+                "parents": [parent],
+                "appProperties": {_MARKER: artifact_id},
+            },
+        )
         try:
             return _reference(data["id"])
         except (KeyError, ValueError, TypeError):
@@ -208,17 +228,33 @@ class DocsReport:
         _artifact_id(artifact_id)
         drive_id = self._drive.validate_folder(write=False)
         parent = self._parent(drive_id)
-        query = (f"'{parent}' in parents and trashed = false and "
-                 f"appProperties has {{ key='{_MARKER}' and value='{artifact_id}' }}")
-        corpus = ({"corpora": "user"} if drive_id is None else
-                  {"corpora": "drive", "driveId": drive_id, "includeItemsFromAllDrives": "true"})
-        data = self._json_request("GET", _API, params={
-            "q": query, "supportsAllDrives": "true", **corpus,
-            "pageSize": 2, "fields": "nextPageToken,incompleteSearch,files(id)",
-        })
+        query = (
+            f"'{parent}' in parents and trashed = false and "
+            f"appProperties has {{ key='{_MARKER}' and value='{artifact_id}' }}"
+        )
+        corpus = (
+            {"corpora": "user"}
+            if drive_id is None
+            else {"corpora": "drive", "driveId": drive_id, "includeItemsFromAllDrives": "true"}
+        )
+        data = self._json_request(
+            "GET",
+            _API,
+            params={
+                "q": query,
+                "supportsAllDrives": "true",
+                **corpus,
+                "pageSize": 2,
+                "fields": "nextPageToken,incompleteSearch,files(id)",
+            },
+        )
         files = data.get("files")
-        if (not isinstance(files, list) or data.get("incompleteSearch") is True
-                or data.get("nextPageToken") or len(files) > 1):
+        if (
+            not isinstance(files, list)
+            or data.get("incompleteSearch") is True
+            or data.get("nextPageToken")
+            or len(files) > 1
+        ):
             raise ReportConflict("report lookup incomplete or ambiguous")
         if not files:
             return None
@@ -234,12 +270,17 @@ class DocsReport:
             parent = self._parent(drive_id)
         data = self._drive._metadata(file_id)
         caps = data.get("capabilities")
-        if (data.get("id") != file_id or data.get("driveId") != drive_id
-                or data.get("mimeType") != _MIME or data.get("trashed") is not False
-                or data.get("parents") != [parent]
-                or not isinstance(data.get("appProperties"), dict)
-                or data["appProperties"].get(_MARKER) != artifact_id
-                or not isinstance(caps, dict) or caps.get("canEdit") is not True):
+        if (
+            data.get("id") != file_id
+            or data.get("driveId") != drive_id
+            or data.get("mimeType") != _MIME
+            or data.get("trashed") is not False
+            or data.get("parents") != [parent]
+            or not isinstance(data.get("appProperties"), dict)
+            or data["appProperties"].get(_MARKER) != artifact_id
+            or not isinstance(caps, dict)
+            or caps.get("canEdit") is not True
+        ):
             raise DriveAccessError("report is not an editable tagged document in the folder")
 
     def render_round(self, artifact_id: str, round_: ReportRound) -> RenderedReportRound:
@@ -252,31 +293,48 @@ class DocsReport:
         _artifact_id(artifact_id)
         if len(round_.key) > 128:
             raise ValueError("round key is too long")
-        if not re.fullmatch(re.escape(_origin(public_url)) + rf"/a/{artifact_id}/versions/{ID_RE}",
-                            round_.version_url):
+        if not re.fullmatch(re.escape(_origin(public_url)) + rf"/a/{artifact_id}/versions/{ID_RE}", round_.version_url):
             raise ValueError("version URL must be an exact same-app artifact version URL")
         fields = (round_.goal, round_.decision, round_.reasons, round_.open_items)
-        if any(not isinstance(v, str) or len(v) > 8000 or _PREFIX in v
-               or any(ord(c) <= 8 or 12 <= ord(c) <= 31
-                      or 0xD800 <= ord(c) <= 0xF8FF for c in v) for v in fields):
+        if any(
+            not isinstance(v, str)
+            or len(v) > 8000
+            or _PREFIX in v
+            or any(ord(c) <= 8 or 12 <= ord(c) <= 31 or 0xD800 <= ord(c) <= 0xF8FF for c in v)
+            for v in fields
+        ):
             raise ValueError("invalid round text")
-        content = (f"Goal: {fields[0]}\nVersion: {round_.version_url}\n"
-                   f"Decision: {fields[1]}\nReasons: {fields[2]}\nOpen items: {fields[3]}\n")
+        content = (
+            f"Goal: {fields[0]}\nVersion: {round_.version_url}\n"
+            f"Decision: {fields[1]}\nReasons: {fields[2]}\nOpen items: {fields[3]}\n"
+        )
         digest = hashlib.sha256(content.encode("utf-8")).hexdigest()
         head = f"{_PREFIX}{round_.key}:{digest}]\n"
         block = head + content + f"[agent-artifacts-end:{round_.key}]\n"
         start = len((head + f"Goal: {fields[0]}\nVersion: ").encode("utf-16-le")) // 2
-        return RenderedReportRound(round_.key, digest, round_.version_url,
-                                   len(block.encode("utf-16-le")) // 2, start,
-                                   start + len(round_.version_url.encode("utf-16-le")) // 2,
-                                   block)
+        return RenderedReportRound(
+            round_.key,
+            digest,
+            round_.version_url,
+            len(block.encode("utf-16-le")) // 2,
+            start,
+            start + len(round_.version_url.encode("utf-16-le")) // 2,
+            block,
+        )
 
     def _block(self, artifact_id: str, round_: ReportRound) -> tuple[str, int, int]:
         rendered = self.render_round(artifact_id, round_)
         return rendered.text, rendered.link_start, rendered.link_end
 
-    def append(self, file_id: str, artifact_id: str, round_: ReportRound, *,
-               before_write: Callable[[], None] | None = None, expected_revision: str | None = None) -> bool:
+    def append(
+        self,
+        file_id: str,
+        artifact_id: str,
+        round_: ReportRound,
+        *,
+        before_write: Callable[[], None] | None = None,
+        expected_revision: str | None = None,
+    ) -> bool:
         """Append once or return False if exactly present; caller reconciles failures.
 
         Revision conflicts and uncertain writes are never replayed automatically. A
@@ -289,10 +347,13 @@ class DocsReport:
         drive_id = self._drive.validate_folder()
         self._validate(file_id, artifact_id, drive_id)
         url = f"{_DOCS}/{_segment(file_id)}"
-        data = self._json_request("GET", url, params={"includeTabsContent": "true",
-                                                       "fields": _DOC_FIELDS,
-                                                       "prettyPrint": "false"},
-                                  headers={"Accept-Encoding": "identity"}, document=True)
+        data = self._json_request(
+            "GET",
+            url,
+            params={"includeTabsContent": "true", "fields": _DOC_FIELDS, "prettyPrint": "false"},
+            headers={"Accept-Encoding": "identity"},
+            document=True,
+        )
         try:
             tabs = data["tabs"]
             if len(tabs) != 1 or tabs[0].get("childTabs"):
@@ -300,9 +361,10 @@ class DocsReport:
             elements = tabs[0]["documentTab"]["body"]["content"]
             revision = data["revisionId"]
             tab_id = tabs[0]["tabProperties"]["tabId"]
-            if (any(not isinstance(value, str) or not 0 < len(value) <= 1024
-                    or any(not 32 <= ord(c) <= 126 for c in value)
-                    for value in (tab_id, revision)) or not isinstance(elements, list)):
+            if any(
+                not isinstance(value, str) or not 0 < len(value) <= 1024 or any(not 32 <= ord(c) <= 126 for c in value)
+                for value in (tab_id, revision)
+            ) or not isinstance(elements, list):
                 raise ValueError
             text_parts = []
             sections = 0
@@ -346,14 +408,21 @@ class DocsReport:
         link_end += len(separator)
         if before_write is not None:
             before_write()
-        self._json_request("POST", f"{url}:batchUpdate", json={
-            "writeControl": {"requiredRevisionId": revision},
-            "requests": [
-                {"insertText": {"location": {"index": end, "tabId": tab_id}, "text": inserted}},
-                {"updateTextStyle": {"range": {"startIndex": end + link_start,
-                                              "endIndex": end + link_end, "tabId": tab_id},
-                                     "textStyle": {"link": {"url": round_.version_url}},
-                                     "fields": "link"}},
-            ],
-        })
+        self._json_request(
+            "POST",
+            f"{url}:batchUpdate",
+            json={
+                "writeControl": {"requiredRevisionId": revision},
+                "requests": [
+                    {"insertText": {"location": {"index": end, "tabId": tab_id}, "text": inserted}},
+                    {
+                        "updateTextStyle": {
+                            "range": {"startIndex": end + link_start, "endIndex": end + link_end, "tabId": tab_id},
+                            "textStyle": {"link": {"url": round_.version_url}},
+                            "fields": "link",
+                        }
+                    },
+                ],
+            },
+        )
         return True

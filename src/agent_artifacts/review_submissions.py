@@ -1,4 +1,5 @@
 """Bind browser review publications to exact Drive versions and a final boundary."""
+
 from __future__ import annotations
 
 import hashlib
@@ -44,8 +45,9 @@ class ReviewSubmission:
         if not isinstance(value, dict) or value.keys() != {"id", "version", "close"}:
             raise ValueError("invalid review submission")
         request_id, version_id, closing = value["id"], value["version"], value["close"]
-        if (any(not isinstance(x, str) or not re.fullmatch(r"[A-Za-z0-9_-]{22}", x)
-                for x in (request_id, version_id)) or not isinstance(closing, bool)):
+        if any(
+            not isinstance(x, str) or not re.fullmatch(r"[A-Za-z0-9_-]{22}", x) for x in (request_id, version_id)
+        ) or not isinstance(closing, bool):
             raise ValueError("invalid review submission")
         return cls(subject, request_id, version_id, closing)
 
@@ -68,50 +70,86 @@ class ReviewSubmission:
             raise SubmissionUnavailable
         if db.execute("SELECT 1 FROM drive_moves WHERE artifact_id=?", (artifact_id,)).fetchone():
             raise SubmissionConflict
-        existing = db.execute("SELECT fingerprint,threads FROM review_submissions WHERE artifact_id=? AND request_id=?",
-                              (artifact_id, self.request_id)).fetchone()
+        existing = db.execute(
+            "SELECT fingerprint,threads FROM review_submissions WHERE artifact_id=? AND request_id=?",
+            (artifact_id, self.request_id),
+        ).fetchone()
         if existing is not None:
             if existing[0] != fingerprint:
                 raise SubmissionConflict
             return version[0], json.loads(existing[1])
-        if self.closing and db.execute(
-            "SELECT 1 FROM review_submissions WHERE artifact_id=? AND closing=1 AND reopened_after IS NULL UNION ALL "
-            "SELECT 1 FROM review_documents d WHERE d.artifact_id=? AND EXISTS ("
-            "SELECT 1 FROM review_operations o WHERE o.artifact_id=d.artifact_id "
-            "AND ((o.kind='close' AND substr(o.operation_key,1,8)<>'browser-') "
-            "OR (o.kind='round' AND o.operation_key NOT LIKE 'notes-%'))) LIMIT 1",
-            (artifact_id, artifact_id),
-        ).fetchone() is not None:
+        if (
+            self.closing
+            and db.execute(
+                "SELECT 1 FROM review_submissions "
+                "WHERE artifact_id=? AND closing=1 AND reopened_after IS NULL UNION ALL "
+                "SELECT 1 FROM review_documents d WHERE d.artifact_id=? AND EXISTS ("
+                "SELECT 1 FROM review_operations o WHERE o.artifact_id=d.artifact_id "
+                "AND ((o.kind='close' AND substr(o.operation_key,1,8)<>'browser-') "
+                "OR (o.kind='round' AND o.operation_key NOT LIKE 'notes-%'))) LIMIT 1",
+                (artifact_id, artifact_id),
+            ).fetchone()
+            is not None
+        ):
             raise SubmissionConflict
         return version[0], None
 
     def record(self, db: sqlite3.Connection, artifact_id: str, fingerprint: str, now: float, threads: set[int]) -> None:
-        row = db.execute("INSERT INTO review_submissions(artifact_id,version_id,request_id,fingerprint,closing,published_at,threads) "
-                         "VALUES (?,?,?,?,?,?,?)", (artifact_id, self.version_id, self.request_id, fingerprint,
-                                                    self.closing, now, json.dumps(sorted(threads))))
+        row = db.execute(
+            "INSERT INTO review_submissions"
+            "(artifact_id,version_id,request_id,fingerprint,closing,published_at,threads) "
+            "VALUES (?,?,?,?,?,?,?)",
+            (
+                artifact_id,
+                self.version_id,
+                self.request_id,
+                fingerprint,
+                self.closing,
+                now,
+                json.dumps(sorted(threads)),
+            ),
+        )
         if self.closing:
-            threads = {n for (saved,) in db.execute(
-                "SELECT threads FROM review_submissions WHERE artifact_id=? AND sequence>COALESCE(("
-                "SELECT MAX(reopened_after) FROM review_submissions WHERE artifact_id=? AND closing=1 AND sequence<?),0)",
-                (artifact_id, artifact_id, row.lastrowid),
-            ) for n in json.loads(saved)}
-        elif not threads or db.execute("SELECT 1 FROM review_submissions WHERE artifact_id=? "
-                                       "AND closing=1 AND reopened_after IS NULL", (artifact_id,)).fetchone():
+            threads = {
+                n
+                for (saved,) in db.execute(
+                    "SELECT threads FROM review_submissions WHERE artifact_id=? AND sequence>COALESCE(("
+                    "SELECT MAX(reopened_after) FROM review_submissions "
+                    "WHERE artifact_id=? AND closing=1 AND sequence<?),0)",
+                    (artifact_id, artifact_id, row.lastrowid),
+                )
+                for n in json.loads(saved)
+            }
+        elif (
+            not threads
+            or db.execute(
+                "SELECT 1 FROM review_submissions WHERE artifact_id=? AND closing=1 AND reopened_after IS NULL",
+                (artifact_id,),
+            ).fetchone()
+        ):
             return  # no notes for an empty round or discussion after closure
         # Comments/replies are append-only in discussion (a whole thread can
         # be deleted). Keep just the reply boundary and decisions, not copies
         # of the text or an ambiguous wall-clock cutoff.
-        evidence = {n: [replies, "approved" if approved else "rejected" if rejected else None, bool(resolved)]
-                    for n, approved, rejected, resolved, replies in db.execute(
-                        "SELECT c.n,c.approved_by,c.rejected_by,c.resolved_at IS NOT NULL, "
-                        "(SELECT COUNT(*) FROM replies r WHERE r.artifact_id=c.artifact_id AND r.n=c.n) "
-                        "FROM comments c WHERE c.artifact_id=?", (artifact_id,)) if n in threads}
-        db.execute("UPDATE review_submissions SET evidence=? WHERE sequence=?",
-                   (json.dumps(evidence, sort_keys=True), row.lastrowid))
+        evidence = {
+            n: [replies, "approved" if approved else "rejected" if rejected else None, bool(resolved)]
+            for n, approved, rejected, resolved, replies in db.execute(
+                "SELECT c.n,c.approved_by,c.rejected_by,c.resolved_at IS NOT NULL, "
+                "(SELECT COUNT(*) FROM replies r WHERE r.artifact_id=c.artifact_id AND r.n=c.n) "
+                "FROM comments c WHERE c.artifact_id=?",
+                (artifact_id,),
+            )
+            if n in threads
+        }
+        db.execute(
+            "UPDATE review_submissions SET evidence=? WHERE sequence=?",
+            (json.dumps(evidence, sort_keys=True), row.lastrowid),
+        )
 
 
-def review_close_for_owner(db: sqlite3.Connection, artifact_id: str, subject: str, *,
-                           only_active: bool = True) -> str | None:
+def review_close_for_owner(
+    db: sqlite3.Connection, artifact_id: str, subject: str, *, only_active: bool = True
+) -> str | None:
     row = db.execute(
         "SELECT s.request_id FROM visible_artifacts a JOIN drive_refs d ON d.artifact_id=a.id "
         "JOIN account_agents own ON own.agent=a.owner JOIN human_accounts h ON h.id=own.account_id "
@@ -133,7 +171,7 @@ def browser_state(db: sqlite3.Connection, artifact_id: str, subject: str, *, rea
     row = db.execute(
         "SELECT EXISTS (SELECT 1 FROM account_agents own JOIN human_accounts h ON h.id=own.account_id "
         "WHERE own.agent=a.owner AND h.google_subject=?), "
-         "c.sequence IS NOT NULL, "
+        "c.sequence IS NOT NULL, "
         "o.sequence IS NOT NULL, CASE WHEN o.confirmed_at IS NOT NULL THEN d.doc_id END, "
         "CASE WHEN EXISTS (SELECT 1 FROM review_operations n WHERE n.artifact_id=d.artifact_id "
         "AND (n.operation_key LIKE 'notes-%' OR n.kind='close') AND n.confirmed_at IS NOT NULL) THEN d.doc_id END, "
@@ -166,8 +204,9 @@ _FIRST_PENDING_CLOSE = (
 )
 
 
-def pending_closures(db: sqlite3.Connection, owner: str, *, artifact_id: str | None = None,
-                     project_id: str | None = None) -> dict[str, str]:
+def pending_closures(
+    db: sqlite3.Connection, owner: str, *, artifact_id: str | None = None, project_id: str | None = None
+) -> dict[str, str]:
     """Owner-scoped opaque identifiers only; no display names or review bodies."""
     if (artifact_id is None) == (project_id is None):
         raise ValueError("exactly one watch scope is required")
@@ -188,14 +227,15 @@ def pending_closures(db: sqlite3.Connection, owner: str, *, artifact_id: str | N
     return found
 
 
-def pending_notes(db: sqlite3.Connection, owner: str, *, artifact_id: str | None = None,
-                  project_id: str | None = None) -> dict[str, str]:
+def pending_notes(
+    db: sqlite3.Connection, owner: str, *, artifact_id: str | None = None, project_id: str | None = None
+) -> dict[str, str]:
     """Give an owner one pending notes ID per artifact, in publication order."""
     if (artifact_id is None) == (project_id is None):
         raise ValueError("exactly one watch scope is required")
     found: dict[str, str] = {}
     rows = db.execute(
-        "SELECT a.id,s.request_id FROM visible_artifacts a JOIN visible_projects p ON p.id=a.project "
+        "SELECT a.id,s.request_id FROM visible_artifacts a JOIN visible_projects p ON p.id=a.project "  # noqa: S608 (constant SQL; values are parameters)
         "JOIN drive_refs r ON r.artifact_id=a.id JOIN review_submissions s ON s.artifact_id=a.id "
         "JOIN drive_versions v ON v.version_id=s.version_id AND v.file_id=r.file_id "
         "WHERE a.owner=:owner AND a.expires_at IS NULL AND s.closing=0 AND s.evidence IS NOT NULL "
@@ -210,8 +250,9 @@ def pending_notes(db: sqlite3.Connection, owner: str, *, artifact_id: str | None
     return found
 
 
-def read_evidence(db: sqlite3.Connection, artifact_id: str, owner: str, submission_id: str, n: int, *,
-                  closing: bool = True) -> dict | None:
+def read_evidence(
+    db: sqlite3.Connection, artifact_id: str, owner: str, submission_id: str, n: int, *, closing: bool = True
+) -> dict | None:
     """Read one retained published thread exactly through its captured reply boundary."""
     row = db.execute(
         "SELECT s.evidence,c.text,c.by_agent FROM visible_artifacts a JOIN drive_refs d ON d.artifact_id=a.id "
@@ -228,20 +269,26 @@ def read_evidence(db: sqlite3.Connection, artifact_id: str, owner: str, submissi
     if boundary is None:
         return None
     count, decision, resolved = boundary
-    replies = db.execute("SELECT text,by_agent FROM replies WHERE artifact_id=? AND n=? ORDER BY rowid LIMIT ?",
-                         (artifact_id, n, count)).fetchall()
+    replies = db.execute(
+        "SELECT text,by_agent FROM replies WHERE artifact_id=? AND n=? ORDER BY rowid LIMIT ?", (artifact_id, n, count)
+    ).fetchall()
     if len(replies) != count:
         return None
-    return {"n": n, "closure_id" if closing else "submission_id": submission_id,
-            "text": row[1], "by_agent": bool(row[2]),
-            "decision": decision, "resolved": resolved,
-            "replies": [{"text": text, "by_agent": bool(by_agent)} for text, by_agent in replies]}
+    return {
+        "n": n,
+        "closure_id" if closing else "submission_id": submission_id,
+        "text": row[1],
+        "by_agent": bool(row[2]),
+        "decision": decision,
+        "resolved": resolved,
+        "replies": [{"text": text, "by_agent": bool(by_agent)} for text, by_agent in replies],
+    }
 
 
 def next_notes_source(db: sqlite3.Connection, artifact_id: str, owner: str, origin: str) -> dict | None:
     """Oldest recorded ordinary round not yet verified in the living Doc."""
     row = db.execute(
-        "SELECT s.request_id,s.version_id,s.threads FROM visible_artifacts a "
+        "SELECT s.request_id,s.version_id,s.threads FROM visible_artifacts a "  # noqa: S608 (constant SQL; values are parameters)
         "JOIN drive_refs d ON d.artifact_id=a.id "
         "JOIN review_submissions s ON s.artifact_id=a.id "
         "JOIN drive_versions v ON v.version_id=s.version_id AND v.file_id=d.file_id "
@@ -250,17 +297,23 @@ def next_notes_source(db: sqlite3.Connection, artifact_id: str, owner: str, orig
         "AND NOT EXISTS (SELECT 1 FROM review_operations o WHERE o.artifact_id=a.id AND o.confirmed_at IS NOT NULL "
         "AND o.operation_key='notes-' || s.request_id) "
         f"AND s.sequence<COALESCE(({_FIRST_PENDING_CLOSE}), 9223372036854775807) "
-        "ORDER BY s.sequence LIMIT 1", (artifact_id, owner),
+        "ORDER BY s.sequence LIMIT 1",
+        (artifact_id, owner),
     ).fetchone()
     if row is None:
         return None
     request, version, threads = row
-    return {"id": request, "version_id": version, "version_url": f"{origin}/a/{artifact_id}/versions/{version}",
-            "threads": json.loads(threads)}
+    return {
+        "id": request,
+        "version_id": version,
+        "version_url": f"{origin}/a/{artifact_id}/versions/{version}",
+        "threads": json.loads(threads),
+    }
 
 
-def close_source(db: sqlite3.Connection, artifact_id: str, owner: str, origin: str,
-                 closure_id: str | None = None) -> dict | None:
+def close_source(
+    db: sqlite3.Connection, artifact_id: str, owner: str, origin: str, closure_id: str | None = None
+) -> dict | None:
     """Return one review cycle, preferring the oldest unrecorded close."""
     rows = db.execute(
         "WITH chosen AS (SELECT c.* FROM review_submissions c "
@@ -287,6 +340,12 @@ def close_source(db: sqlite3.Connection, artifact_id: str, owner: str, origin: s
     if final_version not in collected:
         return None
     base = f"{origin}/a/{artifact_id}/versions"
-    return {"id": closing_id, "closed_at": closed_at, "final_version_id": final_version,
-            "versions": [{"version_id": version_id, "version_url": f"{base}/{version_id}",
-                          "threads": sorted(threads)} for version_id, threads in collected.items()]}
+    return {
+        "id": closing_id,
+        "closed_at": closed_at,
+        "final_version_id": final_version,
+        "versions": [
+            {"version_id": version_id, "version_url": f"{base}/{version_id}", "threads": sorted(threads)}
+            for version_id, threads in collected.items()
+        ],
+    }

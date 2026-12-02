@@ -30,9 +30,7 @@ class AtomicDocs(AppendingTransport):
         if path == "/v1/documents/doc" and method == "GET" and self.compacted is not None:
             if self.unavailable_after_write:
                 raise requests.Timeout("private read error")
-            assert kwargs["params"]["fields"] == (
-                "revisionId,tabs(tabProperties(tabId),childTabs,documentTab)"
-            )
+            assert kwargs["params"]["fields"] == ("revisionId,tabs(tabProperties(tabId),childTabs,documentTab)")
             data = model_document(self.compacted)
             if self.tamper:
                 cell = table(data)["tableRows"][1]["tableCells"][2]
@@ -42,8 +40,11 @@ class AtomicDocs(AppendingTransport):
             self.calls.append((method, url, kwargs))
             self.responses.append(response)
             return response
-        if (path == "/v1/documents/doc:batchUpdate" and method == "POST"
-                and any("insertTable" in r for r in kwargs["json"]["requests"])):
+        if (
+            path == "/v1/documents/doc:batchUpdate"
+            and method == "POST"
+            and any("insertTable" in r for r in kwargs["json"]["requests"])
+        ):
             assert kwargs["stream"] and not kwargs["allow_redirects"]
             self.calls.append((method, url, kwargs))
             self.compact_posts += 1
@@ -70,8 +71,7 @@ def setup_doc():
     report = DocsReport.for_folder(fake, "folder", public_url="https://app.example")
     expected = []
     for i, row in enumerate(ROWS):
-        item = ReportRound(f"r{i}", row.version_url, "Цель 😀\nmore", row.decision,
-                           row.reason, "open\nitem")
+        item = ReportRound(f"r{i}", row.version_url, "Цель 😀\nmore", row.decision, row.reason, "open\nitem")
         expected.append(expected_from_render(report.render_round(ARTIFACT, item)))
         assert report.append("doc", ARTIFACT, item)
     fake.calls.clear()
@@ -79,14 +79,22 @@ def setup_doc():
 
 
 def run(report, expected, before_write):
-    return compact_report(report, "doc", ARTIFACT, expected_rounds=expected,
-                          operation_key="close1", summary=SUMMARY, rows=ROWS,
-                          before_write=before_write)
+    return compact_report(
+        report,
+        "doc",
+        ARTIFACT,
+        expected_rounds=expected,
+        operation_key="close1",
+        summary=SUMMARY,
+        rows=ROWS,
+        before_write=before_write,
+    )
 
 
 def verify(report, tab_id):
-    return verify_compacted_report(report, "doc", ARTIFACT, tab_id=tab_id, operation_key="close1",
-                                   summary=SUMMARY, rows=ROWS)
+    return verify_compacted_report(
+        report, "doc", ARTIFACT, tab_id=tab_id, operation_key="close1", summary=SUMMARY, rows=ROWS
+    )
 
 
 def test_explicit_dispatch_once_and_verify_exact_result():
@@ -104,8 +112,10 @@ def test_explicit_dispatch_once_and_verify_exact_result():
 def test_stale_revision_is_unresolved_and_original_remains_intact():
     fake, report, expected = setup_doc()
     original = fake.text
+
     def competing_change(tab):
         fake.revision += 1
+
     with pytest.raises(CompactionUnresolved):
         run(report, expected, competing_change)
     assert fake.compact_posts == 1 and fake.compacted is None and fake.text == original
@@ -113,8 +123,10 @@ def test_stale_revision_is_unresolved_and_original_remains_intact():
 
 def test_claim_denied_before_post_and_no_claim_is_rejected():
     fake, report, expected = setup_doc()
+
     def deny(tab):
         raise RuntimeError("claim denied")
+
     with pytest.raises(RuntimeError, match="claim denied"):
         run(report, expected, deny)
     with pytest.raises(ValueError, match="claim required"):
@@ -162,8 +174,7 @@ def test_bad_tag_and_untrusted_source_fail_before_claim_or_post():
     assert not any("/v1/documents/" in call[1] for call in fake.calls)
     fake.bad_tag = False
     with pytest.raises(ReportConflict):
-        run(report, (replace(expected[0], digest="0" * 64), expected[1]),
-            lambda tab: claims.append(tab))
+        run(report, (replace(expected[0], digest="0" * 64), expected[1]), lambda tab: claims.append(tab))
     assert claims == [] and fake.compact_posts == 0
 
 

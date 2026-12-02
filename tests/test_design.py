@@ -38,8 +38,7 @@ def mini(tmp_path: Path, css: str = "", ui: str = "", svg: bool = True, **files:
     d = tmp_path / "docs" / "design"
     (d / "icons").mkdir(parents=True)
     (d / "tokens.md").write_text(
-        "| `--fg` | `#1d1d1f` | `rgb(0 0 0 / 0.25)` | `rgba(0,0,0,.5)` | `#f00` |"
-        " `hsl(120, 50%, 50%, .5)` |\n"
+        "| `--fg` | `#1d1d1f` | `rgb(0 0 0 / 0.25)` | `rgba(0,0,0,.5)` | `#f00` | `hsl(120, 50%, 50%, .5)` |\n"
     )
     (d / "tone-of-voice.md").write_text(
         '| Concept | Avoid |\n| --- | --- |\n| file | `artifact` · "with the agent" |\n'
@@ -117,9 +116,7 @@ def test_svg_not_in_icons_md(tmp_path):
 def test_icon_path_percent_encoded(tmp_path):
     root = mini(tmp_path)
     (root / "docs/design/icons/my icon.svg").write_text("<svg/>")
-    (root / "docs/design/icons.md").write_text(
-        "![star](icons/star.svg) ![mine](icons/my%20icon.svg)\n"
-    )
+    (root / "docs/design/icons.md").write_text("![star](icons/star.svg) ![mine](icons/my%20icon.svg)\n")
     r = check(root)
     assert r.returncode == 0, r.stdout + r.stderr
 

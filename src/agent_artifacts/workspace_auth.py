@@ -29,7 +29,11 @@ from . import pages
 from .config import WorkspaceConfig
 from .drive_grants import DriveGrantStoreError, WorkspaceDriveGrants
 from .google_oidc import (
-    CALLBACK_PATH, GoogleIdentity, GoogleOIDC, GoogleOIDCError, GoogleOIDCFailure,
+    CALLBACK_PATH,
+    GoogleIdentity,
+    GoogleOIDC,
+    GoogleOIDCError,
+    GoogleOIDCFailure,
 )
 from .store import ID_RE, TOKEN_RE
 
@@ -41,11 +45,9 @@ LOGIN_TTL = 300
 SESSION_TTL = 72 * 60 * 60
 _LEGACY_SESSION_TTL = 8 * 60 * 60
 _RANDOM = re.compile(r"[A-Za-z0-9_-]{43}")
-_MAIN_RETURN = re.compile(
-    rf"(?:/|/a/{ID_RE}(?:/versions/{ID_RE})?(?:/(?:raw|download))?|/p/{ID_RE}|/join/{TOKEN_RE})"
-)
+_MAIN_RETURN = re.compile(rf"(?:/|/a/{ID_RE}(?:/versions/{ID_RE})?(?:/(?:raw|download))?|/p/{ID_RE}|/join/{TOKEN_RE})")
 _RAW_RETURN = re.compile(rf"/a/{ID_RE}/raw")
-ACCOUNT_ENTRY_PATHS = frozenset(("/account", "/account/claim"))
+ACCOUNT_ENTRY_PATHS = frozenset(("/account", "/account/claim", "/account/agents/connect"))
 _AUTH_HEADERS = {"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"}
 _DRIVE_LOGIN = "wdrive."
 _DRIVE_RENEW = "wdrive-renew."
@@ -58,12 +60,16 @@ def same_origin(value: str, configured: str) -> bool:
     try:
         received, expected = urlsplit(value), urlsplit(configured)
         received_port, expected_port = received.port, expected.port
-        return (received.scheme == expected.scheme == "https" and bool(received.hostname)
-                and received.hostname == expected.hostname and received.path == ""
-                and not received.query and not received.fragment
-                and not received.netloc.endswith(":")
-                and (443 if received_port is None else received_port)
-                == (443 if expected_port is None else expected_port))
+        return (
+            received.scheme == expected.scheme == "https"
+            and bool(received.hostname)
+            and received.hostname == expected.hostname
+            and received.path == ""
+            and not received.query
+            and not received.fragment
+            and not received.netloc.endswith(":")
+            and (443 if received_port is None else received_port) == (443 if expected_port is None else expected_port)
+        )
     except ValueError:
         return False
 
@@ -86,8 +92,7 @@ def _response(status: int, message: str) -> Response:
 
 
 def _cookie(response: Response, name: str, value: str, ttl: int) -> None:
-    response.set_cookie(name, value, max_age=ttl, path="/", secure=True, httponly=True,
-                        samesite="lax")
+    response.set_cookie(name, value, max_age=ttl, path="/", secure=True, httponly=True, samesite="lax")
 
 
 def _clear_cookie(response: Response, name: str) -> None:
@@ -111,8 +116,7 @@ class WorkspaceDevice:
 class WorkspaceAuthStore:
     """A separate SQLite database, created only when Workspace is enabled."""
 
-    def __init__(self, path: Path, policy: WorkspaceConfig, *,
-                 clock: Callable[[], float] = time.time) -> None:
+    def __init__(self, path: Path, policy: WorkspaceConfig, *, clock: Callable[[], float] = time.time) -> None:
         self.path = path
         self.clock = clock
         self.hosted_domain = policy.hosted_domain
@@ -139,8 +143,7 @@ class WorkspaceAuthStore:
             """)
 
     def _hash(self, value: str) -> str:
-        return hashlib.sha256(b"workspace-policy-v1\0" + self.policy_namespace
-                              + value.encode("ascii")).hexdigest()
+        return hashlib.sha256(b"workspace-policy-v1\0" + self.policy_namespace + value.encode("ascii")).hexdigest()
 
     @contextmanager
     def _db(self) -> Iterator[sqlite3.Connection]:
@@ -152,15 +155,15 @@ class WorkspaceAuthStore:
         finally:
             db.close()
 
-    def begin(self, state: str, browser: str, origin: str, nonce: str, verifier: str,
-              destination: str) -> None:
+    def begin(self, state: str, browser: str, origin: str, nonce: str, verifier: str, destination: str) -> None:
         now = self.clock()
         with self._db() as db:
             db.execute("DELETE FROM login_attempts WHERE expires <= ?", (now,))
             db.execute("DELETE FROM sessions WHERE expires <= ?", (now,))
-            db.execute("INSERT INTO login_attempts VALUES (?, ?, ?, ?, ?, ?, ?)",
-                       (self._hash(state), self._hash(browser), origin, nonce, verifier,
-                        destination, now + LOGIN_TTL))
+            db.execute(
+                "INSERT INTO login_attempts VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (self._hash(state), self._hash(browser), origin, nonce, verifier, destination, now + LOGIN_TTL),
+            )
 
     def consume(self, state: str, browser: str, origin: str) -> tuple[str, str, str] | None:
         # DELETE RETURNING makes concurrent callbacks one-use, before any network call.
@@ -177,25 +180,24 @@ class WorkspaceAuthStore:
         token_hash = self._hash(token)
         now = self.clock()
         with self._db() as db:
-            db.execute("INSERT INTO sessions VALUES (?, ?, ?, ?, ?, ?)",
-                       (token_hash, origin, identity.subject, identity.email, identity.name,
-                        now + SESSION_TTL))
+            db.execute(
+                "INSERT INTO sessions VALUES (?, ?, ?, ?, ?, ?)",
+                (token_hash, origin, identity.subject, identity.email, identity.name, now + SESSION_TTL),
+            )
             db.execute("INSERT INTO session_issued VALUES (?, ?)", (token_hash, now))
         return token
 
     def identity(self, token: str, origin: str) -> GoogleIdentity | None:
         with self._db() as db:
             row = db.execute(
-                "SELECT subject, email, name FROM sessions "
-                "WHERE token_hash = ? AND origin = ? AND expires > ?",
+                "SELECT subject, email, name FROM sessions WHERE token_hash = ? AND origin = ? AND expires > ?",
                 (self._hash(token), origin, self.clock()),
             ).fetchone()
         return GoogleIdentity(*row) if row else None
 
     def logout(self, token: str, origin: str) -> None:
         with self._db() as db:
-            db.execute("DELETE FROM sessions WHERE token_hash = ? AND origin = ?",
-                       (self._hash(token), origin))
+            db.execute("DELETE FROM sessions WHERE token_hash = ? AND origin = ?", (self._hash(token), origin))
 
     def devices(self, token: str, origin: str, subject: str) -> list[WorkspaceDevice]:
         current = self._hash(token)
@@ -214,14 +216,17 @@ class WorkspaceAuthStore:
         current = self._hash(token)
         now = self.clock()
         with self._db() as db:
-            rows = db.execute("SELECT token_hash FROM sessions WHERE origin = ? AND subject = ? AND expires > ?",
-                              (origin, subject, now)).fetchall()
+            rows = db.execute(
+                "SELECT token_hash FROM sessions WHERE origin = ? AND subject = ? AND expires > ?",
+                (origin, subject, now),
+            ).fetchall()
             target = next((key for (key,) in rows if _device_id(key) == device_id), None)
             if target is None:
                 return None
             removed = db.execute(
                 "DELETE FROM sessions WHERE token_hash = ? AND origin = ? AND subject = ? AND expires > ? "
-                "AND EXISTS (SELECT 1 FROM sessions WHERE token_hash = ? AND origin = ? AND subject = ? AND expires > ?)",
+                "AND EXISTS (SELECT 1 FROM sessions "
+                "WHERE token_hash = ? AND origin = ? AND subject = ? AND expires > ?)",
                 (target, origin, subject, now, current, origin, subject, now),
             ).rowcount
         return (target == current) if removed else None
@@ -230,9 +235,16 @@ class WorkspaceAuthStore:
 class WorkspaceAuth:
     """Endpoints and session lookup for exactly one configured origin."""
 
-    def __init__(self, store: WorkspaceAuthStore, oidc: GoogleOIDC, *, origin: str,
-                 raw: bool = False, accounts: bool = False,
-                 drive_grants: WorkspaceDriveGrants | None = None) -> None:
+    def __init__(
+        self,
+        store: WorkspaceAuthStore,
+        oidc: GoogleOIDC,
+        *,
+        origin: str,
+        raw: bool = False,
+        accounts: bool = False,
+        drive_grants: WorkspaceDriveGrants | None = None,
+    ) -> None:
         if raw and drive_grants is not None:
             raise ValueError("the raw origin cannot request Drive grants")
         self.store = store
@@ -247,8 +259,9 @@ class WorkspaceAuth:
 
     def _destination(self, value: str) -> bool:
         pattern = _RAW_RETURN if self.raw else _MAIN_RETURN
-        return bool(len(value) <= 256 and (pattern.fullmatch(value)
-                    or (self.accounts and value in ACCOUNT_ENTRY_PATHS)))
+        return bool(
+            len(value) <= 256 and (pattern.fullmatch(value) or (self.accounts and value in ACCOUNT_ENTRY_PATHS))
+        )
 
     async def sign_in(self, request: Request) -> Response:
         path = request.url.path
@@ -260,16 +273,22 @@ class WorkspaceAuth:
         if identity and destination != "/":
             return RedirectResponse(destination, status_code=303, headers=_AUTH_HEADERS)
         if identity:
-            return pages.sign_in_page(self.store.hosted_domain, destination, email=identity.email,
-                                      title="Signed in", account_mode=self.accounts)
+            return pages.sign_in_page(
+                self.store.hosted_domain,
+                destination,
+                email=identity.email,
+                title="Signed in",
+                account_mode=self.accounts,
+            )
         title = "Signed out" if path == "/auth/signed-out" else "Sign in"
         return pages.sign_in_page(self.store.hosted_domain, destination, title=title, account_mode=self.accounts)
 
     def _sign_in_failed(self, status: int, destination: str = "/") -> Response:
         if self.raw:
             return _response(status, "Login failed" if status == 401 else "Invalid login")
-        return pages.sign_in_page(self.store.hosted_domain, destination, title="Could not sign in",
-                                  status=status, account_mode=self.accounts)
+        return pages.sign_in_page(
+            self.store.hosted_domain, destination, title="Could not sign in", status=status, account_mode=self.accounts
+        )
 
     async def drive_access(self, request: Request) -> Response:
         values = request.query_params.getlist("return")
@@ -280,8 +299,14 @@ class WorkspaceAuth:
         return self._drive_consent_page(values[0], 403, "Google Drive access needed")
 
     def _drive_consent_page(self, destination: str, status: int, title: str) -> HTMLResponse:
-        return pages.sign_in_page(self.store.hosted_domain, destination, title=title, status=status,
-                                  account_mode=self.accounts, drive_consent=True)
+        return pages.sign_in_page(
+            self.store.hosted_domain,
+            destination,
+            title=title,
+            status=status,
+            account_mode=self.accounts,
+            drive_consent=True,
+        )
 
     async def login(self, request: Request) -> Response:
         values = request.query_params.getlist("return")
@@ -299,8 +324,13 @@ class WorkspaceAuth:
         challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode("ascii")).digest())
         await run_in_threadpool(self.store.begin, bound_state, browser, self.origin, nonce, verifier, values[0])
         options = {"drive": True} if self.drive_grants is not None else {}
-        url = self.oidc.authorization_url(redirect_uri=self.callback_uri, state=state, nonce=nonce,
-                                          code_challenge=challenge.rstrip(b"=").decode("ascii"), **options)
+        url = self.oidc.authorization_url(
+            redirect_uri=self.callback_uri,
+            state=state,
+            nonce=nonce,
+            code_challenge=challenge.rstrip(b"=").decode("ascii"),
+            **options,
+        )
         response = RedirectResponse(url, status_code=303, headers=_AUTH_HEADERS)
         _cookie(response, LOGIN_COOKIE, browser, LOGIN_TTL)
         return response
@@ -309,13 +339,14 @@ class WorkspaceAuth:
         started = time.monotonic()
         renew = False
 
-        def fail(status: int, reason: LiteralString | GoogleOIDCFailure,
-                 destination: str | None = None) -> Response:
+        def fail(status: int, reason: LiteralString | GoogleOIDCFailure, destination: str | None = None) -> Response:
             # Labels and timing only: never log request data or provider errors.
-            log.warning("Workspace sign-in failed: %s (%d ms)", reason,
-                        round((time.monotonic() - started) * 1000))
-            response = (self._drive_consent_page(destination, status, "Could not authorize Google Drive")
-                        if renew and destination is not None else self._sign_in_failed(status, destination or "/"))
+            log.warning("Workspace sign-in failed: %s (%d ms)", reason, round((time.monotonic() - started) * 1000))
+            response = (
+                self._drive_consent_page(destination, status, "Could not authorize Google Drive")
+                if renew and destination is not None
+                else self._sign_in_failed(status, destination or "/")
+            )
             if destination is not None:
                 _clear_cookie(response, LOGIN_COOKIE)
             return response
@@ -329,7 +360,7 @@ class WorkspaceAuth:
         state = states[0]
         renew = state.startswith(_DRIVE_RENEW)
         prefix = _DRIVE_RENEW if renew else _DRIVE_LOGIN if state.startswith(_DRIVE_LOGIN) else ""
-        if not _valid_token(state[len(prefix):]) or bool(prefix) != (self.drive_grants is not None):
+        if not _valid_token(state[len(prefix) :]) or bool(prefix) != (self.drive_grants is not None):
             return fail(400, "callback_state_invalid")
         if not _valid_token(browser):
             return fail(400, "callback_browser_cookie_missing_or_invalid")
@@ -349,8 +380,7 @@ class WorkspaceAuth:
             if errors[0] == "access_denied":
                 return fail(400, "google_access_denied", destination)
             return fail(400, "google_authorization_error", destination)
-        callback = {"code": codes[0], "redirect_uri": self.callback_uri,
-                    "code_verifier": verifier, "nonce": nonce}
+        callback = {"code": codes[0], "redirect_uri": self.callback_uri, "code_verifier": verifier, "nonce": nonce}
         try:
             if self.drive_grants is None:
                 identity = await run_in_threadpool(self.oidc.exchange, **callback)
@@ -408,8 +438,10 @@ class WorkspaceAuth:
         token = request.cookies.get(SESSION_COOKIE)
         if _valid_token(token):
             await run_in_threadpool(self.store.logout, token, self.origin)
-        response = (RedirectResponse("/auth/signed-out", status_code=303, headers=_AUTH_HEADERS)
-                    if not self.raw and request.query_params.getlist("view") == ["sign-in"]
-                    else _response(204, ""))
+        response = (
+            RedirectResponse("/auth/signed-out", status_code=303, headers=_AUTH_HEADERS)
+            if not self.raw and request.query_params.getlist("view") == ["sign-in"]
+            else _response(204, "")
+        )
         _clear_cookie(response, SESSION_COOKIE)
         return response

@@ -1,4 +1,5 @@
 """Pin a Workspace Drive destination before any app-managed remote write."""
+
 from __future__ import annotations
 
 import hashlib
@@ -21,8 +22,17 @@ CREATE TABLE drive_destination (
 # A reserved folder ID or an unresolved create is not proof that nothing
 # happened remotely. Refuse to adopt old metadata based on current env values.
 _EVIDENCE = (
-    "drive_refs", "drive_versions", "drive_attempts", "drive_folders", "drive_names",
-    "review_documents", "review_operations", "drive_renames", "drive_project_renames", "review_submissions", "drive_moves",
+    "drive_refs",
+    "drive_versions",
+    "drive_attempts",
+    "drive_folders",
+    "drive_names",
+    "review_documents",
+    "review_operations",
+    "drive_renames",
+    "drive_project_renames",
+    "review_submissions",
+    "drive_moves",
 )
 
 
@@ -52,13 +62,19 @@ class DriveDestinationStore:
 
     @staticmethod
     def _check(db, expected: DriveDestination | None) -> bool:
-        row = db.execute("SELECT folder_id, folder_kind, origin, policy_hash FROM drive_destination WHERE singleton=1").fetchone()
+        row = db.execute(
+            "SELECT folder_id, folder_kind, origin, policy_hash FROM drive_destination WHERE singleton=1"
+        ).fetchone()
         if row is not None:
             if expected is None or DriveDestination(*row) != expected:
-                raise DriveDestinationError("Drive destination does not match the database; restore the original settings or verify a migration")
+                raise DriveDestinationError(
+                    "Drive destination does not match the database; restore the original settings or verify a migration"
+                )
             return True
-        if expected is not None and any(db.execute(f"SELECT 1 FROM {name} LIMIT 1").fetchone()  # noqa: S608 (fixed tables)
-                                        for name in _EVIDENCE):
+        if expected is not None and any(
+            db.execute(f"SELECT 1 FROM {name} LIMIT 1").fetchone()  # noqa: S608 (fixed tables)
+            for name in _EVIDENCE
+        ):
             raise DriveDestinationError("unbound Drive data requires verification before enabling a destination")
         return False
 

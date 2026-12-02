@@ -22,8 +22,7 @@ class LayoutDrive:
     def __init__(self, folder_kind="shared-drive", *, root="root"):
         self.folder_kind = folder_kind
         self.root = root
-        self.entries = {root: {"id": root, "mimeType": FOLDER},
-                        "drive": {"id": "drive", "mimeType": FOLDER}}
+        self.entries = {root: {"id": root, "mimeType": FOLDER}, "drive": {"id": "drive", "mimeType": FOLDER}}
         self.revisions = {}
         self.next_id = 0
         self.folder_posts = 0
@@ -70,10 +69,14 @@ class LayoutDrive:
             file_id = meta["id"]
         elif parts[-1] == "revisions":
             assert kw["params"]["fields"] == "nextPageToken,revisions(id,modifiedTime)"
-            return Response(data={
-                "revisions": [{"id": str(i + 1), "modifiedTime": "2025-01-08T15:40:00Z"}
-                              for i, _ in enumerate(self.revisions[parts[-2]])],
-            })
+            return Response(
+                data={
+                    "revisions": [
+                        {"id": str(i + 1), "modifiedTime": "2025-01-08T15:40:00Z"}
+                        for i, _ in enumerate(self.revisions[parts[-2]])
+                    ],
+                }
+            )
         elif "revisions" in parts:
             revisions = self.revisions[parts[-3]]
             index = int(parts[-1]) - 1
@@ -88,10 +91,14 @@ class LayoutDrive:
         if file_id not in self.entries:
             return Response(status=404)
         location = {"driveId": "drive"} if self.folder_kind == "shared-drive" else {}
-        return Response(data={**location, "trashed": False,
-                              "capabilities": {"canEdit": True, "canAddChildren": True,
-                                               "canListChildren": True, "canDownload": True},
-                              **self.entries[file_id]})
+        return Response(
+            data={
+                **location,
+                "trashed": False,
+                "capabilities": {"canEdit": True, "canAddChildren": True, "canListChildren": True, "canDownload": True},
+                **self.entries[file_id],
+            }
+        )
 
 
 @pytest.fixture(params=["shared-drive", "my-drive"])
@@ -101,8 +108,7 @@ def env(tmp_path, monkeypatch, request):
     key = store.add_agent("owner")
     drive = LayoutDrive(request.param)
     config = Config(tmp_path, MAIN, workspace=WorkspaceConfig("client", "fake", "company.example"))
-    storage = DriveStorage(drive, "root", max_bytes=1000, timeout=3, project_layout=True,
-                           folder_kind=request.param)
+    storage = DriveStorage(drive, "root", max_bytes=1000, timeout=3, project_layout=True, folder_kind=request.param)
     with TestClient(create_app(config, store, drive=storage), base_url=MAIN) as browser:
         yield browser, store, drive, {"Authorization": f"Bearer {key}"}
 
@@ -115,12 +121,15 @@ def test_readable_names_projects_sections_and_exact_revisions(env):
     browser, store, drive, key = env
     project = store.add_project("owner", "Пусконаладка")
     duplicate_project = store.add_project("owner", "ПУСКОНАЛАДКА")
-    first = upload(browser, key, "source.html", b"<p>First</p>", title="Экран настройки",
-                   project=project.id, section="UI").json()
-    dup = upload(browser, key, "other.html", b"<p>Second</p>", title="ЭКРАН НАСТРОЙКИ",
-                 project=project.id, section="Notes").json()
-    elsewhere = upload(browser, key, "source.html", b"<p>Elsewhere</p>", title="Экран настройки",
-                       project=duplicate_project.id).json()
+    first = upload(
+        browser, key, "source.html", b"<p>First</p>", title="Экран настройки", project=project.id, section="UI"
+    ).json()
+    dup = upload(
+        browser, key, "other.html", b"<p>Second</p>", title="ЭКРАН НАСТРОЙКИ", project=project.id, section="Notes"
+    ).json()
+    elsewhere = upload(
+        browser, key, "source.html", b"<p>Elsewhere</p>", title="Экран настройки", project=duplicate_project.id
+    ).json()
     free = upload(browser, key, "notes.md", b"notes", title="Заметки.md").json()
     first_id = ref(store, first)
     one, two, three, four = [drive.entries[ref(store, artifact)] for artifact in (first, dup, elsewhere, free)]
@@ -175,8 +184,7 @@ def test_project_layout_refuses_the_root_of_an_entire_shared_drive():
 @pytest.mark.parametrize(("actual", "configured"), [("my-drive", "shared-drive"), ("shared-drive", "my-drive")])
 def test_project_layout_refuses_mismatched_drive_kind(actual, configured):
     fake = LayoutDrive(actual)
-    storage = DriveStorage(fake, "root", max_bytes=1000, timeout=3,
-                           project_layout=True, folder_kind=configured)
+    storage = DriveStorage(fake, "root", max_bytes=1000, timeout=3, project_layout=True, folder_kind=configured)
     with pytest.raises(DriveAccessError):
         storage.validate_folder()
     assert fake.folder_posts == fake.blob_posts == 0

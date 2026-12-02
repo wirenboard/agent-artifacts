@@ -135,54 +135,82 @@ class ReviewReports:
         ).fetchone()
         if row is None:
             raise ReportNotFound("a live owned Drive artifact in a project is required")
-        if db.execute("SELECT 1 FROM drive_renames WHERE artifact_id=? UNION ALL "
-                      "SELECT 1 FROM drive_moves WHERE artifact_id=?", (artifact_id, artifact_id)).fetchone():
+        if db.execute(
+            "SELECT 1 FROM drive_renames WHERE artifact_id=? UNION ALL SELECT 1 FROM drive_moves WHERE artifact_id=?",
+            (artifact_id, artifact_id),
+        ).fetchone():
             raise ReportPending("Drive rename or move is unresolved")
         return row[0]
 
     @staticmethod
     def _check_threads(db, artifact_id: str, threads: tuple[int, ...]) -> None:
         for n in threads:
-            if db.execute("SELECT 1 FROM comments WHERE artifact_id = ? AND n = ?", (artifact_id, n)).fetchone() is None:
+            if (
+                db.execute("SELECT 1 FROM comments WHERE artifact_id = ? AND n = ?", (artifact_id, n)).fetchone()
+                is None
+            ):
                 raise ValueError("thread reference is not published on this artifact")
 
     @staticmethod
     def _check_version(db, artifact_id: str, file_id: str, version: str) -> None:
-        if db.execute("SELECT 1 FROM drive_versions WHERE artifact_id = ? AND file_id = ? AND version_id = ?",
-                      (artifact_id, file_id, version)).fetchone() is None:
+        if (
+            db.execute(
+                "SELECT 1 FROM drive_versions WHERE artifact_id = ? AND file_id = ? AND version_id = ?",
+                (artifact_id, file_id, version),
+            ).fetchone()
+            is None
+        ):
             raise ReportNotFound("published version not found on this artifact")
 
     def _round_sources(self, db, artifact_id: str, *, before: int | None = None) -> list[dict]:
-        return [json.loads(row[0]) for row in db.execute(
-            "SELECT source FROM review_operations WHERE artifact_id = ? AND kind = 'round' "
-            "AND operation_key NOT LIKE 'notes-%' AND confirmed_at IS NOT NULL "
-            "AND (? IS NULL OR sequence < ?) ORDER BY sequence",
-            (artifact_id, before, before),
-        )]
+        return [
+            json.loads(row[0])
+            for row in db.execute(
+                "SELECT source FROM review_operations WHERE artifact_id = ? AND kind = 'round' "
+                "AND operation_key NOT LIKE 'notes-%' AND confirmed_at IS NOT NULL "
+                "AND (? IS NULL OR sequence < ?) ORDER BY sequence",
+                (artifact_id, before, before),
+            )
+        ]
 
     def _reserve(self, db, artifact_id, owner, file_id, kind, key, payload, source=None) -> ReportTask:
         digest = hashlib.sha256(payload.encode("ascii")).hexdigest()
-        doc = db.execute("SELECT file_id, doc_id FROM review_documents WHERE artifact_id = ?", (artifact_id,)).fetchone()
+        doc = db.execute(
+            "SELECT file_id, doc_id FROM review_documents WHERE artifact_id = ?", (artifact_id,)
+        ).fetchone()
         if doc is not None and doc[0] != file_id:
             raise ReportConflict("report belongs to a different Drive file")
         saved = db.execute(
             "SELECT sequence, kind, payload_hash, confirmed_at FROM review_operations "
-            "WHERE artifact_id = ? AND operation_key = ?", (artifact_id, key),
+            "WHERE artifact_id = ? AND operation_key = ?",
+            (artifact_id, key),
         ).fetchone()
         if saved is not None:
             sequence, mode, known, confirmed = saved
             if mode != kind or known != digest:
                 raise ReportConflict("report key already used with different input")
-            return ReportTask(sequence, artifact_id, owner, file_id, kind, key, digest, payload,
-                              doc[1] if confirmed is not None and doc is not None else None)
-        if db.execute("SELECT 1 FROM review_operations WHERE artifact_id = ? "
-                      "AND (confirmed_at IS NULL OR (kind='close' AND substr(operation_key,1,8)<>'browser-'))",
-                      (artifact_id,)).fetchone():
+            return ReportTask(
+                sequence,
+                artifact_id,
+                owner,
+                file_id,
+                kind,
+                key,
+                digest,
+                payload,
+                doc[1] if confirmed is not None and doc is not None else None,
+            )
+        if db.execute(
+            "SELECT 1 FROM review_operations WHERE artifact_id = ? "
+            "AND (confirmed_at IS NULL OR (kind='close' AND substr(operation_key,1,8)<>'browser-'))",
+            (artifact_id,),
+        ).fetchone():
             raise ReportPending("report has an unresolved operation or is closed")
         if doc is None:
             db.execute("INSERT INTO review_documents (artifact_id, file_id) VALUES (?, ?)", (artifact_id, file_id))
         sequence = db.execute(
-            "INSERT INTO review_operations (artifact_id, operation_key, kind, payload_hash, payload, source, requested_at) "
+            "INSERT INTO review_operations "
+            "(artifact_id, operation_key, kind, payload_hash, payload, source, requested_at) "
             "VALUES (?, ?, ?, ?, ?, ?, ?)",
             (artifact_id, key, kind, digest, payload, source, self.store.clock()),
         ).lastrowid
@@ -199,14 +227,19 @@ class ReviewReports:
 
     @staticmethod
     def _notes_sources(db, artifact_id: str, *, before: int | None = None, after: int = 0) -> list[dict]:
-        return [json.loads(row[0]) for row in db.execute(
-            "SELECT source FROM review_operations WHERE artifact_id=? AND kind='round' "
-            "AND operation_key LIKE 'notes-%' AND confirmed_at IS NOT NULL "
-            "AND sequence>? AND (? IS NULL OR sequence<?) ORDER BY sequence", (artifact_id, after, before, before),
-        )]
+        return [
+            json.loads(row[0])
+            for row in db.execute(
+                "SELECT source FROM review_operations WHERE artifact_id=? AND kind='round' "
+                "AND operation_key LIKE 'notes-%' AND confirmed_at IS NOT NULL "
+                "AND sequence>? AND (? IS NULL OR sequence<?) ORDER BY sequence",
+                (artifact_id, after, before, before),
+            )
+        ]
 
-    def _notes_body(self, artifact_id: str, notes: list[dict], *, summary: str | None = None,
-                    rows: list[dict] | None = None) -> NotesBody:
+    def _notes_body(
+        self, artifact_id: str, notes: list[dict], *, summary: str | None = None, rows: list[dict] | None = None
+    ) -> NotesBody:
         versions: dict[str, list[str]] = {}
         for item in notes:
             versions.setdefault(item["version"], []).append(item["text"])
@@ -228,8 +261,9 @@ class ReviewReports:
         key = "notes-" + request
         with self.store._conn(write=True) as db:
             file_id = self._owned_file(db, artifact_id, owner)
-            known = db.execute("SELECT source FROM review_operations WHERE artifact_id=? AND operation_key=?",
-                               (artifact_id, key)).fetchone()
+            known = db.execute(
+                "SELECT source FROM review_operations WHERE artifact_id=? AND operation_key=?", (artifact_id, key)
+            ).fetchone()
             if known:
                 version = json.loads(known[0])["version"]
             else:
@@ -239,8 +273,11 @@ class ReviewReports:
                 if round_ is None or round_["id"] != request:
                     raise ReportNotFound("no matching pending notes source")
                 version = round_["version_id"]
-                if any(n not in round_["threads"] or read_evidence(db, artifact_id, owner, request, n,
-                                                                  closing=False) is None for n in threads):
+                if any(
+                    n not in round_["threads"]
+                    or read_evidence(db, artifact_id, owner, request, n, closing=False) is None
+                    for n in threads
+                ):
                     raise ValueError("notes reference uncaptured or unavailable evidence")
             self._check_version(db, artifact_id, file_id, version)
             item = {"version": version, "text": summary + ("\n" + thread_line(threads) if threads else "")}
@@ -262,8 +299,14 @@ class ReviewReports:
             raise ValueError("invalid open items")
         if threads:
             items += "\n" + thread_line(threads)
-        candidate = ReportRound(key, f"{self.origin}/a/{artifact_id}/versions/{version}",
-                                fields["goal"], fields["decision"], fields["reasons"], items)
+        candidate = ReportRound(
+            key,
+            f"{self.origin}/a/{artifact_id}/versions/{version}",
+            fields["goal"],
+            fields["decision"],
+            fields["reasons"],
+            items,
+        )
         rendered = DocsReport.render_for(self.origin, artifact_id, candidate)
         expected = asdict(rendered)
         del expected["text"]
@@ -275,10 +318,13 @@ class ReviewReports:
             self._reject_manual_after_closure(db, artifact_id)
             self._check_version(db, artifact_id, file_id, version)
             self._check_threads(db, artifact_id, threads)
-            if (len(self._round_sources(db, artifact_id)) >= _MAX_ROUNDS and not db.execute(
-                "SELECT 1 FROM review_operations WHERE artifact_id = ? AND operation_key = ?",
-                (artifact_id, key),
-            ).fetchone()):
+            if (
+                len(self._round_sources(db, artifact_id)) >= _MAX_ROUNDS
+                and not db.execute(
+                    "SELECT 1 FROM review_operations WHERE artifact_id = ? AND operation_key = ?",
+                    (artifact_id, key),
+                ).fetchone()
+            ):
                 raise ReportLimitError("report has too many rounds")
             return self._reserve(db, artifact_id, owner, file_id, "round", key, payload, source)
 
@@ -297,8 +343,9 @@ class ReviewReports:
             if not sources:
                 raise ReportNotFound("no confirmed report rounds")
             versions = {source["version"]: source["expected"]["version_url"] for source in sources}
-            if (set(versions) != set(choices) or any(url != f"{self.origin}/a/{artifact_id}/versions/{version}"
-                                                   for version, url in versions.items())):
+            if set(versions) != set(choices) or any(
+                url != f"{self.origin}/a/{artifact_id}/versions/{version}" for version, url in versions.items()
+            ):
                 raise ValueError("closure rows must keep every published version on the app origin")
             for version in versions:
                 self._check_version(db, artifact_id, file_id, version)
@@ -309,8 +356,9 @@ class ReviewReports:
 
     @staticmethod
     def _reject_manual_on_living(db, artifact_id: str) -> None:
-        if db.execute("SELECT 1 FROM review_operations WHERE artifact_id=? AND operation_key LIKE 'notes-%'",
-                      (artifact_id,)).fetchone():
+        if db.execute(
+            "SELECT 1 FROM review_operations WHERE artifact_id=? AND operation_key LIKE 'notes-%'", (artifact_id,)
+        ).fetchone():
             raise ReportConflict("living review notes require their recorded source")
 
     @staticmethod
@@ -327,8 +375,10 @@ class ReviewReports:
         key = "browser-" + closure_id
         with self.store._conn(write=True) as db:
             file_id = self._owned_file(db, artifact_id, owner)
-            known = db.execute("SELECT sequence,confirmed_at FROM review_operations "
-                               "WHERE artifact_id=? AND operation_key=?", (artifact_id, key)).fetchone()
+            known = db.execute(
+                "SELECT sequence,confirmed_at FROM review_operations WHERE artifact_id=? AND operation_key=?",
+                (artifact_id, key),
+            ).fetchone()
             closure = close_source(db, artifact_id, owner, self.origin, closure_id if known else None)
             if closure is None or closure["id"] != closure_id:
                 raise ReportNotFound("no matching browser closure")
@@ -341,8 +391,11 @@ class ReviewReports:
             if any(n not in evidence for n in threads):
                 raise ValueError("evidence was not part of the closing review")
             self._check_threads(db, artifact_id, threads)
-            if db.execute("SELECT 1 FROM review_operations WHERE artifact_id=? AND kind='round' "
-                          "AND operation_key NOT LIKE 'notes-%' LIMIT 1", (artifact_id,)).fetchone():
+            if db.execute(
+                "SELECT 1 FROM review_operations WHERE artifact_id=? AND kind='round' "
+                "AND operation_key NOT LIKE 'notes-%' LIMIT 1",
+                (artifact_id,),
+            ).fetchone():
                 raise ReportConflict("report has older manual rounds; cannot replace them as a new blank Doc")
             rows = tuple(CompactionRow(url, *choices[v]) for v, url in versions.items())
             rows_json = [asdict(row) for row in rows]
@@ -350,8 +403,10 @@ class ReviewReports:
             before = known[0] if known else None
             history = self._previous_close(db, artifact_id, before)
             previous = self._notes_sources(db, artifact_id, before=before, after=history[0] if history else 0)
-            queued = db.execute("SELECT 1 FROM review_finish_requests WHERE artifact_id=? AND request_id=? "
-                                "AND state='published'", (artifact_id, closure_id)).fetchone()
+            queued = db.execute(
+                "SELECT 1 FROM review_finish_requests WHERE artifact_id=? AND request_id=? AND state='published'",
+                (artifact_id, closure_id),
+            ).fetchone()
             if history or previous or queued:
                 self._notes_body(artifact_id, previous, summary=summary, rows=rows_json)
                 full["living"] = True
@@ -392,8 +447,11 @@ class ReviewReports:
                     raise ReportPending("report create already dispatched")
                 db.execute("UPDATE review_documents SET create_sent = 1 WHERE artifact_id = ?", (task.artifact_id,))
 
-        doc = (report.lookup(task.artifact_id) if state.create_sent else
-               report.create(task.artifact_id, claim=task.sequence, before_create=before_create))
+        doc = (
+            report.lookup(task.artifact_id)
+            if state.create_sent
+            else report.create(task.artifact_id, claim=task.sequence, before_create=before_create)
+        )
         if doc is None:
             raise ReportPending("report creation has not been confirmed")
         with self.store._conn(write=True) as db:
@@ -417,14 +475,20 @@ class ReviewReports:
             if state.presentation is None:
                 if state.sent or state.confirmed:
                     raise ReportConflict("report has no trusted blank presentation")
-                db.execute("UPDATE review_documents SET presentation = ? WHERE artifact_id = ?",
-                           (value, task.artifact_id))
+                db.execute(
+                    "UPDATE review_documents SET presentation = ? WHERE artifact_id = ?", (value, task.artifact_id)
+                )
 
     def _claim(self, task: ReportTask, doc: str, baseline: ReportPresentation, *, tab: str | None = None) -> None:
         with self.store._conn(write=True) as db:
             state = self._state(db, task)
-            if (state.confirmed or state.sent or state.doc_id != doc or state.presentation != _json(asdict(baseline))
-                    or (tab is not None and baseline.tab_id != tab)):
+            if (
+                state.confirmed
+                or state.sent
+                or state.doc_id != doc
+                or state.presentation != _json(asdict(baseline))
+                or (tab is not None and baseline.tab_id != tab)
+            ):
                 raise ReportPending("report operation already dispatched or changed")
             db.execute("UPDATE review_operations SET sent = 1 WHERE sequence = ?", (task.sequence,))
 
@@ -432,8 +496,9 @@ class ReviewReports:
         with self.store._conn() as db:
             state = self._state(db, task)
             previous = self._round_sources(db, task.artifact_id, before=task.sequence)
-            candidate, = db.execute("SELECT source FROM review_operations WHERE sequence = ?",
-                                    (task.sequence,)).fetchone()
+            (candidate,) = db.execute(
+                "SELECT source FROM review_operations WHERE sequence = ?", (task.sequence,)
+            ).fetchone()
         expected = tuple(ExpectedReportRound(**item["expected"]) for item in previous)
         newest = ExpectedReportRound(**json.loads(candidate)["expected"])
         baseline = ReportPresentation(**json.loads(state.presentation)) if state.presentation else None
@@ -444,15 +509,21 @@ class ReviewReports:
             if expected:
                 if baseline is None:
                     raise ReportConflict("report has no trusted blank presentation")
-                verified = read_report_source(report, doc, task.artifact_id, expected_rounds=expected,
-                                              presentation=baseline)
+                verified = read_report_source(
+                    report, doc, task.artifact_id, expected_rounds=expected, presentation=baseline
+                )
                 revision = verified.revision_id
             else:
                 blank, revision = read_blank_report(report, doc, task.artifact_id)
                 self._remember_presentation(task, doc, blank)
                 baseline = blank
-            if not report.append(doc, task.artifact_id, ReportRound(**inputs["candidate"]),
-                                 expected_revision=revision, before_write=lambda: self._claim(task, doc, baseline)):
+            if not report.append(
+                doc,
+                task.artifact_id,
+                ReportRound(**inputs["candidate"]),
+                expected_revision=revision,
+                before_write=lambda: self._claim(task, doc, baseline),
+            ):
                 raise ReportConflict("unclaimed round already present")
         # A text marker alone does not establish that the hyperlink was written.
         read_report_source(report, doc, task.artifact_id, expected_rounds=(*expected, newest), presentation=baseline)
@@ -470,8 +541,14 @@ class ReviewReports:
         if state.sent:
             verify_compacted_report(report, doc, task.artifact_id, tab_id=baseline.tab_id, **args)
         else:
-            compact_report(report, doc, task.artifact_id, expected_rounds=expected,
-                           before_write=lambda tab: self._claim(task, doc, baseline, tab=tab), **args)
+            compact_report(
+                report,
+                doc,
+                task.artifact_id,
+                expected_rounds=expected,
+                before_write=lambda tab: self._claim(task, doc, baseline, tab=tab),
+                **args,
+            )
 
     def _final(self, report: DocsReport, task: ReportTask, doc: str, inputs: dict, state: _State) -> None:
         rows = tuple(CompactionRow(**row) for row in inputs["rows"])
@@ -480,17 +557,24 @@ class ReviewReports:
             if state.presentation is None:
                 raise ReportConflict("report has no trusted blank presentation")
             baseline = ReportPresentation(**json.loads(state.presentation))
-            verify_compacted_report(report, doc, task.artifact_id, tab_id=baseline.tab_id,
-                                    presentation=baseline, **args)
+            verify_compacted_report(
+                report, doc, task.artifact_id, tab_id=baseline.tab_id, presentation=baseline, **args
+            )
             return
         baseline, revision = read_blank_report(report, doc, task.artifact_id)
         self._remember_presentation(task, doc, baseline)
         snapshot = _blank_snapshot(doc, task.artifact_id, baseline.tab_id, revision, rows)
-        dispatch_verified(report, snapshot, presentation=baseline,
-                          before_write=lambda tab: self._claim(task, doc, baseline, tab=tab), **args)
+        dispatch_verified(
+            report,
+            snapshot,
+            presentation=baseline,
+            before_write=lambda tab: self._claim(task, doc, baseline, tab=tab),
+            **args,
+        )
 
-    def _historical_notes(self, report: DocsReport, task: ReportTask, doc: str, history: tuple,
-                          start: ReportPresentation | None) -> NotesBody:
+    def _historical_notes(
+        self, report: DocsReport, task: ReportTask, doc: str, history: tuple, start: ReportPresentation | None
+    ) -> NotesBody:
         sequence, source = history
         if source is not None:
             saved = json.loads(source)
@@ -504,8 +588,7 @@ class ReviewReports:
         encoded = _json(asdict(body))
         with self.store._conn(write=True) as db:
             self._state(db, task)
-            db.execute("UPDATE review_operations SET source=? WHERE sequence=? AND source IS NULL",
-                       (encoded, sequence))
+            db.execute("UPDATE review_operations SET source=? WHERE sequence=? AND source IS NULL", (encoded, sequence))
             stored = db.execute("SELECT source FROM review_operations WHERE sequence=?", (sequence,)).fetchone()
             if stored != (encoded,):
                 raise ReportConflict("review history changed while it was being recorded")
@@ -515,8 +598,9 @@ class ReviewReports:
         with self.store._conn() as db:
             state = self._state(db, task)
             history = self._previous_close(db, task.artifact_id, task.sequence)
-            previous = self._notes_sources(db, task.artifact_id, before=task.sequence,
-                                           after=history[0] if history else 0)
+            previous = self._notes_sources(
+                db, task.artifact_id, before=task.sequence, after=history[0] if history else 0
+            )
         start = ReportPresentation(**json.loads(state.presentation)) if state.presentation else None
         prefix = self._historical_notes(report, task, doc, history, start) if history else None
 
@@ -525,9 +609,10 @@ class ReviewReports:
                 return body
             text = prefix.text + "\n\n"
             offset = len(text.encode("utf-16-le")) // 2
-            return NotesBody(text + body.text, prefix.links + tuple(
-                (left + offset, right + offset, link) for left, right, link in body.links
-            ))
+            return NotesBody(
+                text + body.text,
+                prefix.links + tuple((left + offset, right + offset, link) for left, right, link in body.links),
+            )
 
         if task.kind == "close":
             cycle = self._notes_body(task.artifact_id, previous, summary=inputs["summary"], rows=inputs["rows"])
@@ -550,8 +635,16 @@ class ReviewReports:
             start, revision = read_blank_report(report, doc, task.artifact_id)
             self._remember_presentation(task, doc, start)
             end = 2
-        dispatch_notes(report, doc, task.artifact_id, candidate=candidate, presentation=start,
-                       revision=revision, end=end, before_write=lambda tab: self._claim(task, doc, start, tab=tab))
+        dispatch_notes(
+            report,
+            doc,
+            task.artifact_id,
+            candidate=candidate,
+            presentation=start,
+            revision=revision,
+            end=end,
+            before_write=lambda tab: self._claim(task, doc, start, tab=tab),
+        )
         return candidate
 
     def execute(self, task: ReportTask, report: DocsReport) -> ReportResult:
@@ -578,8 +671,10 @@ class ReviewReports:
             # payload. Do not release a claim that might already be dispatched.
             with self.store._conn(write=True) as db:
                 self._state(db, task)
-                db.execute("DELETE FROM review_operations WHERE sequence = ? AND sent = 0 AND confirmed_at IS NULL",
-                           (task.sequence,))
+                db.execute(
+                    "DELETE FROM review_operations WHERE sequence = ? AND sent = 0 AND confirmed_at IS NULL",
+                    (task.sequence,),
+                )
             raise
         with self.store._conn(write=True) as db:
             state = self._state(db, task)
@@ -588,13 +683,15 @@ class ReviewReports:
             if state.confirmed:
                 return ReportResult(doc, False)
             snapshot = _json(asdict(body)) if task.kind == "close" and body is not None else None
-            db.execute("UPDATE review_operations SET confirmed_at=?,payload=NULL,source=COALESCE(?,source) "
-                       "WHERE sequence=?", (self.store.clock(), snapshot, task.sequence))
+            db.execute(
+                "UPDATE review_operations SET confirmed_at=?,payload=NULL,source=COALESCE(?,source) WHERE sequence=?",
+                (self.store.clock(), snapshot, task.sequence),
+            )
         return ReportResult(doc, True)
 
 
-def _blank_snapshot(doc: str, artifact_id: str, tab: str, revision: str,
-                    rows: tuple[CompactionRow, ...]) -> VerifiedReportSnapshot:
+def _blank_snapshot(
+    doc: str, artifact_id: str, tab: str, revision: str, rows: tuple[CompactionRow, ...]
+) -> VerifiedReportSnapshot:
     # Version URLs are bound to the SQLite review, not read from the blank body.
-    return VerifiedReportSnapshot(doc, artifact_id, revision, tab, 2,
-                                  frozenset(row.version_url for row in rows), True)
+    return VerifiedReportSnapshot(doc, artifact_id, revision, tab, 2, frozenset(row.version_url for row in rows), True)

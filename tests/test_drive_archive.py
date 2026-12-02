@@ -1,4 +1,5 @@
 """Independent selected-file backup and offline restore through the real adapters."""
+
 import io
 import json
 import sqlite3
@@ -11,9 +12,17 @@ from zipfile import ZipFile
 import pytest
 from test_drive_storage import Response
 from test_report_compaction_readback import model_document
-from test_workspace_review_routes import closure, endpoint, env as report_env, round_body, version  # noqa: F401
+from test_workspace_review_routes import closure, endpoint, round_body, version  # noqa: F401
+from test_workspace_review_routes import env as report_env  # noqa: F401
 
-from agent_artifacts.drive_archive import ArchiveError, export_archive, extract_version, main, plan_archive, verify_archive
+from agent_artifacts.drive_archive import (
+    ArchiveError,
+    export_archive,
+    extract_version,
+    main,
+    plan_archive,
+    verify_archive,
+)
 from agent_artifacts.drive_destination import DriveDestination
 from agent_artifacts.drive_storage import DriveStorage
 
@@ -29,7 +38,9 @@ def close(env):
     for i, item in enumerate((first, second), 1):
         result = client.post(endpoint(first), headers=keys["author"], json=round_body(item, i))
         assert result.status_code == 200
-    assert client.post(endpoint(first, "compact"), headers=keys["author"], json=closure(first, second)).status_code == 200
+    assert (
+        client.post(endpoint(first, "compact"), headers=keys["author"], json=closure(first, second)).status_code == 200
+    )
 
 
 class ExportReads:
@@ -69,8 +80,9 @@ def setup_plan(env, tmp_path, *, report=False):
     backup = snapshot(store, tmp_path / "copy.sqlite")
     plan = plan_archive(backup, expected, first["id"], include_report=report)
     transport = ExportReads(cloud)
-    drive = DriveStorage(transport, expected.folder_id, folder_kind=expected.folder_kind,
-                         max_bytes=1000, project_layout=True)
+    drive = DriveStorage(
+        transport, expected.folder_id, folder_kind=expected.folder_kind, max_bytes=1000, project_layout=True
+    )
     return backup, plan, transport, drive
 
 
@@ -83,7 +95,8 @@ def test_archive_native_report_and_exact_old_bytes_recover_offline(report_env, t
     assert len(manifest["versions"]) == 2 and manifest["report"]["document_id"] == "doc"
     assert transport.docs_reads == 2
     assert [path for path in transport.calls if "/revisions/" in path] == [
-        f"/drive/v3/files/{plan.file_id}/revisions/{item.revision_id}" for item in plan.versions]
+        f"/drive/v3/files/{plan.file_id}/revisions/{item.revision_id}" for item in plan.versions
+    ]
     assert stat.S_IMODE(folder.stat().st_mode) == 0o700
     assert all(stat.S_IMODE(path.stat().st_mode) == 0o600 for path in folder.iterdir())
     assert verify_archive(folder, backup=backup) == manifest

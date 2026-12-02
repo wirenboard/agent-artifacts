@@ -4,7 +4,12 @@ from io import BytesIO
 import pytest
 
 from agent_artifacts.accounts import (
-    CLAIM_TTL, DEVICE_TTL, PAIR_TRIES_PER_CLIENT, PAIR_TTL, AgentNameUnavailable, ClaimUnavailable,
+    CLAIM_TTL,
+    DEVICE_TTL,
+    PAIR_TRIES_PER_CLIENT,
+    PAIR_TTL,
+    AgentNameUnavailable,
+    ClaimUnavailable,
 )
 from agent_artifacts.store import NoSuchProject, Store, hash_key
 

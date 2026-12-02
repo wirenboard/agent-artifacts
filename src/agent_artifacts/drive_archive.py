@@ -1,4 +1,5 @@
 """Export one selected Drive artifact; verify or extract its private archive offline."""
+
 from __future__ import annotations
 
 import argparse
@@ -21,11 +22,11 @@ import urllib3
 
 from .api import _reject_constant, _unique_json_object
 from .config import Config, DriveFolderConfig
-from .docs_report import DocsReport, _DOCS, _DOC_JSON_LIMIT, _origin
+from .docs_report import _DOC_JSON_LIMIT, _DOCS, DocsReport, _origin
 from .drive_destination import DriveDestination
 from .drive_grants import WorkspaceDriveGrants
 from .drive_recovery import InventoryError, inventory, save_inventory
-from .drive_storage import DriveError, DriveReadControl, DriveRevision, DriveStorage, _API, _reference, _segment
+from .drive_storage import _API, DriveError, DriveReadControl, DriveRevision, DriveStorage, _reference, _segment
 from .report_source import _single_tab
 from .store import ID_RE
 from .workspace_drive import WorkspaceDrive
@@ -70,7 +71,9 @@ class ArchivePlan:
     metadata_sha256: str
 
 
-def plan_archive(backup: Path, expected: DriveDestination, artifact: str, *, include_report: bool = False) -> ArchivePlan:
+def plan_archive(
+    backup: Path, expected: DriveDestination, artifact: str, *, include_report: bool = False
+) -> ArchivePlan:
     """Validate the sqlite snapshot and requested scope before contacting Google."""
     _artifact_id(artifact)
     try:
@@ -90,10 +93,10 @@ def plan_archive(backup: Path, expected: DriveDestination, artifact: str, *, inc
     if len(blobs) != 1:
         raise ArchiveError("no committed Drive artifact in the backup")
     file_id = _reference(blobs[0]["file_id"])
-    if (any(row["artifact_id"] == artifact or row["file_id"] == file_id
-            for row in (*data["media_attempts"], *data["renames"], *data["moves"]))
-            or any(row["artifact_id"] == artifact
-                   for row in (*data["report_attempts"], *data["pending_review_closures"]))):
+    if any(
+        row["artifact_id"] == artifact or row["file_id"] == file_id
+        for row in (*data["media_attempts"], *data["renames"], *data["moves"])
+    ) or any(row["artifact_id"] == artifact for row in (*data["report_attempts"], *data["pending_review_closures"])):
         raise ArchiveError("resolve pending Drive or Docs operations before exporting this artifact")
     versions = []
     for row in data["versions"]:
@@ -103,14 +106,22 @@ def plan_archive(backup: Path, expected: DriveDestination, artifact: str, *, inc
         if row["file_id"] != file_id or type(size) is not int or size < 0:
             raise ArchiveError("inconsistent committed version metadata")
         versions.append(Version(_artifact_id(row["version_id"]), _reference(row["revision_id"]), size))
-    if (not 1 <= len(versions) <= _MAX_REVISIONS or sum(v.size for v in versions) > _MAX_ARCHIVE_BYTES
-            or blobs[0]["revision_id"] not in {v.revision_id for v in versions}):
+    if (
+        not 1 <= len(versions) <= _MAX_REVISIONS
+        or sum(v.size for v in versions) > _MAX_ARCHIVE_BYTES
+        or blobs[0]["revision_id"] not in {v.revision_id for v in versions}
+    ):
         raise ArchiveError("incomplete or oversized exact-version set")
     document = None
     if include_report:
         reports = [row for row in data["reports"] if row["artifact_id"] == artifact]
-        if (len(reports) != 1 or reports[0]["file_id"] != file_id or not reports[0]["doc_id"]
-                or not reports[0]["has_baseline"] or not reports[0]["closed"]):
+        if (
+            len(reports) != 1
+            or reports[0]["file_id"] != file_id
+            or not reports[0]["doc_id"]
+            or not reports[0]["has_baseline"]
+            or not reports[0]["closed"]
+        ):
             raise ArchiveError("a confirmed closed native report is required for report export")
         document = _reference(reports[0]["doc_id"])
     return ArchivePlan(expected, artifact, file_id, tuple(versions), document, before)
@@ -126,8 +137,9 @@ def _private_read(path: Path) -> Iterator[BinaryIO]:
         yield stream
 
 
-def _copy(path: Path, chunks: Iterable[bytes], *, limit: int,
-          exact: int | None = None, expected_digest: str | None = None) -> dict:
+def _copy(
+    path: Path, chunks: Iterable[bytes], *, limit: int, exact: int | None = None, expected_digest: str | None = None
+) -> dict:
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
     try:
         with os.fdopen(fd, "wb") as out:
@@ -155,10 +167,18 @@ def _copy(path: Path, chunks: Iterable[bytes], *, limit: int,
 def _doc_snapshot(report: DocsReport, doc: str, artifact: str) -> tuple[str, dict]:
     location = report._drive.validate_folder(write=False)
     report._validate(doc, artifact, location)
-    result = report._json_request("GET", f"{_DOCS}/{_segment(doc)}", params={
-        "includeTabsContent": "true", "suggestionsViewMode": "SUGGESTIONS_INLINE",
-        "fields": "documentId,title,revisionId,tabs", "prettyPrint": "false",
-    }, headers={"Accept-Encoding": "identity"}, document=True)
+    result = report._json_request(
+        "GET",
+        f"{_DOCS}/{_segment(doc)}",
+        params={
+            "includeTabsContent": "true",
+            "suggestionsViewMode": "SUGGESTIONS_INLINE",
+            "fields": "documentId,title,revisionId,tabs",
+            "prettyPrint": "false",
+        },
+        headers={"Accept-Encoding": "identity"},
+        document=True,
+    )
     try:
         _, revision, _ = _single_tab(result)
         if result["documentId"] != doc:
@@ -176,8 +196,13 @@ def _export_report(plan: ArchivePlan, drive: DriveStorage, output: Path) -> dict
     body = json.dumps(snapshot, ensure_ascii=True, separators=(",", ":"), allow_nan=False).encode("ascii")
     native = _copy(output / "report.json", (body,), limit=_DOC_JSON_LIMIT)
     control = DriveReadControl(time.monotonic() + 60)
-    response = drive._request("GET", f"{_API}/{_segment(doc)}/export", params={"mimeType": _DOCX},
-                              headers={"Accept-Encoding": "identity"}, control=control)
+    response = drive._request(
+        "GET",
+        f"{_API}/{_segment(doc)}/export",
+        params={"mimeType": _DOCX},
+        headers={"Accept-Encoding": "identity"},
+        control=control,
+    )
     try:
         editable = _copy(output / "report.docx", drive._chunks(response, control), limit=_DOCX_BYTES)
     except (requests.RequestException, urllib3.exceptions.HTTPError):
@@ -198,21 +223,31 @@ def _export_report(plan: ArchivePlan, drive: DriveStorage, output: Path) -> dict
 
 def export_archive(plan: ArchivePlan, drive: DriveStorage, output: Path) -> dict:
     """GET exact committed revisions only. No remote mutation or disk serving fallback."""
-    if (drive.folder_id != plan.destination.folder_id or drive._folder_kind != plan.destination.folder_kind
-            or not drive.project_layout):
+    if (
+        drive.folder_id != plan.destination.folder_id
+        or drive._folder_kind != plan.destination.folder_kind
+        or not drive.project_layout
+    ):
         raise ArchiveError("Drive transport does not match the pinned project layout")
     output.mkdir(mode=0o700)  # do not overwrite an existing archive
     try:
         versions = []
         for version in plan.versions:
-            with drive.open_revision(DriveRevision(plan.file_id, version.revision_id),
-                                     control=DriveReadControl(time.monotonic() + 60)) as chunks:
+            with drive.open_revision(
+                DriveRevision(plan.file_id, version.revision_id), control=DriveReadControl(time.monotonic() + 60)
+            ) as chunks:
                 entry = _copy(output / version.filename, chunks, limit=version.size, exact=version.size)
             versions.append({"id": version.version_id, "revision": version.revision_id, **entry})
         report = _export_report(plan, drive, output) if plan.document_id is not None else None
-        manifest = {"format": _FORMAT, "artifact": plan.artifact, "file_id": plan.file_id,
-                    "destination": asdict(plan.destination), "metadata_sha256": plan.metadata_sha256,
-                    "versions": versions, "report": report}
+        manifest = {
+            "format": _FORMAT,
+            "artifact": plan.artifact,
+            "file_id": plan.file_id,
+            "destination": asdict(plan.destination),
+            "metadata_sha256": plan.metadata_sha256,
+            "versions": versions,
+            "report": report,
+        }
         # A killed process may leave a private directory with incomplete
         # contents. Only a complete manifest is accepted as an archive.
         save_inventory(output / "manifest.json", manifest)
@@ -226,8 +261,13 @@ def export_archive(plan: ArchivePlan, drive: DriveStorage, output: Path) -> dict
 def _entry(value: object, name: str, limit: int, extra: set[str] = frozenset()) -> dict:
     if not isinstance(value, dict) or set(value) != {"file", "size", "sha256"} | extra:
         raise ArchiveError("invalid archive entry")
-    if (value["file"] != name or type(value["size"]) is not int or not 0 <= value["size"] <= limit
-            or not isinstance(value["sha256"], str) or not _SHA256.fullmatch(value["sha256"])):
+    if (
+        value["file"] != name
+        or type(value["size"]) is not int
+        or not 0 <= value["size"] <= limit
+        or not isinstance(value["sha256"], str)
+        or not _SHA256.fullmatch(value["sha256"])
+    ):
         raise ArchiveError("invalid archive file name, size, or digest")
     return value
 
@@ -243,9 +283,20 @@ def verify_archive(directory: Path, *, backup: Path | None = None) -> dict:
         if len(raw) > _MANIFEST_BYTES:
             raise ArchiveError("archive manifest is too large")
         manifest = json.loads(raw, object_pairs_hook=_unique_json_object, parse_constant=_reject_constant)
-        if (not isinstance(manifest, dict) or set(manifest) != {
-            "format", "artifact", "file_id", "destination", "metadata_sha256", "versions", "report",
-        } or manifest["format"] != _FORMAT):
+        if (
+            not isinstance(manifest, dict)
+            or set(manifest)
+            != {
+                "format",
+                "artifact",
+                "file_id",
+                "destination",
+                "metadata_sha256",
+                "versions",
+                "report",
+            }
+            or manifest["format"] != _FORMAT
+        ):
             raise ArchiveError("unsupported or incomplete archive manifest")
         _artifact_id(manifest["artifact"])
         _reference(manifest["file_id"])
@@ -254,7 +305,11 @@ def verify_archive(directory: Path, *, backup: Path | None = None) -> dict:
             raise ArchiveError("invalid archive destination")
         target = DriveDestination(**value)
         DriveFolderConfig(target.folder_id, target.folder_kind)
-        if _origin(target.origin) != target.origin or not isinstance(target.policy_hash, str) or not _SHA256.fullmatch(target.policy_hash):
+        if (
+            _origin(target.origin) != target.origin
+            or not isinstance(target.policy_hash, str)
+            or not _SHA256.fullmatch(target.policy_hash)
+        ):
             raise ArchiveError("invalid archive destination")
         if not isinstance(manifest["metadata_sha256"], str) or not _SHA256.fullmatch(manifest["metadata_sha256"]):
             raise ArchiveError("invalid metadata backup digest")
@@ -275,22 +330,31 @@ def verify_archive(directory: Path, *, backup: Path | None = None) -> dict:
             if not isinstance(report, dict) or set(report) != {"document_id", "native", "editable"}:
                 raise ArchiveError("invalid report entries")
             _reference(report["document_id"])
-            entries.extend((_entry(report["native"], "report.json", _DOC_JSON_LIMIT),
-                            _entry(report["editable"], "report.docx", _DOCX_BYTES)))
+            entries.extend(
+                (
+                    _entry(report["native"], "report.json", _DOC_JSON_LIMIT),
+                    _entry(report["editable"], "report.docx", _DOCX_BYTES),
+                )
+            )
         if backup is not None:
             plan = plan_archive(backup, target, manifest["artifact"], include_report=report is not None)
-            if (plan.metadata_sha256 != manifest["metadata_sha256"] or manifest["file_id"] != plan.file_id
-                    or [(v["id"], v["revision"], v["size"]) for v in versions]
-                    != [(v.version_id, v.revision_id, v.size) for v in plan.versions]
-                    or (report is not None and report["document_id"] != plan.document_id)):
+            if (
+                plan.metadata_sha256 != manifest["metadata_sha256"]
+                or manifest["file_id"] != plan.file_id
+                or [(v["id"], v["revision"], v["size"]) for v in versions]
+                != [(v.version_id, v.revision_id, v.size) for v in plan.versions]
+                or (report is not None and report["document_id"] != plan.document_id)
+            ):
                 raise ArchiveError("SQLite copy does not match this archive")
         files = {entry["file"] for entry in entries}
         if len(files) != len(entries) or {p.name for p in directory.iterdir()} != files | {"manifest.json"}:
             raise ArchiveError("archive contains unexpected, missing, or duplicate entries")
         for entry in entries:
             with _private_read(directory / entry["file"]) as content:
-                if (os.fstat(content.fileno()).st_size != entry["size"]
-                        or hashlib.file_digest(content, "sha256").hexdigest() != entry["sha256"]):
+                if (
+                    os.fstat(content.fileno()).st_size != entry["size"]
+                    or hashlib.file_digest(content, "sha256").hexdigest() != entry["sha256"]
+                ):
                     raise ArchiveError("archive content size or digest does not match")
     except ArchiveError:
         raise
@@ -309,8 +373,13 @@ def extract_version(directory: Path, version_id: str, output: Path) -> None:
     if entry is None:
         raise ArchiveError("exact version is not present in the archive")
     with _private_read(directory / entry["file"]) as source:
-        _copy(output, iter(lambda: source.read(64 * 1024), b""), limit=entry["size"],
-              exact=entry["size"], expected_digest=entry["sha256"])
+        _copy(
+            output,
+            iter(lambda: source.read(64 * 1024), b""),
+            limit=entry["size"],
+            exact=entry["size"],
+            expected_digest=entry["sha256"],
+        )
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -346,12 +415,19 @@ def main(argv: list[str] | None = None) -> int:
             if os.path.lexists(args.output):
                 raise ArchiveError("archive output must be a new directory")
             grants = WorkspaceDriveGrants(config.data_dir, config.workspace)
-            provider = WorkspaceDrive(config.workspace, grants, folder_id=expected.folder_id,
-                                      folder_kind=expected.folder_kind, max_bytes=config.max_file_bytes)
+            provider = WorkspaceDrive(
+                config.workspace,
+                grants,
+                folder_id=expected.folder_id,
+                folder_kind=expected.folder_kind,
+                max_bytes=config.max_file_bytes,
+            )
             with provider.open(args.subject) as drive:
                 result = export_archive(plan, drive, args.output)
-            print(f"Private archive created: {len(result['versions'])} exact versions; "
-                  f"native report {'included' if result['report'] else 'not included'}. No remote writes.")
+            print(
+                f"Private archive created: {len(result['versions'])} exact versions; "
+                f"native report {'included' if result['report'] else 'not included'}. No remote writes."
+            )
     except (ArchiveError, InventoryError) as exc:
         print(f"Archive stopped: {exc}.")
         return 1

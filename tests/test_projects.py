@@ -97,10 +97,7 @@ def test_membership_and_sections(env):
     # A section needs the resulting project.
     for body in ({"section": "Docs"}, {"project": None, "section": "Docs"}):
         assert patch(client, keys["alice"], art["id"], body).status_code == 400
-    assert (
-        patch(client, keys["alice"], art["id"], {"project": p1, "section": "x" * 65}).status_code
-        == 400
-    )
+    assert patch(client, keys["alice"], art["id"], {"project": p1, "section": "x" * 65}).status_code == 400
     assert upload(client, keys["alice"], section="Docs").status_code == 400
     # An unknown project stores nothing.
     for missing in ("A" * 22, "short"):
@@ -128,7 +125,10 @@ def test_a_project_file_never_expires_until_taken_out(env):
     page = client.get(f"/a/{art['id']}").text
     assert 'id="files-button"' in page and "expires" not in page
     assert store.agent_info("alice").files == 2
-    # Taken out: a new lifetime of the current ttl from then.
+    # Taken out: a new lifetime of the current ttl from then. The clock stands
+    # still, so a second boundary cannot fall between the move and the check.
+    now = store.clock()
+    store.clock = lambda: now
     store.set_settings(ttl_seconds=3600)
     out = patch(client, keys["alice"], art["id"], {"project": None}).json()
     assert out["expires_at"] == iso(store.clock() + 3600)
@@ -184,10 +184,7 @@ def test_many_files_missing_at_once_or_unreadable_are_kept(env, caplog, monkeypa
     # A files folder missing or half restored is not lost files: nothing goes.
     client, store, keys = env
     p = new_project(client, keys["alice"]).json()["id"]
-    ids = [
-        upload(client, keys["alice"], project=p).json()["id"]
-        for _ in range(store_module.LOST_AT_ONCE + 1)
-    ]
+    ids = [upload(client, keys["alice"], project=p).json()["id"] for _ in range(store_module.LOST_AT_ONCE + 1)]
     for i in ids:
         (store._db.parent / "files" / i).unlink()
     assert store.purge_expired() == 0
@@ -407,9 +404,7 @@ def test_the_summary_counts_what_waits_for_this_person(env):
     def publish(art, key, n, agent):
         for i in range(n):
             client.post(f"/a/{art}/drafts", headers={"X-Author-Key": key}, json={"text": f"c{i}"})
-        client.post(
-            f"/a/{art}/review", headers={"X-Author-Key": key}, json={"author": "x", "agent": agent}
-        )
+        client.post(f"/a/{art}/review", headers={"X-Author-Key": key}, json={"author": "x", "agent": agent})
 
     publish(a, ME, 3, True)  # with the agent: 1-3
     client.post(f"/api/v1/artifacts/{a}/take", headers=auth(keys["alice"]))
@@ -418,9 +413,7 @@ def test_the_summary_counts_what_waits_for_this_person(env):
         headers=auth(keys["alice"]),
         json={"text": "done", "state": "done"},
     )
-    client.patch(
-        f"/api/v1/artifacts/{a}/comments/3", headers=auth(keys["alice"]), json={"resolved": True}
-    )
+    client.patch(f"/api/v1/artifacts/{a}/comments/3", headers=auth(keys["alice"]), json={"resolved": True})
     publish(b, MARIA, 2, False)  # Maria's, awaiting approval
     publish(b, ME, 1, False)  # mine, nothing to approve
     publish(elsewhere, MARIA, 1, False)
@@ -459,9 +452,7 @@ def test_the_summary_counts_what_waits_for_this_person(env):
 def test_the_summary_counts_this_keys_live_drafts(env):
     client, store, keys = env
     p = new_project(client, keys["alice"]).json()["id"]
-    a, b, c = (
-        upload(client, keys["alice"], f"{n}.md", b"# x", project=p).json()["id"] for n in "abc"
-    )
+    a, b, c = (upload(client, keys["alice"], f"{n}.md", b"# x", project=p).json()["id"] for n in "abc")
 
     def draft(art, key, text="x"):
         r = client.post(f"/a/{art}/drafts", headers={"X-Author-Key": key}, json={"text": text})
@@ -500,9 +491,7 @@ def test_the_summary_counts_this_keys_live_drafts(env):
     )
     assert r.status_code == 201, r.text
     assert drafts()[c] == 1
-    client.patch(
-        f"/api/v1/artifacts/{c}/comments/{n}", headers=auth(keys["alice"]), json={"resolved": True}
-    )
+    client.patch(f"/api/v1/artifacts/{c}/comments/{n}", headers=auth(keys["alice"]), json={"resolved": True})
     assert drafts()[c] == 0
     # A deleted file is not in the summary, nor are its drafts.
     draft(b, ME)
@@ -569,16 +558,11 @@ def test_a_file_outside_a_project_has_no_list(env):
 def _menu(page):
     """The ≡ menu's items top to bottom, as (action, display condition)."""
     fan = re.search(r'<div id="fan-list".*?</div>', page, re.S).group(0)
-    return [
-        (act, when or "all")
-        for act, when in re.findall(r'data-act="([\w-]+)"(?: data-when="(\w+)")?', fan)
-    ]
+    return [(act, when or "all") for act, when in re.findall(r'data-act="([\w-]+)"(?: data-when="(\w+)")?', fan)]
 
 
 def test_the_viewer_menu_lists_panel_mode_and_fullscreen_separately(tmp_path):
-    config = Config(
-        data_dir=tmp_path, public_url="https://art.example.org", raw_url="https://raw.example.net"
-    )
+    config = Config(data_dir=tmp_path, public_url="https://art.example.org", raw_url="https://raw.example.net")
     store = Store(tmp_path, max_total_bytes=10**6, ttl_seconds=TTL)
     key = store.add_agent("alice")
     with TestClient(create_app(config, store)) as client:
@@ -635,9 +619,7 @@ def test_the_agents_project_summary(env):
     def publish(art, n, agent):
         for i in range(n):
             client.post(f"/a/{art}/drafts", headers={"X-Author-Key": ME}, json={"text": f"c{i}"})
-        client.post(
-            f"/a/{art}/review", headers={"X-Author-Key": ME}, json={"author": "x", "agent": agent}
-        )
+        client.post(f"/a/{art}/review", headers={"X-Author-Key": ME}, json={"author": "x", "agent": agent})
 
     def summary(since=None, key=keys["alice"]):
         query = "" if since is None else f"?since={since}"
@@ -645,9 +627,7 @@ def test_the_agents_project_summary(env):
 
     publish(a, 2, True)  # waiting for the agent
     publish(b, 1, False)  # nothing asked of it
-    client.patch(
-        f"/api/v1/artifacts/{b}/comments/1", headers=auth(keys["alice"]), json={"resolved": True}
-    )
+    client.patch(f"/api/v1/artifacts/{b}/comments/1", headers=auth(keys["alice"]), json={"resolved": True})
     got = summary().json()
     since = got["now"]
     assert got["files"] == [
@@ -658,9 +638,7 @@ def test_the_agents_project_summary(env):
     assert [f["accepted"] for f in summary(since).json()["files"]] == [0, 0]
     later(store, 1)
     client.post(f"/api/v1/artifacts/{a}/take", headers=auth(keys["alice"]))
-    client.patch(
-        f"/api/v1/artifacts/{a}/comments/2", headers=auth(keys["alice"]), json={"resolved": True}
-    )
+    client.patch(f"/api/v1/artifacts/{a}/comments/2", headers=auth(keys["alice"]), json={"resolved": True})
     # A file added later is in it; a deleted one is not.
     c = upload(client, keys["alice"], "c.md", b"# c", project=p).json()["id"]
     publish(c, 1, True)

@@ -298,7 +298,8 @@ on, breaking changes require a major release.
 
 For each release, update `project.version` in `pyproject.toml`, run
 `uv lock`, and add a dated heading with the same version to
-[CHANGELOG.md](../CHANGELOG.md). After the changes merge, tag the released
+[CHANGELOG.md](../CHANGELOG.md) in the [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
+form: `## [MAJOR.MINOR.PATCH] - YYYY-MM-DD`. After the changes merge, tag the released
 commit as `vMAJOR.MINOR.PATCH` and deploy that commit. Check the version
 under **Settings…** in the running service.
 

@@ -16,9 +16,12 @@ ORIGIN = {"Origin": BASE}
 
 
 def upload(client, key, title, project=None):
-    response = client.post("/api/v1/artifacts", headers={"Authorization": f"Bearer {key}"},
-                           files={"file": ("sample.md", b"# Fixture")},
-                           data={"title": title, **({"project": project} if project else {})})
+    response = client.post(
+        "/api/v1/artifacts",
+        headers={"Authorization": f"Bearer {key}"},
+        files={"file": ("sample.md", b"# Fixture")},
+        data={"title": title, **({"project": project} if project else {})},
+    )
     assert response.status_code == 201
     return response.json()["id"]
 
@@ -38,8 +41,9 @@ def use_claim(client, code, follow=False, *, proof=None):
         preview = client.post("/account/claim", data={"code": code}, headers=ORIGIN | {"Accept": "application/json"})
         assert preview.status_code == 200
         proof = preview.json()["proof"]
-    return client.post("/account/claim", data={"code": code, "confirm": "1", "proof": proof}, headers=ORIGIN,
-                       follow_redirects=follow)
+    return client.post(
+        "/account/claim", data={"code": code, "confirm": "1", "proof": proof}, headers=ORIGIN, follow_redirects=follow
+    )
 
 
 @pytest.mark.parametrize("enabled", [False, True])
@@ -47,8 +51,9 @@ def test_account_menu_is_shared_by_viewer_and_project_when_enabled(tmp_path, ena
     store = Store(tmp_path, max_total_bytes=1_000_000)
     key = store.add_agent("preview-agent")
     with TestClient(create_app(Config(tmp_path, BASE, accounts=enabled), store), base_url=BASE) as client:
-        project = client.post("/api/v1/projects", headers={"Authorization": f"Bearer {key}"},
-                              json={"title": "Review"}).json()["id"]
+        project = client.post(
+            "/api/v1/projects", headers={"Authorization": f"Bearer {key}"}, json={"title": "Review"}
+        ).json()["id"]
         artifact = upload(client, key, "File", project)
         for path in (f"/a/{artifact}", f"/p/{project}"):
             page = client.get(path)
@@ -56,8 +61,9 @@ def test_account_menu_is_shared_by_viewer_and_project_when_enabled(tmp_path, ena
             link = re.findall(r'<a role="menuitem"[^>]+data-act="account"[^>]*>', page.text)
             assert len(link) == int(enabled)
             if enabled:
-                assert all(attr in link[0] for attr in ('href="/account"', 'target="_blank"',
-                                                       'rel="noopener noreferrer"'))
+                assert all(
+                    attr in link[0] for attr in ('href="/account"', 'target="_blank"', 'rel="noopener noreferrer"')
+                )
                 assert re.search(r'data-act="settings"[^\n]+</button>\s*<a[^>]+data-act="account"', page.text)
         account = client.get("/account")
         assert account.status_code == (200 if enabled else 404)
@@ -70,8 +76,9 @@ def test_public_browser_claims_pairs_and_revokes_one_device(tmp_path):
     key, outsider = store.add_agent("alice-agent"), store.add_agent("unclaimed-agent")
     app = create_app(Config(tmp_path, BASE, raw_url=RAW, accounts=True), store)
     with TestClient(app, base_url=BASE) as owner, TestClient(app, base_url=BASE) as receiver:
-        project = owner.post("/api/v1/projects", headers={"Authorization": f"Bearer {key}"},
-                             json={"title": "My Project"}).json()["id"]
+        project = owner.post(
+            "/api/v1/projects", headers={"Authorization": f"Bearer {key}"}, json={"title": "My Project"}
+        ).json()["id"]
         member = upload(owner, key, "A grouped file", project)
         standalone = upload(owner, key, "A stand-alone file")
         upload(owner, outsider, "A file this owner cannot list")
@@ -140,7 +147,7 @@ def test_browser_recovers_and_changes_only_the_requested_agent_key(tmp_path):
         assert use_claim(owner, request_claim(owner, existing_key)).status_code == 303
         assert owner.post("/account/agents/key", data={"name": "other-agent"}).status_code == 403
         issued = owner.post("/account/agents/key", data={"name": "other-agent"}, headers=ORIGIN)
-        key = re.search(r'AGENT_ARTIFACTS_KEY=(aa_[\w-]+)', issued.text)[1]
+        key = re.search(r"AGENT_ARTIFACTS_KEY=(aa_[\w-]+)", issued.text)[1]
         assert issued.headers["cache-control"] == "no-store"
         file = upload(owner, key, "Keep this file")
         assert key not in owner.get("/account").text
@@ -168,10 +175,12 @@ def test_browser_recovers_and_changes_only_the_requested_agent_key(tmp_path):
         assert recovered.url.path == "/account" and "Keep this file" in recovered.text
         assert owner.get("/account").url.path == "/"
         assert owner.post("/account/recover", data={"code": replacement}, headers=ORIGIN).status_code == 400
-        unintentional = receiver.post("/account/agents/key", data={"name": "other-agent", "purpose": "new"}, headers=ORIGIN)
+        unintentional = receiver.post(
+            "/account/agents/key", data={"name": "other-agent", "purpose": "new"}, headers=ORIGIN
+        )
         assert unintentional.status_code == 409 and "AGENT_ARTIFACTS_KEY=" not in unintentional.text
         new = receiver.post("/account/agents/key", data={"name": "other-agent", "purpose": "reissue"}, headers=ORIGIN)
-        next_key = re.search(r'AGENT_ARTIFACTS_KEY=(aa_[\w-]+)', new.text)[1]
+        next_key = re.search(r"AGENT_ARTIFACTS_KEY=(aa_[\w-]+)", new.text)[1]
         assert receiver.get("/api/v1/me", headers={"Authorization": f"Bearer {next_key}"}).status_code == 200
         assert receiver.get("/api/v1/me", headers=headers).status_code == 401
 
@@ -192,7 +201,7 @@ def test_prefilled_agent_name_can_only_issue_once(tmp_path):
         assert issued.status_code == 201 and issued.headers["cache-control"] == "no-store"
         assert issued.json()["name"] == "Agent-3"
         setup = issued.json()["setup"]
-        assert re.search(r'AGENT_ARTIFACTS_KEY=aa_[A-Za-z0-9_-]{43}$', setup)
+        assert re.search(r"AGENT_ARTIFACTS_KEY=aa_[A-Za-z0-9_-]{43}$", setup)
         assert upload(owner, setup.split("AGENT_ARTIFACTS_KEY=")[1], "First upload")
         replay = owner.post("/account/agents/key", headers=headers, data=form)
         assert replay.status_code == 409 and "setup" not in replay.json()
@@ -214,8 +223,9 @@ def test_workspace_entry_uses_same_account_page_without_public_pairing(tmp_path,
     monkeypatch.setattr("agent_artifacts.web.GoogleOIDC", FakeGoogle)
     store = Store(tmp_path, max_total_bytes=1_000_000)
     key = store.add_agent("old-agent")
-    config = Config(tmp_path, BASE, raw_url=RAW, workspace=WorkspaceConfig("client", "secret", "company.example"),
-                    accounts=True)
+    config = Config(
+        tmp_path, BASE, raw_url=RAW, workspace=WorkspaceConfig("client", "secret", "company.example"), accounts=True
+    )
     app = create_app(config, store)
     with TestClient(app, base_url=BASE) as owner, TestClient(app, base_url=BASE) as outsider:
         file = upload(owner, key, "Company file")
@@ -255,8 +265,13 @@ def test_workspace_entry_uses_same_account_page_without_public_pairing(tmp_path,
             devices = re.findall(pattern, owner.get("/account").text)
             assert len(devices) == 2 and own_id in devices
             another_id = next(id_ for id_ in devices if id_ != own_id)
-            assert outsider.post("/account/devices/sign-out", data={"device": another_id}, headers=ORIGIN).status_code == 404
-            assert owner.post("/account/devices/sign-out", data={"device": another_id}, headers=ORIGIN).status_code == 200
+            assert (
+                outsider.post("/account/devices/sign-out", data={"device": another_id}, headers=ORIGIN).status_code
+                == 404
+            )
+            assert (
+                owner.post("/account/devices/sign-out", data={"device": another_id}, headers=ORIGIN).status_code == 200
+            )
             assert another.get("/account").url.path == "/auth/login"
             response = owner.post("/account/devices/sign-out", data={"device": own_id}, headers=ORIGIN)
             assert response.url.path == "/auth/signed-out"
