@@ -36,6 +36,7 @@ from starlette.routing import Route
 from . import pages
 from .account_pages import AccountPages, Principal
 from .accounts import AccountFull, AgentNameUnavailable
+from .credentials import browser_agent_name
 from .store import NAME_RE, Store
 
 CONNECT_PATH = "/account/agents/connect"
@@ -60,7 +61,6 @@ _PAGE_HEADERS = {"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"}
 
 INVALID_LINK = "This sign-in link is not valid. Start again from your agent."
 EXPIRED = "This connection request has expired. Start again from your agent."
-NAME_RULE = "Use 1 to 64 letters, numbers, dots, hyphens or underscores for the agent name."
 
 
 def loopback_redirect(value: str | None) -> tuple[str, int] | None:
@@ -292,8 +292,11 @@ class AgentOAuth:
         *,
         name: str | None = None,
         notice: str | None = None,
+        name_invalid: bool = False,
         status: int = 200,
     ) -> Response:
+        """The consent page; a notice is the note under the name field, and
+        name_invalid marks the name it shows as refused."""
         if name is None:
             name = await run_in_threadpool(self.store.accounts.suggested_agent_name)
         return pages.agent_connect_page(
@@ -301,6 +304,7 @@ class AgentOAuth:
             loopback=f"http://127.0.0.1:{pending.port}",
             name=name,
             notice=notice,
+            name_invalid=name_invalid,
             proof=pending.proof(principal.account_id),
             email=principal.google.email if principal.google else None,
             cancel=_with_query(pending.redirect_uri, error="access_denied", state=pending.state),
@@ -319,10 +323,10 @@ class AgentOAuth:
         if request.method in ("GET", "HEAD"):
             return await self._consent_page(principal, pending)
         values = await self.accounts.form(request, {"name", "proof"}) or {}
-        name = values.get("name", "").strip()
+        name = browser_agent_name(values.get("name", ""))
         if not hmac.compare_digest(values.get("proof", ""), pending.proof(principal.account_id)):
             return await self._consent_page(
-                principal, pending, status=409, notice="This request changed. Check it again."
+                principal, pending, name=name, status=409, notice="This request changed. Check it again."
             )
         if not re.fullmatch(NAME_RE, name):
             return await self._consent_page(
@@ -330,7 +334,8 @@ class AgentOAuth:
                 pending,
                 name=name,
                 status=400,
-                notice=NAME_RULE,
+                notice=pages.AGENT_NAME_REFUSED,
+                name_invalid=True,
             )
         try:
             await run_in_threadpool(self.store.accounts.check_new_agent, principal.account_id, name)
@@ -341,6 +346,7 @@ class AgentOAuth:
                 name=name,
                 status=409,
                 notice="This agent name is not available. Choose another name.",
+                name_invalid=True,
             )
         except AccountFull:
             return await self._consent_page(

@@ -120,7 +120,7 @@ theme.
 | Token | Light | Dark | Used for |
 | --- | --- | --- | --- |
 | `--hair` | `--fg` at 12% | same | hairlines between rows, panel edge, field focus |
-| `--tint` | `--blue` at 8% | `--blue` at 12% | draft rows, unsent messages, Accept all pill; outline fill of a pointed element in a page |
+| `--tint` | `--blue` at 8% | `--blue` at 12% | draft rows, unsent messages, Accept all pill, field notes; outline fill of a pointed element in a page |
 | `--tint-2` | `--blue` at 12% | `--blue` at 18% | the same pressed or selected; 4 px focus ring of a field |
 | `--ink` | `rgb(28 28 30 / 0.92)` (`--fg` at 92%, written out so it works without `color-mix()`) | `--surface-2` | toast, "file was updated" banner, menu labels, floating ≡ while open or dragged |
 | `--raised` | `--bg` | `--surface` | dialogs, menu squares |
@@ -145,7 +145,7 @@ on the file's own white canvas. Change them together with the tokens.
 Text is at least 4.5:1 on the background it sits on, in both themes (white
 on `--blue-fill` 5.5 light, 4.9 dark; `--blue` on `--bg` 5.5 / 6.0; `--muted`
 on `--surface` 4.5 / 5.4; `--red` on `--bg` 5.3 / 6.1; `--green` on `--bg`
-5.2 / 8.4). Known short of it: white letters on an orange pin or avatar
+5.2 / 8.4; `--fg` on a field note's `--tint` over `--bg` 15.2 / 12.8). Known short of it: white letters on an orange pin or avatar
 (2.6), white on a rejected pin (3.3), `--muted` on `--tint-2` in the light
 theme (4.3, a selected draft set aside) and placeholders in dark dialog
 fields (4.4).
@@ -172,7 +172,7 @@ Sizes in use, in CSS px before [text size](#text-size):
 | 15 | 400 | segmented options in Finish review, menu labels at ≤640 px |
 | 14 | bold | header title (h1) |
 | 14 | 600 | author in a message |
-| 14 | 400 | sheet buttons, strip line, status line, empty text, menu labels, Settings labels and segments, banner |
+| 14 | 400 | sheet buttons, strip line, status line, empty text, menu labels, Settings labels and segments, banner, field note |
 | 13 | 600 | section titles (uppercase, letter-spacing 0.02em), Accept all pill and link |
 | 13 | 400 | plain buttons, strip hint, caption, decision line, "Approved by" line, time in a message, item navigation label, toast, notes; avatar letter and list pin letter (600) |
 | 12 | 400 | header meta line; project title in the header (600) |
@@ -236,7 +236,7 @@ of an SVG, a PDF or an archive, keep the browser's zoom.
 | 16 | sheet top corners, dialogs, file list bottom corners, banner button, ‹ › and fold buttons |
 | 14 | banner, Accept all pill |
 | 12 | menu squares, floating ≡, message |
-| 10 | sheet buttons, rows, fields, segmented track, menu labels |
+| 10 | sheet buttons, rows, fields, field notes, segmented track, menu labels |
 | 9 | header square buttons, file type square |
 | 8 | selected segment |
 | 6 | plain `button` (invite and key pages) |

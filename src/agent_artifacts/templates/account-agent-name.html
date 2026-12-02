@@ -1,0 +1,11 @@
+{#- The Agent name field of Create key and Connect an agent?. The browser checks
+    the rule before sending (spaces pass: the server turns them into hyphens).
+    The server's answer about the name is a field note under the field, tied
+    to it and focused; invalid marks a refused name. Only Connect an agent?
+    also puts its answers about its one action there. The note stays in the
+    page, hidden, for account-setup.js to fill. -#}
+{% macro agent_name_field(value, note=none, invalid=false) -%}
+<label for="agent-name">Agent name</label>
+    <input id="agent-name" type="text" name="name" value="{{ value }}" maxlength="64" pattern="{{ agent_name_pattern }}" title="{{ agent_name_hint }}" autocomplete="off" spellcheck="false" required{% if note %} aria-describedby="agent-name-note"{% endif %}{% if invalid %} aria-invalid="true"{% endif %}{% if note %} autofocus{% endif %}>
+    <p id="agent-name-note" class="field-note" role="status" data-name-note{% if not note %} hidden{% endif %}>{{ note or '' }}</p>
+{%- endmacro %}

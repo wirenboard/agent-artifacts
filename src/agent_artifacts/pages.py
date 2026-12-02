@@ -20,6 +20,7 @@ from starlette.responses import HTMLResponse
 
 from . import kinds
 from .api import iso
+from .credentials import BROWSER_NAME_PATTERN
 from .store import Artifact, Invite, Project
 
 if TYPE_CHECKING:
@@ -109,6 +110,11 @@ SETUP_URL = "https://raw.githubusercontent.com/aadegtyarev/agent-artifacts/main/
 USER_GUIDE_URL = f"{REPO_URL}/blob/main/docs/user-guide.md"
 
 INVITE_GONE = "This invite was used, has expired or never existed. Ask for a new one."
+# The agent name field of Create key and Connect an agent? (account-agent-name.html):
+# the browser's hint, and the server's refusal that repeats it.
+AGENT_NAME_HINT = "Use up to 64 Latin letters, numbers, dots, hyphens or underscores. Spaces become hyphens."
+AGENT_NAME_REFUSED = f"This agent name cannot be used. {AGENT_NAME_HINT}"
+_env.globals.update(agent_name_pattern=BROWSER_NAME_PATTERN, agent_name_hint=AGENT_NAME_HINT)
 
 # Our vendored file, put into a <script> as is.
 _MARKED_JS = Markup((STATIC_DIR / "marked.umd.js").read_text(encoding="utf-8"))  # noqa: S704

@@ -16,7 +16,7 @@ from urllib.parse import urlencode
 
 import uvicorn
 
-from agent_artifacts import web
+from agent_artifacts import accounts, web
 from agent_artifacts.config import Config, WorkspaceConfig
 from agent_artifacts.google_oidc import GoogleIdentity
 from agent_artifacts.store import Store
@@ -55,6 +55,8 @@ def main() -> None:
         ]
         subprocess.run(["openssl", *self_signed], check=True, capture_output=True)  # noqa: S603, S607
         web.GoogleOIDC = SimulatedGoogle
+        # The store is thrown away: let one account hold the agents of many runs.
+        accounts.MAX_AGENTS = 10_000
         store = Store(data, max_total_bytes=10_000_000)
         config = Config(
             data,

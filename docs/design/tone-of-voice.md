@@ -178,6 +178,7 @@ What happened, then what to do; a full stop after each sentence.
 | Before Finish review | Could not delete a draft. Try again. |
 | Busy | Still saving. Try again. / Still saving your decisions. Try again. |
 | Name refused | That name cannot be used. Give another one. |
+| Agent name refused (Create key, Connect an agent?) | This agent name cannot be used. Use up to 64 Latin letters, numbers, dots, hyphens or underscores. Spaces become hyphens. (The field's `title` is the last two sentences.) |
 | Empty edit | Write something, or delete the draft. |
 | Leaving unsaved text | Send or clear the reply first / Save or cancel the edit first |
 | New file did not load after a terminal refusal | Could not load the new file. Try again. |
