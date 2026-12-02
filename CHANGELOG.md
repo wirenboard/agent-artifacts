@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.4.0 - 2026-12-02
+## [0.4.0] - 2026-12-02
 
 - Your account looks like the rest of the service: projects and files use
   the project page's rows with their type, size and time, section titles
@@ -10,7 +10,7 @@
   stay open across Delete and Undo. Other devices fold under This device.
   On a computer the lists are denser, one line per file.
 
-## 0.3.0 - 2026-12-02
+## [0.3.0] - 2026-12-02
 
 - Connect an agent from the browser: `artifacts_cli.py login <url>` opens
   **Connect an agent?**, the person signs in and presses **Connect agent**,
@@ -24,7 +24,7 @@
   nothing on the computer watches the file or its project, and a `wait`
   that times out says to start it again.
 
-## 0.2.0 - 2026-12-01
+## [0.2.0] - 2026-12-01
 
 - Added semantic service versions. The installed version appears in Settings.
 - Browse Google Drive revisions in the viewer, with their dates, loading
