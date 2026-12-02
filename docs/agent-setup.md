@@ -4,7 +4,8 @@ This page is written for an AI agent that a person asked to set up
 agent-artifacts. There are three jobs; do the one you were asked for.
 
 - **Connect**: the person gave you two lines, `AGENT_ARTIFACTS_URL=…` and
-  `AGENT_ARTIFACTS_KEY=…`. Install the skill and save the key.
+  `AGENT_ARTIFACTS_KEY=…`, or only the service's address and they have an
+  account there. Install the skill and save the key.
 - **Update**: the skill is already installed and the person asks to update
   it. Replace the skill folder; the key stays.
 - **Deploy**: the person wants to run the service on their own server.
@@ -58,6 +59,23 @@ Windows. Below, `run` means `uv run` if uv is installed, otherwise `python3`
    Windows) and prints `saved to …`. A wrong key prints
    `{"error":"unauthorized",…}`, exits with 1 and saves nothing.
 
+   If the person gave you only the address and has an account on the
+   service, connect in the browser instead; there is nothing to paste:
+
+   ```bash
+   run <skills folder>/agent-artifacts/scripts/artifacts_cli.py login <url>
+   ```
+
+   It opens **Connect an agent?** in the browser on this computer. The person
+   signs in if asked (with Google, or, on a service without Google sign-in,
+   in a browser already linked to their account) and presses **Connect
+   agent**. It waits up to 10 minutes, so run it in the background or with a
+   long timeout, then prints `connected as <name>; saved to …`. **Cancel**
+   exits with 1 and saves nothing. A service without accounts answers at
+   once that it has no browser sign-in: ask the person for the two lines.
+   The browser must run on this computer; `--no-browser` only prints the
+   address instead of opening it. Over SSH, use the two lines.
+
 4. Check it:
 
    ```bash
@@ -82,6 +100,10 @@ need the old one-result behavior must add `--once`.
 
 In Claude Code, use [Monitor](https://code.claude.com/docs/en/tools-reference#monitor-tool)
 for the stream. It forwards each line without waiting for the command to exit.
+When the agent does all the review work on the file or project, add
+`--take` so each request shows as being done the moment it arrives;
+`upload` and `replace` say on stderr when nothing on the computer watches
+the file.
 When Claude's deadline ends the watch, renew it if feedback is still expected.
 With no Monitor tool, use a background Bash task for `wait ID --once` and
 renew it after the result. Neither route needs Pi.

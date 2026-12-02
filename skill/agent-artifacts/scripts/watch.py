@@ -157,9 +157,7 @@ def pi_follow(state, session):
                         "Delivery is not acknowledgment."
                         f"{reply_hint(event['event'])} Follow the agent-artifacts skill."
                     )
-                    result = intercom(
-                        "send", "--to", session, "--name", "agent-artifacts", "--text", text
-                    )
+                    result = intercom("send", "--to", session, "--name", "agent-artifacts", "--text", text)
                     if result.get("delivered") is not True:
                         raise ValueError("not delivered")
                 except (OSError, ValueError, subprocess.SubprocessError):

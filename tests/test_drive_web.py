@@ -41,8 +41,12 @@ from agent_artifacts.workspace_auth import SESSION_COOKIE
 @pytest.fixture
 def env(tmp_path, monkeypatch):
     monkeypatch.setattr("agent_artifacts.web.GoogleOIDC", FakeGoogle)
-    config = Config(data_dir=tmp_path, public_url=MAIN, raw_url=RAW,
-                    workspace=WorkspaceConfig("client", "secret", "company.example"))
+    config = Config(
+        data_dir=tmp_path,
+        public_url=MAIN,
+        raw_url=RAW,
+        workspace=WorkspaceConfig("client", "secret", "company.example"),
+    )
     store = Store(tmp_path, max_total_bytes=config.max_total_bytes)
     admin = store.add_agent("admin", admin=True)
     key = store.add_agent("agent")
@@ -53,8 +57,9 @@ def env(tmp_path, monkeypatch):
 
 def upload(client, headers, name, data, artifact_id=None, **fields):
     path = "/api/v1/artifacts" + (f"/{artifact_id}" if artifact_id else "")
-    return client.request("PUT" if artifact_id else "POST", path, headers=headers,
-                          files={"file": (name, data)}, data=fields)
+    return client.request(
+        "PUT" if artifact_id else "POST", path, headers=headers, files={"file": (name, data)}, data=fields
+    )
 
 
 def test_upload_replace_exact_revision_workspace_and_html(env):
@@ -129,8 +134,10 @@ def test_private_version_link_retains_exact_old_bytes_and_metadata(env):
     assert "old.html" in client.get(path + "/download").headers["content-disposition"]
     assert client.get(path2 + "/raw").content == pdf
     assert client.get(path2 + "/download").content == pdf
-    assert client.get(path + "/raw", headers={"sec-fetch-dest": "document"},
-                      follow_redirects=False).headers["location"] == path
+    assert (
+        client.get(path + "/raw", headers={"sec-fetch-dest": "document"}, follow_redirects=False).headers["location"]
+        == path
+    )
     assert client.get(path.replace(artifact_id, "a" * 22)).status_code == 404
     assert client.get(path.rsplit("/", 1)[0] + "/" + "b" * 22).status_code == 404
     drive.failure = DriveAccessError("private provider error")
@@ -180,8 +187,9 @@ def test_response_version_link_remains_this_write_if_replaced_before_response(en
 
     def race(*args, **kwargs):
         result = original(*args, **kwargs)
-        original(drive, io.BytesIO(b"third"), owner="agent", name="third.txt", kind="txt",
-                 size=5, artifact_id=artifact_id)
+        original(
+            drive, io.BytesIO(b"third"), owner="agent", name="third.txt", kind="txt", size=5, artifact_id=artifact_id
+        )
         return result
 
     monkeypatch.setattr(store, "put_drive", race)
@@ -211,20 +219,22 @@ def test_pdf_head_ranges_and_unavailable_preserves_metadata(env):
     client, store, drive, headers, _ = env
     data = b"%PDF-1.4\nprivate\n%%EOF\n"
     artifact_id = upload(client, headers, "x.pdf", data).json()["id"]
-    comment = store.agent_comment(artifact_id, "review", None, owner="agent",
-                                  validate_anchor=lambda anchor, pin: None)
+    comment = store.agent_comment(artifact_id, "review", None, owner="agent", validate_anchor=lambda anchor, pin: None)
     sign_in(client, MAIN, f"/a/{artifact_id}")
     sign_in(client, RAW, f"/a/{artifact_id}/raw")
-    for path in (f"/a/{artifact_id}/raw", f"/a/{artifact_id}/download",
-                 RAW + f"/a/{artifact_id}/raw"):
+    for path in (f"/a/{artifact_id}/raw", f"/a/{artifact_id}/download", RAW + f"/a/{artifact_id}/raw"):
         response = client.head(path)
         assert response.status_code == 200 and response.content == b""
         assert response.headers["content-length"] == str(len(data))
         response = client.get(path, headers={"Range": "bytes=2-6"})
         assert response.status_code == 206 and response.content == data[2:7]
     drive.failure = DriveAccessError("sensitive provider detail")
-    for path in (f"/a/{artifact_id}", f"/a/{artifact_id}/raw", f"/a/{artifact_id}/download",
-                 RAW + f"/a/{artifact_id}/raw"):
+    for path in (
+        f"/a/{artifact_id}",
+        f"/a/{artifact_id}/raw",
+        f"/a/{artifact_id}/download",
+        RAW + f"/a/{artifact_id}/raw",
+    ):
         response = client.get(path)
         assert response.status_code == 503
         assert b"sensitive provider detail" not in response.content
@@ -249,8 +259,7 @@ def test_drive_range_validators_identify_committed_revision(env, monkeypatch):
         return storage
 
     monkeypatch.setattr("agent_artifacts.web._materialize_revision", same_mtime)
-    paths = (f"/a/{artifact_id}/raw", f"/a/{artifact_id}/download",
-             RAW + f"/a/{artifact_id}/raw")
+    paths = (f"/a/{artifact_id}/raw", f"/a/{artifact_id}/download", RAW + f"/a/{artifact_id}/raw")
     etags = []
     for path in paths:
         response = client.get(path)
@@ -259,16 +268,14 @@ def test_drive_range_validators_identify_committed_revision(env, monkeypatch):
         etags.append(etag)
         resumed = client.get(path, headers={"Range": "bytes=2-6", "If-Range": etag})
         assert resumed.status_code == 206 and resumed.content == first[2:7]
-        by_date = client.get(path, headers={"Range": "bytes=2-6",
-                                            "If-Range": formatdate(timestamp, usegmt=True)})
+        by_date = client.get(path, headers={"Range": "bytes=2-6", "If-Range": formatdate(timestamp, usegmt=True)})
         assert by_date.status_code == 200 and by_date.content == first
     assert upload(client, headers, "x.pdf", second, artifact_id).status_code == 200
     for path, etag in zip(paths, etags, strict=True):
         response = client.get(path, headers={"Range": "bytes=2-6", "If-Range": etag})
         assert response.status_code == 200 and response.content == second
         assert response.headers["etag"] != etag and "last-modified" not in response.headers
-        by_date = client.get(path, headers={"Range": "bytes=2-6",
-                                            "If-Range": formatdate(timestamp, usegmt=True)})
+        by_date = client.get(path, headers={"Range": "bytes=2-6", "If-Range": formatdate(timestamp, usegmt=True)})
         assert by_date.status_code == 200 and by_date.content == second
 
 
@@ -282,9 +289,11 @@ def test_provider_errors_and_retention_are_safe(env):
     drive.failure = None
     response = upload(client, headers, "x.html", b"again", artifact_id)
     assert response.status_code == 409 and response.json()["error"] == "storage_conflict"
-    for path, auth in ((f"/api/v1/artifacts/{artifact_id}", headers),
-                       (f"/api/v1/projects/{project}", headers),
-                       ("/api/v1/admin/users/agent", {"Authorization": f"Bearer {admin}"})):
+    for path, auth in (
+        (f"/api/v1/artifacts/{artifact_id}", headers),
+        (f"/api/v1/projects/{project}", headers),
+        ("/api/v1/admin/users/agent", {"Authorization": f"Bearer {admin}"}),
+    ):
         response = client.delete(path, headers=auth)
         assert response.status_code == 409 and response.json()["error"] == "retention_unresolved"
     assert store.get_drive(artifact_id) is not None
@@ -297,8 +306,9 @@ def test_temporary_revision_cleaned_after_failure_and_cancellation(tmp_path):
 
     before = set(Path(tempfile.gettempdir()).glob("aa-drive-*"))
     with pytest.raises(DriveTransientError):
-        _materialize_revision(BrokenDrive(), DriveRevision("file", "rev"), 3, 100,
-                              DriveReadControl(time.monotonic() + 5))
+        _materialize_revision(
+            BrokenDrive(), DriveRevision("file", "rev"), 3, 100, DriveReadControl(time.monotonic() + 5)
+        )
     assert set(Path(tempfile.gettempdir()).glob("aa-drive-*")) == before
 
     class CancelledResponse(Response):
@@ -323,8 +333,9 @@ def test_asgi_disconnect_stops_drive_worker_before_response(env, monkeypatch, ro
     sign_in(client, MAIN, f"/a/{artifact_id}")
     sign_in(client, RAW, f"/a/{artifact_id}/raw")
     host = "raw.example" if route == "raw_origin" else "app.example"
-    path = f"/a/{artifact_id}" + ("/raw" if route in ("raw", "raw_origin") else
-                                  "/download" if route == "download" else "")
+    path = f"/a/{artifact_id}" + (
+        "/raw" if route in ("raw", "raw_origin") else "/download" if route == "download" else ""
+    )
     cookie = client.cookies.get(SESSION_COOKIE, domain=host)
     entered, stopped, cleaned = threading.Event(), threading.Event(), threading.Event()
     original_storage = _TemporaryStorage
@@ -346,16 +357,25 @@ def test_asgi_disconnect_stops_drive_worker_before_response(env, monkeypatch, ro
             finally:
                 stopped.set()
             yield b""  # pragma: no cover
+
         yield chunks()
 
     monkeypatch.setattr("agent_artifacts.web._TemporaryStorage", TrackedStorage)
     monkeypatch.setattr(drive, "open_revision", slow)
-    scope = {"type": "http", "asgi": {"version": "3.0", "spec_version": "2.4"},
-             "http_version": "1.1", "method": "GET", "scheme": "https", "path": path,
-             "raw_path": path.encode(), "query_string": b"", "root_path": "",
-             "server": (host, 443), "client": ("127.0.0.1", 1234),
-             "headers": [(b"host", host.encode()),
-                         (b"cookie", f"{SESSION_COOKIE}={cookie}".encode())]}
+    scope = {
+        "type": "http",
+        "asgi": {"version": "3.0", "spec_version": "2.4"},
+        "http_version": "1.1",
+        "method": "GET",
+        "scheme": "https",
+        "path": path,
+        "raw_path": path.encode(),
+        "query_string": b"",
+        "root_path": "",
+        "server": (host, 443),
+        "client": ("127.0.0.1", 1234),
+        "headers": [(b"host", host.encode()), (b"cookie", f"{SESSION_COOKIE}={cookie}".encode())],
+    }
     messages = []
 
     async def run():
@@ -405,18 +425,27 @@ def test_asgi_deadline_stops_trickling_worker_returns_503(env, monkeypatch):
                     yield b"x"
             finally:
                 stopped.set()
+
         yield chunks()
 
     monkeypatch.setattr("agent_artifacts.web._TemporaryStorage", TrackedStorage)
     monkeypatch.setattr("agent_artifacts.web._DRIVE_READ_BUDGET_SECONDS", 0.12)
     monkeypatch.setattr(drive, "open_revision", trickle)
     path = f"/a/{artifact_id}/raw"
-    scope = {"type": "http", "asgi": {"version": "3.0", "spec_version": "2.4"},
-             "http_version": "1.1", "method": "GET", "scheme": "https", "path": path,
-             "raw_path": path.encode(), "query_string": b"", "root_path": "",
-             "server": ("app.example", 443), "client": ("127.0.0.1", 1234),
-             "headers": [(b"host", b"app.example"),
-                         (b"cookie", f"{SESSION_COOKIE}={cookie}".encode())]}
+    scope = {
+        "type": "http",
+        "asgi": {"version": "3.0", "spec_version": "2.4"},
+        "http_version": "1.1",
+        "method": "GET",
+        "scheme": "https",
+        "path": path,
+        "raw_path": path.encode(),
+        "query_string": b"",
+        "root_path": "",
+        "server": ("app.example", 443),
+        "client": ("127.0.0.1", 1234),
+        "headers": [(b"host", b"app.example"), (b"cookie", f"{SESSION_COOKIE}={cookie}".encode())],
+    }
     messages = []
 
     async def run():
@@ -459,18 +488,27 @@ def test_deadline_detaches_blocked_worker_then_cleans_and_reports(env, monkeypat
             finally:
                 stopped.set()
             yield data
+
         yield chunks()
 
     monkeypatch.setattr("agent_artifacts.web._TemporaryStorage", TrackedStorage)
     monkeypatch.setattr("agent_artifacts.web._DRIVE_READ_BUDGET_SECONDS", 0.1)
     monkeypatch.setattr(drive, "open_revision", blocked)
     path = f"/a/{artifact_id}/download"
-    scope = {"type": "http", "asgi": {"version": "3.0", "spec_version": "2.4"},
-             "http_version": "1.1", "method": "GET", "scheme": "https", "path": path,
-             "raw_path": path.encode(), "query_string": b"", "root_path": "",
-             "server": ("app.example", 443), "client": ("127.0.0.1", 1234),
-             "headers": [(b"host", b"app.example"),
-                         (b"cookie", f"{SESSION_COOKIE}={cookie}".encode())]}
+    scope = {
+        "type": "http",
+        "asgi": {"version": "3.0", "spec_version": "2.4"},
+        "http_version": "1.1",
+        "method": "GET",
+        "scheme": "https",
+        "path": path,
+        "raw_path": path.encode(),
+        "query_string": b"",
+        "root_path": "",
+        "server": ("app.example", 443),
+        "client": ("127.0.0.1", 1234),
+        "headers": [(b"host", b"app.example"), (b"cookie", f"{SESSION_COOKIE}={cookie}".encode())],
+    }
     messages = []
 
     async def run():
@@ -514,9 +552,7 @@ def test_cancel_during_materialization_cleans_finished_worker(tmp_path, monkeypa
             await asyncio.Event().wait()
 
     async def run():
-        task = asyncio.create_task(
-            _materialize_async(Request(), None, DriveRevision("file", "rev"), 7, 100)
-        )
+        task = asyncio.create_task(_materialize_async(Request(), None, DriveRevision("file", "rev"), 7, 100))
         assert await asyncio.to_thread(entered.wait, 5)
         task.cancel()
         with pytest.raises(asyncio.CancelledError):
@@ -536,8 +572,9 @@ def test_cancel_during_materialization_cleans_finished_worker(tmp_path, monkeypa
 @pytest.mark.parametrize("failure", ["limit", "create", "write"])
 def test_drive_staging_failures_return_safe_api_errors(tmp_path, monkeypatch, failure):
     monkeypatch.setattr("agent_artifacts.web.GoogleOIDC", FakeGoogle)
-    config = Config(data_dir=tmp_path, public_url=MAIN,
-                    workspace=WorkspaceConfig("client", "secret", "company.example"))
+    config = Config(
+        data_dir=tmp_path, public_url=MAIN, workspace=WorkspaceConfig("client", "secret", "company.example")
+    )
     store = Store(tmp_path, max_total_bytes=config.max_total_bytes)
     key = store.add_agent("agent")
     transport = FakeTransport()
@@ -579,15 +616,16 @@ def test_drive_staging_failures_return_safe_api_errors(tmp_path, monkeypatch, fa
 
 def test_public_restart_rejects_persisted_drive_metadata(tmp_path, monkeypatch):
     monkeypatch.setattr("agent_artifacts.web.GoogleOIDC", FakeGoogle)
-    workspace = Config(data_dir=tmp_path, public_url=MAIN,
-                       workspace=WorkspaceConfig("client", "secret", "company.example"))
+    workspace = Config(
+        data_dir=tmp_path, public_url=MAIN, workspace=WorkspaceConfig("client", "secret", "company.example")
+    )
     store = Store(tmp_path, max_total_bytes=workspace.max_total_bytes)
     key = store.add_agent("agent")
     project = store.add_project("agent", "private project")
-    art = store.put_drive(FakeDrive(), io.BytesIO(b"secret"), owner="agent",
-                          name="x.txt", kind="txt", size=6, project=project.id)
-    store.agent_comment(art.id, "private comment", None, owner="agent",
-                        validate_anchor=lambda anchor, pin: None)
+    art = store.put_drive(
+        FakeDrive(), io.BytesIO(b"secret"), owner="agent", name="x.txt", kind="txt", size=6, project=project.id
+    )
+    store.agent_comment(art.id, "private comment", None, owner="agent", validate_anchor=lambda anchor, pin: None)
     public = Config(data_dir=tmp_path, public_url=MAIN)
     with pytest.raises(ValueError, match="Workspace"):
         create_app(public)

@@ -1,4 +1,5 @@
 """Move coordination with a fake provider and a restart between possible writes."""
+
 import json
 import sqlite3
 from contextlib import closing
@@ -11,7 +12,8 @@ from test_drive_archive import close
 from test_drive_rename import sign_reader
 from test_drive_web import upload
 from test_workspace_drive import reply
-from test_workspace_review_routes import endpoint, env as report_env, round_body  # noqa: F401
+from test_workspace_review_routes import endpoint, round_body  # noqa: F401
+from test_workspace_review_routes import env as report_env  # noqa: F401
 
 from agent_artifacts.drive_archive import ArchiveError, plan_archive
 from agent_artifacts.drive_destination import DriveDestination
@@ -58,8 +60,9 @@ def transport(env, monkeypatch, *, lose=(), different_permissions=False):
             if method == "PATCH" and "removeParents" in kwargs["params"]:
                 assert actor == "author" and entry is not None
                 with store._conn() as db:
-                    claim = db.execute("SELECT blob_sent,doc_sent FROM drive_moves WHERE file_id=? OR doc_id=?",
-                                       (file_id, file_id)).fetchone()
+                    claim = db.execute(
+                        "SELECT blob_sent,doc_sent FROM drive_moves WHERE file_id=? OR doc_id=?", (file_id, file_id)
+                    ).fetchone()
                 assert claim == ((1, 1) if file_id == "doc" else (1, 0))
                 assert kwargs["headers"]["If-Match"] == '"move-precondition"'
                 params = kwargs["params"]
@@ -105,7 +108,9 @@ def test_unfiled_to_project_preserves_the_exact_blob_and_allocates_a_free_name(r
     assert client.get(urlsplit(item["version_url"]).path + "/download").content == b"unfiled original"
 
 
-def test_partial_blob_and_doc_moves_reconcile_by_id_and_keep_the_original_project_until_both(report_env, monkeypatch, tmp_path):
+def test_partial_blob_and_doc_moves_reconcile_by_id_and_keep_the_original_project_until_both(
+    report_env, monkeypatch, tmp_path
+):
     client, store, cloud, keys, config, first, second = report_env
     close(report_env)
     target = client.post("/api/v1/projects", headers=keys["author"], json={"title": "Finished work"}).json()
@@ -124,7 +129,7 @@ def test_partial_blob_and_doc_moves_reconcile_by_id_and_keep_the_original_projec
     backup = tmp_path / "move.sqlite"
     with store._conn() as current, closing(sqlite3.connect(backup)) as out:
         current.backup(out)
-    ticket, = inventory(backup)["moves"]
+    (ticket,) = inventory(backup)["moves"]
     assert (ticket["file_id"], ticket["doc_id"], ticket["blob_sent"], ticket["doc_sent"]) == (file_id, "doc", 1, 0)
     policy = DriveDestination.from_config(config.drive, config.workspace, config.public_url)
     with pytest.raises(ArchiveError, match="pending"):

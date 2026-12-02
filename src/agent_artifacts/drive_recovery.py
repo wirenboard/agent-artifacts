@@ -1,4 +1,5 @@
 """Create a private, read-only inventory of a standalone metadata backup."""
+
 from __future__ import annotations
 
 import argparse
@@ -16,27 +17,40 @@ _MAX_ROWS = 100_000
 # expose titles, review text, operation payloads, named users or credentials.
 _LISTS = {
     "blobs": "SELECT artifact_id,file_id,revision_id FROM drive_refs ORDER BY artifact_id",
-    "versions": ("SELECT artifact_id,version_id,file_id,revision_id,size FROM drive_versions "
-                 "ORDER BY artifact_id,version_id"),
+    "versions": (
+        "SELECT artifact_id,version_id,file_id,revision_id,size FROM drive_versions ORDER BY artifact_id,version_id"
+    ),
     "folders": "SELECT scope,root_id,folder_id,ready FROM drive_folders ORDER BY scope",
-    "media_attempts": ("SELECT operation_id,artifact_id,file_id,previous_revision,returned_revision "
-                       "FROM drive_attempts ORDER BY operation_id"),
-    "reports": ("SELECT d.artifact_id,d.file_id,d.create_sent,d.doc_id,d.presentation IS NOT NULL AS has_baseline, "
-                "EXISTS (SELECT 1 FROM review_operations o WHERE o.artifact_id=d.artifact_id "
-                "AND o.kind='close' AND o.confirmed_at IS NOT NULL) AS closed "
-                "FROM review_documents d ORDER BY d.artifact_id"),
-    "report_attempts": ("SELECT artifact_id,operation_key,kind,sent FROM review_operations "
-                        "WHERE confirmed_at IS NULL ORDER BY sequence"),
-    "pending_review_closures": ("SELECT s.artifact_id,s.version_id,s.request_id FROM review_submissions s "
-                                "WHERE s.closing=1 AND NOT EXISTS (SELECT 1 FROM review_operations o "
-                                "WHERE o.artifact_id=s.artifact_id AND o.operation_key='browser-' || s.request_id "
-                                "AND o.confirmed_at IS NOT NULL) "
-                                "ORDER BY s.sequence"),
-    "renames": "SELECT artifact_id,operation_id,file_id,revision_id,folder_id,sent FROM drive_renames ORDER BY artifact_id",
-    "project_renames": ("SELECT project_id,operation_id,root_id,folder_id,sent FROM drive_project_renames "
-                        "ORDER BY project_id"),
-    "moves": ("SELECT artifact_id,operation_id,file_id,revision_id,doc_id,old_folder,new_folder,blob_sent,doc_sent "
-              "FROM drive_moves ORDER BY artifact_id"),
+    "media_attempts": (
+        "SELECT operation_id,artifact_id,file_id,previous_revision,returned_revision "
+        "FROM drive_attempts ORDER BY operation_id"
+    ),
+    "reports": (
+        "SELECT d.artifact_id,d.file_id,d.create_sent,d.doc_id,d.presentation IS NOT NULL AS has_baseline, "
+        "EXISTS (SELECT 1 FROM review_operations o WHERE o.artifact_id=d.artifact_id "
+        "AND o.kind='close' AND o.confirmed_at IS NOT NULL) AS closed "
+        "FROM review_documents d ORDER BY d.artifact_id"
+    ),
+    "report_attempts": (
+        "SELECT artifact_id,operation_key,kind,sent FROM review_operations WHERE confirmed_at IS NULL ORDER BY sequence"
+    ),
+    "pending_review_closures": (
+        "SELECT s.artifact_id,s.version_id,s.request_id FROM review_submissions s "
+        "WHERE s.closing=1 AND NOT EXISTS (SELECT 1 FROM review_operations o "
+        "WHERE o.artifact_id=s.artifact_id AND o.operation_key='browser-' || s.request_id "
+        "AND o.confirmed_at IS NOT NULL) "
+        "ORDER BY s.sequence"
+    ),
+    "renames": (
+        "SELECT artifact_id,operation_id,file_id,revision_id,folder_id,sent FROM drive_renames ORDER BY artifact_id"
+    ),
+    "project_renames": (
+        "SELECT project_id,operation_id,root_id,folder_id,sent FROM drive_project_renames ORDER BY project_id"
+    ),
+    "moves": (
+        "SELECT artifact_id,operation_id,file_id,revision_id,doc_id,old_folder,new_folder,blob_sent,doc_sent "
+        "FROM drive_moves ORDER BY artifact_id"
+    ),
 }
 
 
@@ -58,7 +72,9 @@ def inventory(backup: Path) -> dict:
                 raise InventoryError("Unexpected metadata schema; use the inventory tool for the backed-up build")
             if db.execute("PRAGMA quick_check(1)").fetchone()[0] != "ok":
                 raise InventoryError("SQLite backup failed its integrity check")
-            target = db.execute("SELECT folder_id,folder_kind,origin,policy_hash FROM drive_destination WHERE singleton=1").fetchone()
+            target = db.execute(
+                "SELECT folder_id,folder_kind,origin,policy_hash FROM drive_destination WHERE singleton=1"
+            ).fetchone()
             lists = {}
             for name, query in _LISTS.items():
                 rows = [] if version < _LIST_VERSION.get(name, 14) else db.execute(query).fetchmany(_MAX_ROWS + 1)

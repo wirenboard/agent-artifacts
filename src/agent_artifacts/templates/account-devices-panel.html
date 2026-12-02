@@ -1,23 +1,31 @@
-<section aria-labelledby="account-devices">
-  <h2 id="account-devices">Devices</h2>
-  {% if pairing %}
-  {% if code %}<p>Enter <strong class="account-code">{{ code }}</strong> on the other device. The code works once and expires in 5 minutes.</p>{% endif %}
-  <form method="post" action="/account/devices/connect"><button type="submit" class="btn pri">Connect another device</button></form>
-  {% endif %}
-  <ul class="account-devices">
-    {% for device in devices %}
+{% import "icons.html" as icon %}
+{% macro device_row(device) %}
     <li>
-      <span class="account-device-main">{% if device.current %}This device{% else %}Browser{% endif %}{% if device.since %}<span class="meta">Connected {{ device.since }}</span>{% endif %}</span>
+      <span class="account-item">{% if device.current %}This device{% else %}Browser{% endif %}{% if device.since %}<span class="st">Connected <time datetime="{{ iso(device.since) }}" data-version-time>{{ iso(device.since, human=True) }}</time></span>{% endif %}</span>
       <form method="post" action="/account/devices/sign-out">
         <input type="hidden" name="device" value="{{ device.id }}">
-        <button type="submit" class="btn">{% if device.current %}Sign out{% else %}Sign out device{% endif %}</button>
+        <button type="submit" class="btn"{% if not device.current %} aria-label="Sign out device"{% endif %}>Sign out</button>
       </form>
     </li>
-    {% endfor %}
+{%- endmacro %}
+<section aria-labelledby="account-devices">
+  <h2 id="account-devices" class="sec">Devices</h2>
+  {#- This device stays in sight; the others fold, however many there are. #}
+  {% set others = devices|rejectattr('current')|list %}
+  <ul class="account-devices">{% for device in devices if device.current %}{{ device_row(device) }}{% endfor %}
   </ul>
+  {% if others %}
+  <details class="account-more">
+    <summary class="sec sec-fold">Other devices · {{ others|length }}{{ icon.down() }}</summary>
+    <ul class="account-devices">{% for device in others %}{{ device_row(device) }}{% endfor %}
+    </ul>
+  </details>
+  {% endif %}
   {% if pairing %}
+  {% if code %}<p>Enter <strong class="account-code">{{ code }}</strong> on the other device. The code works once and expires in 5 minutes.</p>{% endif %}
+  <form method="post" action="/account/devices/connect" class="account-connect"><button type="submit" class="btn pri">Connect another device</button></form>
   <details class="account-details">
-    <summary>Account recovery</summary>
+    <summary>Account recovery{{ icon.chevron() }}</summary>
     <p>Save a recovery code in case you lose access to every device. Creating a code replaces the previous one.</p>
     <form method="post" action="/account/recovery/key"><button type="submit" class="btn">{% if has_recovery %}Replace recovery code{% else %}Get a recovery code{% endif %}</button></form>
   </details>

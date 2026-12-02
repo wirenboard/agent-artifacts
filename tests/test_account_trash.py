@@ -7,7 +7,13 @@ from starlette.testclient import TestClient
 
 from agent_artifacts.config import Config
 from agent_artifacts.store import (
-    DRAFT_TTL_SECONDS, DeletionPending, NoSuchProject, QuotaExceeded, StorageFull, Store, hash_key,
+    DRAFT_TTL_SECONDS,
+    DeletionPending,
+    NoSuchProject,
+    QuotaExceeded,
+    StorageFull,
+    Store,
+    hash_key,
 )
 from agent_artifacts.trash import UNDO_SECONDS
 from agent_artifacts.web import create_app
@@ -40,8 +46,7 @@ def test_standalone_file_stays_on_disk_in_storage_quota_and_can_be_undone(tmp_pa
     assert store.comments(file.id) is None and store.drafts(file.id, "key") is None
     assert store.delete(file.id, owner="owner") is False
     assert store.edit(file.id, owner="owner", changes={"title": "Do not edit"}) is None
-    assert store.put(BytesIO(b"y"), owner="owner", name="replaced.md", kind="md", size=1,
-                     artifact_id=file.id) is None
+    assert store.put(BytesIO(b"y"), owner="owner", name="replaced.md", kind="md", size=1, artifact_id=file.id) is None
     now[0] += 15  # the original file expiry would have passed
     assert store.purge_expired() == 0 and store.storage.exists(file.id)
     assert store.agent_info("owner").used_bytes == file.size
@@ -82,7 +87,10 @@ def test_project_confirmation_exact_scope_and_distinct_file_undo(tmp_path):
     assert store.trash.undo(prior_entry.id, **owner) == "project_hidden"
     assert store.get(shared.id) is None and store.get(added.id) is None
     assert store.public_project(project.id) is None and store.projects("owner") == []
-    assert store.project_summary(project.id, "key") is None and store.agent_summary(project.id, owner="owner", since=None) is None
+    assert (
+        store.project_summary(project.id, "key") is None
+        and store.agent_summary(project.id, owner="owner", since=None) is None
+    )
     assert store.rename_project(project.id, owner="owner", title="Do not rename") is None
     assert store.delete_project(project.id, owner="owner") is False
     with pytest.raises(NoSuchProject):
@@ -151,7 +159,9 @@ def test_undo_toast_does_not_get_a_new_deadline_on_reload(tmp_path):
     app = create_app(Config(tmp_path, base, accounts=True), store)
     with TestClient(app, base_url=base) as browser:
         browser.cookies.set("__Host-aa-account-device", owner["device_token"], domain="app.example", path="/")
-        undo_page = browser.post("/account/delete", headers={"Origin": base}, data={"kind": "file", "target": artifact.id})
+        undo_page = browser.post(
+            "/account/delete", headers={"Origin": base}, data={"kind": "file", "target": artifact.id}
+        )
         assert 'class="toast toast-top on"' in undo_page.text and 'data-undo-ms="60000"' in undo_page.text
         deletion = re.search(r'name="deletion" value="([\w-]+)"', undo_page.text)[1]
         assert undo_page.url.fragment == f"account-undo-{deletion}"
@@ -175,8 +185,9 @@ def test_account_ui_and_old_public_routes_observe_the_same_deletion(tmp_path):
     app = create_app(Config(tmp_path, base, raw_url=raw, accounts=True), store)
     with TestClient(app, base_url=base) as browser, TestClient(app, base_url=base) as public:
         code = browser.post("/api/v1/me/account-claim", headers=headers).json()["code"]
-        proof = browser.post("/account/claim", headers=origin | {"Accept": "application/json"},
-                             data={"code": code}).json()["proof"]
+        proof = browser.post(
+            "/account/claim", headers=origin | {"Accept": "application/json"}, data={"code": code}
+        ).json()["proof"]
         browser.post("/account/claim", headers=origin, data={"code": code, "confirm": "1", "proof": proof})
         params = {"kind": "file", "target": standalone.id}
         assert browser.post("/account/delete", data=params).status_code == 403
@@ -205,7 +216,7 @@ def test_account_ui_and_old_public_routes_observe_the_same_deletion(tmp_path):
         added = put(store, name="new.md", project=project.id)
         changed = browser.post("/account/delete", headers=origin, data=params | {"scope": fingerprint})
         assert changed.status_code == 409 and "The project changed." in changed.text
-        assert f'/a/{added.id}' in changed.text and public.get(f"/p/{project.id}").status_code == 200
+        assert f"/a/{added.id}" in changed.text and public.get(f"/p/{project.id}").status_code == 200
         safe = re.search(r'name="scope" value="([a-f0-9]{64})"', changed.text)[1]
         assert safe != fingerprint and "Delete project?" not in changed.text
         hidden = browser.post("/account/delete", headers=origin, data=params | {"scope": safe})

@@ -48,8 +48,7 @@ from pathlib import Path
 CSS = [f"**/*.{e}" for e in ("css", "scss", "less")]
 UI = [f"**/*.{e}" for e in "html js mjs ts jsx tsx vue svelte".split()]
 SKIP_DIRS = set(
-    "node_modules .venv venv env dist build docs vendor third_party staticfiles "
-    "tests test __tests__".split()
+    "node_modules .venv venv env dist build docs vendor third_party staticfiles tests test __tests__".split()
 )
 SKIP_FILES = re.compile(r"\.(min|umd|bundle)\.(css|js)$")  # built or vendored
 MARKUP = {".html", ".vue", ".svelte", ".jsx", ".tsx"}  # files with text nodes
@@ -109,10 +108,7 @@ def normalise(colour: str) -> str:
                 h, s, li = parts[0].removesuffix("deg"), parts[1], parts[2]
                 alpha = "" if round(a, 2) == 1 else f" / {_short(a)}"
                 return f"hsl({_short(float(h))} {s} {li}{alpha})"
-            rgb = [
-                round(float(p[:-1]) * 2.55) if p.endswith("%") else round(float(p))
-                for p in parts[:3]
-            ]
+            rgb = [round(float(p[:-1]) * 2.55) if p.endswith("%") else round(float(p)) for p in parts[:3]]
         except (ValueError, IndexError):
             return c
     if round(a, 2) == 1:
@@ -202,9 +198,7 @@ def colours(root: Path, path: Path, known: set[str], ui: bool) -> list[str]:
         for c in _found(decl.group(1)):
             if normalise(c.group(0)) not in known:
                 pos = decl.start(1) + c.start()
-                out.append(
-                    f"{rel(root, path)}:{_line(text, pos)}: colour {c.group(0)} is not in tokens.md"
-                )
+                out.append(f"{rel(root, path)}:{_line(text, pos)}: colour {c.group(0)} is not in tokens.md")
     return out
 
 
@@ -268,9 +262,7 @@ def words(root: Path, path: Path, phrases: list[re.Pattern]) -> list[str]:
                 line = _line(text, pos + m.start())
                 if (line, p.pattern) not in seen:
                     seen.add((line, p.pattern))
-                    out.append(
-                        f'{rel(root, path)}:{line}: "{m.group(0)}" is avoided in tone-of-voice.md'
-                    )
+                    out.append(f'{rel(root, path)}:{line}: "{m.group(0)}" is avoided in tone-of-voice.md')
     return out
 
 
@@ -304,14 +296,10 @@ def main() -> None:
     for stream in (sys.stdout, sys.stderr):
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(encoding="utf-8", errors="backslashreplace")
-    ap = argparse.ArgumentParser(
-        description="Check colours, avoided words and icons against the design folder."
-    )
+    ap = argparse.ArgumentParser(description="Check colours, avoided words and icons against the design folder.")
     ap.add_argument("root", nargs="?", default=".", help="repository root (default .)")
     ap.add_argument("--design", default="docs/design", help="design folder, from the root")
-    ap.add_argument(
-        "--css", nargs="+", metavar="GLOB", help="CSS files (default **/*.css, .scss, .less)"
-    )
+    ap.add_argument("--css", nargs="+", metavar="GLOB", help="CSS files (default **/*.css, .scss, .less)")
     ap.add_argument(
         "--ui",
         nargs="+",
@@ -341,8 +329,7 @@ def main() -> None:
     if not phrases:
         problems.append(f'{rel(root, tone)}:1: no table with an "Avoid" column')
     patterns = [
-        re.compile(r"(?<![\w-])" + r"\s+".join(map(re.escape, p.split())) + r"(?![\w-])", re.I)
-        for p in phrases
+        re.compile(r"(?<![\w-])" + r"\s+".join(map(re.escape, p.split())) + r"(?![\w-])", re.I) for p in phrases
     ]
 
     css_files, ui_files = find(root, a.css or CSS), find(root, a.ui or UI)
@@ -362,10 +349,7 @@ def main() -> None:
             f"if the change was agreed, update {rel(root, design)}/"
         )
         sys.exit(1)
-    print(
-        f"design_check: ok, {files} files against {len(known or ())} colours, "
-        f"{len(phrases)} avoided phrases"
-    )
+    print(f"design_check: ok, {files} files against {len(known or ())} colours, {len(phrases)} avoided phrases")
 
 
 if __name__ == "__main__":

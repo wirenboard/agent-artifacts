@@ -1,4 +1,5 @@
 """Version history from the real local schema, with an in-memory Drive fake."""
+
 import json
 from contextlib import contextmanager
 
@@ -17,8 +18,7 @@ def history_store(tmp_path):
     store = Store(tmp_path, max_total_bytes=1000, ttl_seconds=10, clock=lambda: now[0])
     key = store.add_agent("alice")
     store.accounts.google_account("reviewer")
-    account = store.accounts.claim_agent(store.accounts.issue_claim(hash_key(key)),
-                                         google_subject="reviewer")
+    account = store.accounts.claim_agent(store.accounts.issue_claim(hash_key(key)), google_subject="reviewer")
     project = store.add_project("alice", "Reviews")
     return store, FakeDrive(), project.id, account.account_id, now
 
@@ -29,8 +29,7 @@ def publish(store, item, ident, *, text=None, key="browser", closing=False):
 
 
 def history(store, item, file_id):
-    return read_version_history(store, item.id, authorized_file_id=file_id,
-                                selected_version_id=item.version_id)
+    return read_version_history(store, item.id, authorized_file_id=file_id, selected_version_id=item.version_id)
 
 
 def test_selected_version_reads_only_its_captured_rounds_and_reply_prefixes(history_store):
@@ -38,22 +37,20 @@ def test_selected_version_reads_only_its_captured_rounds_and_reply_prefixes(hist
     first = put(store, drive, b"old", project=project)
     file_id = store.get_drive(first.id)[1].file_id
     store.publish(first.id, "browser", author="Reviewer", text="Unbound publication")
-    anchor = {"type": "element", "selector": "#old", "text": "Old", "x": .5, "y": .5, "width": 900}
-    store.add_draft(first.id, "browser", author="Reviewer", text="Old layout",
-                    anchor=json.dumps(anchor))
+    anchor = {"type": "element", "selector": "#old", "text": "Old", "x": 0.5, "y": 0.5, "width": 900}
+    store.add_draft(first.id, "browser", author="Reviewer", text="Old layout", anchor=json.dumps(anchor))
     (old,) = publish(store, first, "a")
     assert old.anchor is not None
     store.agent_reply(first.id, old.n, "Unbound agent reply", "done", owner="alice")
 
     second = put(store, drive, b"longer replacement", first.id)
-    store.add_draft(first.id, "browser", author="Reviewer", text="Check the replacement",
-                    kind="reply", of_n=old.n, anchor=None)
+    store.add_draft(
+        first.id, "browser", author="Reviewer", text="Check the replacement", kind="reply", of_n=old.n, anchor=None
+    )
     _, newer = publish(store, second, "b", text="Feedback on second version")
-    store.add_draft(first.id, "peer", author="Peer", text="", kind="approve",
-                    of_n=newer.n, anchor=None)
+    store.add_draft(first.id, "peer", author="Peer", text="", kind="approve", of_n=newer.n, anchor=None)
     publish(store, second, "c", key="peer")
-    store.add_draft(first.id, "peer", author="Peer", text="", kind="reject",
-                    of_n=newer.n, anchor=None)
+    store.add_draft(first.id, "peer", author="Peer", text="", kind="reject", of_n=newer.n, anchor=None)
     store.publish(first.id, "peer", author="Peer", text=None)  # not captured
     assert store.comments(first.id)[1][-1].rejected_by == "Peer"
 
@@ -69,8 +66,9 @@ def test_selected_version_reads_only_its_captured_rounds_and_reply_prefixes(hist
     store.agent_reply(first.id, old.n, "Later agent reply", "done", owner="alice")
     publish(store, third, "e", text="Uncaptured post-close publication")
     store.add_draft(first.id, "browser", author="Reviewer", text="Private draft", anchor=None)
-    store.add_draft(first.id, "browser", author="Reviewer", text="Private reply draft",
-                    kind="reply", of_n=closed.n, anchor=None)
+    store.add_draft(
+        first.id, "browser", author="Reviewer", text="Private reply draft", kind="reply", of_n=closed.n, anchor=None
+    )
     fourth = put(store, drive, b"no discussion", first.id)
 
     first_history = history(store, first, file_id)
@@ -95,7 +93,10 @@ def test_selected_version_reads_only_its_captured_rounds_and_reply_prefixes(hist
     )
     assert carried.anchor == anchor  # the same candidate for the locator; no new anchor or origin
     assert (new.text, new.decision, new.resolved, new.replies) == (
-        "Feedback on second version", None, False, (),
+        "Feedback on second version",
+        None,
+        False,
+        (),
     )
     (decided,) = decision_round.threads
     assert (decided.n, decided.decision) == (newer.n, "approved")
@@ -111,21 +112,27 @@ def test_pin_history_uses_placement_distinct_captures_and_selected_boundary(hist
     store, drive, project, _, _ = history_store
     first = put(store, drive, b"origin", project=project)
     file_id = store.get_drive(first.id)[1].file_id
-    anchor = json.dumps({"type": "element", "selector": "#spot", "text": "Spot", "x": .3, "y": .4})
-    known = store.add_draft(first.id, "browser", author="Reviewer", text="Draft on first version",
-                            anchor=anchor, pin_version=first.version_id)
+    anchor = json.dumps({"type": "element", "selector": "#spot", "text": "Spot", "x": 0.3, "y": 0.4})
+    known = store.add_draft(
+        first.id,
+        "browser",
+        author="Reviewer",
+        text="Draft on first version",
+        anchor=anchor,
+        pin_version=first.version_id,
+    )
     store.add_draft(first.id, "browser", author="Reviewer", text="Unattributed draft", anchor=anchor)
     store.edit_draft(first.id, "browser", known.id, "Edited on first version")
     second = put(store, drive, b"published on v2", first.id)
     named, legacy = publish(store, second, "a")
     for n in (named.n, legacy.n):
-        store.add_draft(first.id, "browser", author="Reviewer", text="Another reply on v2", anchor=None,
-                        kind="reply", of_n=n)
+        store.add_draft(
+            first.id, "browser", author="Reviewer", text="Another reply on v2", anchor=None, kind="reply", of_n=n
+        )
     publish(store, second, "b")  # same revision: count it once
     skipped = put(store, drive, b"unreviewed third", first.id)
     fourth = put(store, drive, b"reviewed fourth", first.id)
-    store.add_draft(first.id, "browser", author="Reviewer", text="Reply on v4", anchor=None,
-                    kind="reply", of_n=named.n)
+    store.add_draft(first.id, "browser", author="Reviewer", text="Reply on v4", anchor=None, kind="reply", of_n=named.n)
     publish(store, fourth, "c")
     fifth = put(store, drive, b"closing fifth", first.id)
     publish(store, fifth, "d", closing=True)  # aggregation is not a touch
@@ -148,21 +155,18 @@ def test_history_excludes_unknown_boundaries_deleted_and_currently_resolved_thre
         store.add_draft(item.id, "browser", author="Reviewer", text=text, anchor=None)
     kept, deleted, resolved, missing, truncated = publish(store, item, "a")
     store.agent_reply(item.id, truncated.n, "Will be missing after restore", "done", owner="alice")
-    store.add_draft(item.id, "peer", author="Peer", text="", kind="approve",
-                    of_n=truncated.n, anchor=None)
+    store.add_draft(item.id, "peer", author="Peer", text="", kind="approve", of_n=truncated.n, anchor=None)
     publish(store, item, "b", key="peer", text="Another retained thread")
     publish(store, item, "c", text="Pre-capture legacy")
     store.delete_comment(item.id, deleted.n, owner="alice")
     store.resolve_comment(item.id, resolved.n, True, owner="alice")
     with store._conn(write=True) as db:
-        (raw,) = db.execute("SELECT evidence FROM review_submissions WHERE request_id=?",
-                            ("a" * 22,)).fetchone()
+        (raw,) = db.execute("SELECT evidence FROM review_submissions WHERE request_id=?", ("a" * 22,)).fetchone()
         evidence = json.loads(raw)
         del evidence[str(missing.n)]
         # Fail closed rather than interpreting a malformed count as LIMIT -1.
         evidence[str(truncated.n)][0] = -1
-        db.execute("UPDATE review_submissions SET evidence=? WHERE request_id=?",
-                   (json.dumps(evidence), "a" * 22))
+        db.execute("UPDATE review_submissions SET evidence=? WHERE request_id=?", (json.dumps(evidence), "a" * 22))
         db.execute("UPDATE review_submissions SET evidence=NULL WHERE request_id=?", ("c" * 22,))
         db.execute("DELETE FROM replies WHERE artifact_id=? AND n=?", (item.id, truncated.n))
     first_round, second_round = history(store, item, file_id).captured_rounds
@@ -181,21 +185,21 @@ def test_history_rechecks_both_artifact_and_authorized_current_file(history_stor
     publish(store, other, "b", text="Other artifact")
     foreign_version = "x" * 22
     with store._conn(write=True) as db:
-        db.execute("INSERT INTO drive_versions (version_id,artifact_id,file_id,revision_id,name,kind,size) VALUES (?, ?, ?, ?, ?, ?, ?)",
-                   (foreign_version, first.id, other_file, "1", first.name, first.kind, first.size))
+        db.execute(
+            "INSERT INTO drive_versions (version_id,artifact_id,file_id,revision_id,name,kind,size) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (foreign_version, first.id, other_file, "1", first.name, first.kind, first.size),
+        )
     found = history(store, first, file_id)
     assert [v.version_id for v in found.versions] == [second.version_id, first.version_id]
     assert history(store, first, other_file) is None
     for invalid in (other.version_id, foreign_version, "unknown"):
-        assert read_version_history(store, first.id, authorized_file_id=file_id,
-                                    selected_version_id=invalid) is None
+        assert read_version_history(store, first.id, authorized_file_id=file_id, selected_version_id=invalid) is None
     # The file checked by the caller no longer matches the live reference.
     with store._conn(write=True) as db:
-        db.execute("UPDATE drive_refs SET file_id=?, revision_id='1' WHERE artifact_id=?",
-                   (other_file, first.id))
+        db.execute("UPDATE drive_refs SET file_id=?, revision_id='1' WHERE artifact_id=?", (other_file, first.id))
     assert history(store, first, file_id) is None
-    found = read_version_history(store, first.id, authorized_file_id=other_file,
-                                 selected_version_id=foreign_version)
+    found = read_version_history(store, first.id, authorized_file_id=other_file, selected_version_id=foreign_version)
     assert [v.version_id for v in found.versions] == [foreign_version]
     assert found.captured_rounds == ()
 
@@ -219,13 +223,16 @@ def test_history_requires_a_visible_live_artifact(history_store, hidden_scope):
         # these rows. Use local rows to exercise both visibility predicates.
         fields = (item.id, None) if hidden_scope == "file" else (None, project)
         with store._conn(write=True) as db:
-            db.execute("INSERT INTO account_deletions VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                       ("hidden", account, *fields, "Reviews", 1, now[0], now[0] + 60))
+            db.execute(
+                "INSERT INTO account_deletions VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                ("hidden", account, *fields, "Reviews", 1, now[0], now[0] + 60),
+            )
     assert history(store, item, file_id) is None
 
 
 def test_history_is_read_only_and_does_not_guess_latest_when_head_has_no_snapshot(
-    history_store, monkeypatch,
+    history_store,
+    monkeypatch,
 ):
     store, drive, project, _, _ = history_store
     item = put(store, drive, b"recorded", project=project)

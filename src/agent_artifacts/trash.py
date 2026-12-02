@@ -76,18 +76,21 @@ class PendingDeletion:
 
 
 class Trash:
-    def __init__(self, connect: Callable[..., AbstractContextManager[sqlite3.Connection]],
-                 clock: Callable[[], float],
-                 account_for: Callable[[sqlite3.Connection, str | None, str | None], str | None],
-                 draft_ttl: int) -> None:
+    def __init__(
+        self,
+        connect: Callable[..., AbstractContextManager[sqlite3.Connection]],
+        clock: Callable[[], float],
+        account_for: Callable[[sqlite3.Connection, str | None, str | None], str | None],
+        draft_ttl: int,
+    ) -> None:
         self._conn, self._clock, self._account_for, self._draft_ttl = connect, clock, account_for, draft_ttl
 
-    def _scope(self, db: sqlite3.Connection, account_id: str, kind: Kind,
-               target: str, now: float) -> Scope | None:
+    def _scope(self, db: sqlite3.Connection, account_id: str, kind: Kind, target: str, now: float) -> Scope | None:
         if kind == "project":
             project = db.execute(
                 "SELECT p.title FROM visible_projects p JOIN account_agents own ON own.agent = p.owner "
-                "WHERE p.id = ? AND own.account_id = ?", (target, account_id),
+                "WHERE p.id = ? AND own.account_id = ?",
+                (target, account_id),
             ).fetchone()
             if project is None:
                 return None
@@ -103,8 +106,15 @@ class Trash:
         ).fetchone()
         return Scope(file[0], 1, "") if file else None
 
-    def delete(self, kind: Kind, target: str, *, fingerprint: str | None = None,
-               device_token: str | None = None, google_subject: str | None = None) -> DeleteResult:
+    def delete(
+        self,
+        kind: Kind,
+        target: str,
+        *,
+        fingerprint: str | None = None,
+        device_token: str | None = None,
+        google_subject: str | None = None,
+    ) -> DeleteResult:
         with self._conn(write=True) as db:
             account_id = self._account_for(db, device_token, google_subject)
             if account_id is None:
@@ -123,7 +133,8 @@ class Trash:
                 ).fetchone()
             else:
                 retained = db.execute(
-                    "SELECT 1 FROM drive_refs WHERE artifact_id = ?", (target,),
+                    "SELECT 1 FROM drive_refs WHERE artifact_id = ?",
+                    (target,),
                 ).fetchone()
             if retained:
                 return DeleteResult("retained")
@@ -132,8 +143,16 @@ class Trash:
             deletion_id = secrets.token_urlsafe(16)
             db.execute(
                 "INSERT INTO account_deletions VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                (deletion_id, account_id, target if kind == "file" else None,
-                 target if kind == "project" else None, scope.title, scope.count, now, now + UNDO_SECONDS),
+                (
+                    deletion_id,
+                    account_id,
+                    target if kind == "file" else None,
+                    target if kind == "project" else None,
+                    scope.title,
+                    scope.count,
+                    now,
+                    now + UNDO_SECONDS,
+                ),
             )
             return DeleteResult("deleted", scope, deletion_id)
 
@@ -149,8 +168,9 @@ class Trash:
             ).fetchall()
         return [PendingDeletion(*row[:-1], bool(row[-1])) for row in rows]
 
-    def undo(self, deletion_id: str, *, device_token: str | None = None,
-             google_subject: str | None = None) -> Literal["restored", "missing", "project_hidden"]:
+    def undo(
+        self, deletion_id: str, *, device_token: str | None = None, google_subject: str | None = None
+    ) -> Literal["restored", "missing", "project_hidden"]:
         with self._conn(write=True) as db:
             account_id = self._account_for(db, device_token, google_subject)
             if account_id is None:
@@ -161,7 +181,8 @@ class Trash:
                 "FROM account_deletions d LEFT JOIN artifacts a ON a.id = d.artifact_id "
                 "LEFT JOIN projects p ON p.id = d.project_id JOIN account_agents own "
                 "ON own.agent = COALESCE(a.owner, p.owner) AND own.account_id = d.account_id "
-                "WHERE d.id = ? AND d.account_id = ? AND d.deadline > ?", (deletion_id, account_id, now),
+                "WHERE d.id = ? AND d.account_id = ? AND d.deadline > ?",
+                (deletion_id, account_id, now),
             ).fetchone()
             if row is None:
                 return "missing"
@@ -170,10 +191,14 @@ class Trash:
             if file:
                 if parent and db.execute("SELECT 1 FROM account_deletions WHERE project_id = ?", (parent,)).fetchone():
                     return "project_hidden"
-                db.execute("UPDATE artifacts SET expires_at = expires_at + ? WHERE id = ? AND expires_at IS NOT NULL",
-                           (pause, file))
-                db.execute("UPDATE drafts SET updated_at = updated_at + ? WHERE artifact_id = ? AND updated_at > ?",
-                           (pause, file, marked - self._draft_ttl))
+                db.execute(
+                    "UPDATE artifacts SET expires_at = expires_at + ? WHERE id = ? AND expires_at IS NOT NULL",
+                    (pause, file),
+                )
+                db.execute(
+                    "UPDATE drafts SET updated_at = updated_at + ? WHERE artifact_id = ? AND updated_at > ?",
+                    (pause, file, marked - self._draft_ttl),
+                )
             else:
                 # A file marked earlier has its own lifetime and independent
                 # Undo action. Restore only the children hidden by this project.
@@ -189,17 +214,24 @@ class Trash:
 
 def collect_expired(db: sqlite3.Connection, now: float) -> list[str]:
     """Delete due metadata under the caller's write lock, returning byte IDs."""
-    ids = [r[0] for r in db.execute(
-        "SELECT a.id FROM artifacts a WHERE "
-        "NOT EXISTS (SELECT 1 FROM drive_refs r WHERE r.artifact_id = a.id) AND ("
-        "EXISTS (SELECT 1 FROM account_deletions d "
-        "WHERE d.deadline <= :now AND (d.artifact_id = a.id OR d.project_id = a.project)) "
-        "OR (a.expires_at <= :now AND NOT EXISTS (SELECT 1 FROM account_deletions d "
-        "WHERE d.artifact_id = a.id OR d.project_id = a.project)))", {"now": now},
-    )]
-    db.execute("DELETE FROM projects WHERE id IN (SELECT project_id FROM account_deletions "
-               "WHERE project_id IS NOT NULL AND deadline <= ?) AND NOT EXISTS ("
-               "SELECT 1 FROM drive_refs d JOIN artifacts a ON a.id = d.artifact_id "
-               "WHERE a.project = projects.id)", (now,))
+    ids = [
+        r[0]
+        for r in db.execute(
+            "SELECT a.id FROM artifacts a WHERE "
+            "NOT EXISTS (SELECT 1 FROM drive_refs r WHERE r.artifact_id = a.id) AND ("
+            "EXISTS (SELECT 1 FROM account_deletions d "
+            "WHERE d.deadline <= :now AND (d.artifact_id = a.id OR d.project_id = a.project)) "
+            "OR (a.expires_at <= :now AND NOT EXISTS (SELECT 1 FROM account_deletions d "
+            "WHERE d.artifact_id = a.id OR d.project_id = a.project)))",
+            {"now": now},
+        )
+    ]
+    db.execute(
+        "DELETE FROM projects WHERE id IN (SELECT project_id FROM account_deletions "
+        "WHERE project_id IS NOT NULL AND deadline <= ?) AND NOT EXISTS ("
+        "SELECT 1 FROM drive_refs d JOIN artifacts a ON a.id = d.artifact_id "
+        "WHERE a.project = projects.id)",
+        (now,),
+    )
     db.executemany("DELETE FROM artifacts WHERE id = ?", [(id_,) for id_ in ids])
     return ids

@@ -1,5 +1,7 @@
 """The skill's artifacts_cli.py against a real server on a free port."""
 
+import hashlib
+import html
 import json
 import os
 import re
@@ -8,6 +10,9 @@ import subprocess
 import sys
 import threading
 import time
+import urllib.error
+import urllib.parse
+import urllib.request
 from pathlib import Path
 
 import pytest
@@ -53,9 +58,7 @@ def test_setup_upload_and_new_key(server):
     url, store, home = server
     key = store.add_agent("alice")
     assert cli(home, "me")[0] == 2  # no key yet
-    code, out, _ = cli(
-        home, "setup", stdin=f"AGENT_ARTIFACTS_URL={url}\nAGENT_ARTIFACTS_KEY={key}\n"
-    )
+    code, out, _ = cli(home, "setup", stdin=f"AGENT_ARTIFACTS_URL={url}\nAGENT_ARTIFACTS_KEY={key}\n")
     env_file = home / ".config" / "agent-artifacts" / "env"
     assert code == 0 and str(env_file) in out
     assert env_file.stat().st_mode & 0o777 == 0o600
@@ -98,8 +101,12 @@ def test_cli_download_and_guarded_replace(server):
     copy = home / "edit.png"
     code, out, error = cli(home, "download", source["url"], "--output", str(copy), env=env)
     assert code == 0, error
-    assert json.loads(out) == {"id": source["id"], "path": str(copy),
-                               "revision": source["revision"], "size": file.stat().st_size}
+    assert json.loads(out) == {
+        "id": source["id"],
+        "path": str(copy),
+        "revision": source["revision"],
+        "size": file.stat().st_size,
+    }
     assert copy.read_bytes() == file.read_bytes()
     copy.write_bytes(copy.read_bytes() + b"edited")
     code, _, error = cli(home, "download", source["id"], "--output", str(copy), env=env)
@@ -125,9 +132,7 @@ def test_projects(server):
     assert (art["project"], art["section"], art["expires_at"]) == (p["id"], "Mockups", None)
     out = cli(home, "replace", art["id"], str(page), "--section", "Docs", env=env)[1]
     assert (json.loads(out)["project"], json.loads(out)["section"]) == (p["id"], "Docs")
-    assert (
-        json.loads(cli(home, "set", art["id"], "--section", "none", env=env)[1])["section"] is None
-    )
+    assert json.loads(cli(home, "set", art["id"], "--section", "none", env=env)[1])["section"] is None
     out = json.loads(cli(home, "set", art["id"], "--project", "none", env=env)[1])
     assert out["project"] is None and out["expires_at"] is not None
     cli(home, "set", art["id"], "--project", p["id"], "--title", "Hero", env=env)
@@ -154,9 +159,7 @@ def test_setup_keeps_a_different_key(server):
 
 def test_setup_refuses_a_wrong_key(server):
     url, _, home = server
-    code, _, err = cli(
-        home, "setup", stdin=f"AGENT_ARTIFACTS_URL={url}\nAGENT_ARTIFACTS_KEY=nope\n"
-    )
+    code, _, err = cli(home, "setup", stdin=f"AGENT_ARTIFACTS_URL={url}\nAGENT_ARTIFACTS_KEY=nope\n")
     assert code == 1 and "unauthorized" in err
     assert not (home / ".config" / "agent-artifacts" / "env").exists()
 
@@ -178,10 +181,7 @@ def test_help_admin_and_env_key(server):
     root = store.add_agent("root", admin=True)
     env = {"AGENT_ARTIFACTS_URL": url, "AGENT_ARTIFACTS_KEY": root}
     code, out, _ = cli(home, "invite", "petrov", "2", env=env)
-    assert (
-        json.loads(out)["expires_at"]
-        < json.loads(cli(home, "invite", "ivanov", env=env)[1])["expires_at"]
-    )
+    assert json.loads(out)["expires_at"] < json.loads(cli(home, "invite", "ivanov", env=env)[1])["expires_at"]
     assert code == 0 and json.loads(out)["url"].startswith(f"{url}/join/")
     assert json.loads(cli(home, "quota", "root", "10", env=env)[1])["quota_bytes"] == 10 * 1024**2
     out = json.loads(cli(home, "settings", "ttl-hours", "24", env=env)[1])
@@ -291,9 +291,7 @@ def test_wait_waiting_gone_and_timeout(server):
     page.write_text("<p>hi</p>")
     art_id = json.loads(cli(home, "upload", str(page), env=env)[1])["id"]
     start = time.monotonic()
-    assert json.loads(cli(home, "wait", art_id, "--timeout", "1", env=env)[1]) == {
-        "event": "timeout"
-    }
+    assert json.loads(cli(home, "wait", art_id, "--timeout", "1", env=env)[1]) == {"event": "timeout"}
     assert time.monotonic() - start < 5  # the timeout cuts the poll sleep short
     store.add_draft(art_id, "h", author="p", text="plain", anchor=None)
     store.publish(art_id, "h", author="p", text=None)
@@ -371,9 +369,7 @@ def test_wait_on_a_project(server, monkeypatch):
         "files": [{"id": a, "title": "a.html", "accepted": 1}],
     }
     # Nothing new: the comment accepted before the start does not count.
-    assert json.loads(cli(home, "wait", p["url"], "--timeout", "1", env=env)[1]) == {
-        "event": "timeout"
-    }
+    assert json.loads(cli(home, "wait", p["url"], "--timeout", "1", env=env)[1]) == {"event": "timeout"}
     cli(home, "project-delete", p["id"], env=env)
     for target in (p["url"], p["id"]):
         assert json.loads(cli(home, "wait", target, env=env)[1]) == {"event": "gone"}
@@ -398,9 +394,7 @@ def test_subscription_reports_new_file_events_without_restarting(server, monkeyp
     def sleep(seconds):
         sleeps.append(seconds)
         if len(sleeps) == 2:
-            store.add_draft(
-                aid, "h", author="p", text="untrusted reply", anchor=None, kind="reply", of_n=3
-            )
+            store.add_draft(aid, "h", author="p", text="untrusted reply", anchor=None, kind="reply", of_n=3)
             store.publish(aid, "h", author="p", text=None, for_agent=True)
             store.resolve_comment(aid, 2, True, owner="alice")
         if len(sleeps) == 4:
@@ -740,3 +734,312 @@ def test_owner_comment_command(server):
     assert code == 0 and json.loads(out)["text"] == "--anchor"
     assert json.loads(cli(home, "take", art["id"], env=env)[1]) == []
     assert cli(home, "comment", art["id"], "A", "--anchor", "bad", env=env)[0] == 2
+
+
+@pytest.fixture
+def account_server(tmp_path):
+    """An accounts server on a free port: the CLI talks plain HTTP to it, the
+    browser (a TestClient on the same app) as https, so Secure cookies work."""
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    public = f"https://127.0.0.1:{port}"
+    store = Store(tmp_path / "data", max_total_bytes=10**6)
+    app = create_app(Config(data_dir=tmp_path / "data", public_url=public, accounts=True), store)
+    srv = uvicorn.Server(uvicorn.Config(app, port=port, log_level="error"))
+    thread = threading.Thread(target=srv.run, daemon=True)
+    thread.start()
+    while not srv.started:
+        time.sleep(0.01)
+    yield f"http://127.0.0.1:{port}", public, store, app, tmp_path
+    srv.should_exit = True
+    thread.join()
+
+
+def start_login(home, url):
+    """Run `login URL --no-browser`; the process and the address it asks to open."""
+    process = subprocess.Popen(  # noqa: S603 (our own script)
+        [sys.executable, str(CLI), "login", url, "--no-browser"],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        env={"HOME": str(home), "XDG_CONFIG_HOME": str(home / ".config")},
+    )
+    for line in process.stderr:
+        if line.startswith(url + "/oauth/authorize?"):
+            return process, line.strip()
+    raise AssertionError(process.communicate())
+
+
+def signed_in_browser(app, public, store):
+    """A browser whose device is linked to an account (no Google here)."""
+    from starlette.testclient import TestClient
+
+    browser = TestClient(app, base_url=public)
+    key = store.add_agent("first")
+    claim = browser.post("/api/v1/me/account-claim", headers={"Authorization": f"Bearer {key}"})
+    code, origin = claim.json()["code"], {"Origin": public}
+    preview = browser.post("/account/claim", data={"code": code}, headers=origin | {"Accept": "application/json"})
+    claimed = browser.post(
+        "/account/claim",
+        data={"code": code, "confirm": "1", "proof": preview.json()["proof"]},
+        headers=origin,
+        follow_redirects=False,
+    )
+    assert claimed.status_code == 303
+    return browser, key
+
+
+def open_page(browser, address):
+    parts = urllib.parse.urlsplit(address)
+    assert browser.get(f"{parts.path}?{parts.query}", follow_redirects=False).status_code == 303
+    page = browser.get("/account/agents/connect")
+    assert page.status_code == 200 and "Connect an agent?" in page.text
+    return page
+
+
+def deliver(location):
+    """The browser following the redirect back to the CLI's loopback address."""
+    with urllib.request.urlopen(location, timeout=10) as response:  # noqa: S310 (loopback)
+        return response.status, response.read().decode()
+
+
+def test_login_connects_a_new_agent_and_saves_its_key(account_server):
+    url, public, store, app, home = account_server
+    browser, first = signed_in_browser(app, public, store)
+    process, address = start_login(home, url)
+    query = dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(address).query))
+    assert query["client_id"] == "artifacts-cli" and query["code_challenge_method"] == "S256"
+    assert re.fullmatch(r"http://127\.0\.0\.1:\d+/callback", query["redirect_uri"])
+    page = open_page(browser, address)
+    proof = re.search(r'name="proof" value="([a-f0-9]{64})"', page.text)[1]
+    done = browser.post(
+        "/account/agents/connect",
+        data={"name": "laptop", "proof": proof},
+        headers={"Origin": public},
+        follow_redirects=False,
+    )
+    location = done.headers["location"]
+    assert location.startswith(query["redirect_uri"] + "?")
+    # Another state is not this sign-in: the CLI keeps waiting.
+    wrong = location.replace(f"state={query['state']}", "state=other")
+    with pytest.raises(urllib.error.HTTPError) as stale:
+        deliver(wrong)
+    assert stale.value.code == 404
+    # A connection that sends nothing, like a browser's preconnect, does not
+    # hold up the real one for long.
+    with socket.create_connection(("127.0.0.1", urllib.parse.urlsplit(location).port)):
+        assert deliver(location)[0] == 200
+    out, err = process.communicate(timeout=30)
+    env_file = home / ".config" / "agent-artifacts" / "env"
+    assert process.returncode == 0, err
+    assert out.startswith("connected as laptop; saved to ") and str(env_file) in out
+    saved = env_file.read_text()
+    assert f"AGENT_ARTIFACTS_URL={url}\n" in saved and first not in saved
+    key = saved.split("AGENT_ARTIFACTS_KEY=")[1].strip()
+    assert key not in out + err
+    assert json.loads(cli(home, "me")[1])["name"] == "laptop"
+    # Connecting again keeps the previous key in a backup.
+    process, address = start_login(home, url)
+    page = open_page(browser, address)
+    proof = re.search(r'name="proof" value="([a-f0-9]{64})"', page.text)[1]
+    done = browser.post(
+        "/account/agents/connect",
+        data={"name": "laptop-2", "proof": proof},
+        headers={"Origin": public},
+        follow_redirects=False,
+    )
+    deliver(done.headers["location"])
+    out, _ = process.communicate(timeout=30)
+    (backup,) = env_file.parent.glob("env.bak-*")
+    assert key in backup.read_text() and "the previous one is kept in" in out
+
+
+def test_login_cancelled_in_the_browser_saves_nothing(account_server):
+    url, public, store, app, home = account_server
+    browser, _ = signed_in_browser(app, public, store)
+    process, address = start_login(home, url)
+    page = open_page(browser, address)
+    cancel = html.unescape(re.search(r'href="(http://127\.0\.0\.1:[^"]+)"', page.text)[1])
+    assert "error=access_denied" in cancel
+    assert deliver(cancel)[0] == 200
+    _, err = process.communicate(timeout=30)
+    assert process.returncode == 1 and "cancelled in the browser" in err
+    assert not (home / ".config" / "agent-artifacts" / "env").exists()
+
+
+def test_login_says_what_to_do_when_the_new_key_fails(server, monkeypatch):
+    url, _, home = server
+    mod = _load_cli(monkeypatch, url, "unused", lambda _: None)
+    monkeypatch.delenv("AGENT_ARTIFACTS_URL")
+    monkeypatch.delenv("AGENT_ARTIFACTS_KEY")
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(home / ".config"))
+    monkeypatch.setattr(mod, "login", lambda *_, **__: ("not-a-key", "laptop"))
+    with pytest.raises(SystemExit) as failed:
+        mod.run(["login", url])
+    assert "'laptop' was connected" in str(failed.value) and "Agent keys" in str(failed.value)
+    assert "not-a-key" not in str(failed.value)
+    assert not (home / ".config" / "agent-artifacts" / "env").exists()
+
+
+def test_login_without_browser_sign_in_points_to_setup(server):
+    url, _, home = server
+    code, _, err = cli(home, "login", url)
+    assert code == 2 and "use setup" in err
+
+
+def test_login_needs_an_address(tmp_path):
+    code, _, err = cli(tmp_path, "login", "--no-browser")
+    assert code == 2 and "login needs the service's address" in err
+
+
+def send_to_agent(store, aid, text="fix it"):
+    store.add_draft(aid, "h", author="p", text=text, anchor=None)
+    store.publish(aid, "h", author="p", text=None, for_agent=True)
+
+
+def agent_states(home, aid, env):
+    return [c["agent"] for c in json.loads(cli(home, "comments", aid, env=env)[1])]
+
+
+def test_wait_take_claims_the_work_it_reports(server, monkeypatch):
+    url, store, home = server
+    key = store.add_agent("alice")
+    env = {"AGENT_ARTIFACTS_URL": url, "AGENT_ARTIFACTS_KEY": key}
+    page = home / "a.html"
+    page.write_text("<p>hi</p>")
+    art = json.loads(cli(home, "upload", str(page), env=env)[1])
+    send_to_agent(store, art["id"])
+    code, out, _ = cli(home, "wait", art["id"], "--once", "--take", env=env)
+    event = json.loads(out)
+    assert code == 0 and (event["event"], event["taken"]) == ("waiting", [1])
+    assert agent_states(home, art["id"], env) == ["working"]
+
+    # A project's watcher takes the work of each file it reports.
+    pid = json.loads(cli(home, "project-new", "Site", env=env)[1])["id"]
+    aid = json.loads(cli(home, "upload", str(page), "--project", pid, env=env)[1])["id"]
+    send_to_agent(store, aid)
+    event = json.loads(cli(home, "wait", pid, "--once", "--take", env=env)[1])
+    assert [(f["id"], f["taken"]) for f in event["files"]] == [(aid, [1])]
+    assert agent_states(home, aid, env) == ["working"]
+
+    # The subscription takes each new request, the person's answer too.
+    aid = json.loads(cli(home, "upload", str(page), env=env)[1])["id"]
+    send_to_agent(store, aid)
+    sleeps = []
+
+    def sleep(seconds):
+        sleeps.append(seconds)
+        if len(sleeps) == 1:
+            store.add_draft(aid, "h", author="p", text="and", anchor=None, kind="reply", of_n=1)
+            store.publish(aid, "h", author="p", text=None, for_agent=True)
+        if len(sleeps) == 3:
+            store.delete(aid, owner="alice")
+
+    mod = _load_cli(monkeypatch, url, key, sleep)
+    events = []
+    assert mod.run(["wait", aid, "--take"], emit=events.append) is None
+    assert events == [
+        {"event": "waiting", "comments": [{"n": 1}], "taken": [1]},
+        {"event": "waiting", "comments": [{"n": 1}], "taken": [1]},
+        {"event": "gone"},
+    ]
+
+    # A failed take still reports the work, so the agent takes it itself.
+    aid = json.loads(cli(home, "upload", str(page), env=env)[1])["id"]
+    send_to_agent(store, aid)
+    real = mod.Client.send
+
+    def send(self, method, path, *args, **kwargs):
+        if path.endswith("/take"):
+            raise OSError("down")
+        return real(self, method, path, *args, **kwargs)
+
+    monkeypatch.setattr(mod.Client, "send", send)
+    event = json.loads(mod.run(["wait", aid, "--once", "--take"]))
+    assert event["event"] == "waiting" and event["taken"] is None
+    assert agent_states(home, aid, env) == ["waiting"]
+
+
+def test_cli_says_when_nothing_watches_or_work_waits(server, monkeypatch):
+    url, store, home = server
+    key = store.add_agent("alice")
+    env = {"AGENT_ARTIFACTS_URL": url, "AGENT_ARTIFACTS_KEY": key}
+    page = home / "a.html"
+    page.write_text("<p>hi</p>")
+    code, out, err = cli(home, "upload", str(page), env=env)
+    art = json.loads(out)
+    assert code == 0 and f"nothing on this computer watches {art['url']} " in err
+    assert f"`wait {art['url']} --take`" in err
+
+    # A wait running here covers its file, a project's wait the project's files.
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.delenv("XDG_STATE_HOME", raising=False)
+    monkeypatch.syspath_prepend(str(CLI.parent))
+    mod = _load_cli(monkeypatch, url, key, lambda _: None)
+    client = mod.Client(url, key)
+
+    def replace():
+        return cli(home, "replace", art["id"], str(page), env=env)[2]
+
+    with mod._watching(client, art["id"]):
+        assert "nothing on this computer" not in replace()
+    assert "nothing on this computer" in replace()
+    pid = json.loads(cli(home, "project-new", "Site", env=env)[1])["id"]
+    err = cli(home, "upload", str(page), "--project", pid, env=env)[2]
+    assert f"watches {url}/p/{pid} " in err
+    with mod._watching(client, pid):
+        assert "nothing on" not in cli(home, "upload", str(page), "--project", pid, env=env)[2]
+
+    # So does a reliable watch collector, which holds its lock exclusively.
+    from watch_lock import acquire
+
+    name = hashlib.sha256(json.dumps([url, "a", art["id"]]).encode()).hexdigest()
+    lock = home / ".local" / "state" / "agent-artifacts" / "reliable-watch" / f"{name}.lock"
+    lock.parent.mkdir(parents=True)
+    fd = os.open(lock, os.O_CREAT | os.O_RDWR, 0o600)
+    try:
+        assert acquire(fd)
+        assert "nothing on this computer" not in replace()
+    finally:
+        os.close(fd)
+
+    # comments names the work waiting to be taken, until it is taken.
+    send_to_agent(store, art["id"])
+    err = cli(home, "comments", art["id"], env=env)[2]
+    assert f"threads 1 wait for the agent; before working on them run `take {art['id']}`" in err
+    cli(home, "take", art["id"], env=env)
+    assert cli(home, "comments", art["id"], env=env)[2] == ""
+
+    # A wait that ends at its time limit says to start it again.
+    code, out, err = cli(home, "wait", art["id"], "--timeout", "1", env=env)
+    assert json.loads(out) == {"event": "timeout"} and "start it again" in err
+
+
+def test_watch_hints_never_break_a_command(server, monkeypatch, capsys):
+    url, store, home = server
+    key = store.add_agent("alice")
+    page = home / "a.html"
+    page.write_text("<p>hi</p>")
+    mod = _load_cli(monkeypatch, url, key, lambda _: None)
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(home / ".config"))
+    # A copy of the CLI without its sibling modules: no marker, no hint.
+    monkeypatch.setitem(sys.modules, "watch_lock", None)
+    art = json.loads(mod.run(["upload", str(page)]))
+    send_to_agent(store, art["id"])
+    event = json.loads(mod.run(["wait", art["id"], "--once", "--take"]))
+    assert event["taken"] == [1]
+    assert "nothing on this computer" not in capsys.readouterr().err
+    # No home directory to keep the markers in.
+    monkeypatch.delitem(sys.modules, "watch_lock")
+    monkeypatch.syspath_prepend(str(CLI.parent))
+    monkeypatch.delenv("XDG_STATE_HOME", raising=False)
+
+    def no_home():
+        raise RuntimeError("Could not determine home directory.")
+
+    monkeypatch.setattr(mod.Path, "home", staticmethod(no_home))
+    assert json.loads(mod.run(["replace", art["id"], str(page)]))["id"] == art["id"]
+    ended = json.loads(mod.run(["wait", art["id"], "--once", "--timeout", "1"]))
+    assert ended == {"event": "timeout"}
+    assert "nothing on this computer" not in capsys.readouterr().err

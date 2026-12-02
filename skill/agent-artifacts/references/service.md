@@ -8,8 +8,15 @@ the command list, `version` for the installed CLI, and `me` to verify access
 and inspect accepted file types and limits. Most ID arguments accept the
 22-character ID or its `/a/<id>` or `/p/<id>` URL.
 
-If a key is missing, use the two lines from the person's invite page and
-pipe them privately into `artifacts_cli.py setup`. Use
+If a key is missing and the person has an account on the service, run
+`artifacts_cli.py login <url>` in the background or with a long timeout: it
+opens **Connect an agent?** in the browser on this computer, the person signs
+in and presses **Connect agent**, and the key is saved without passing
+through the conversation. Tell the person what to press before you start it.
+`cancelled in the browser` means they chose Cancel. If the service has no
+browser sign-in, or the browser runs on another computer, use the two lines
+from the person's invite page and pipe them privately into
+`artifacts_cli.py setup`. Use
 `AGENT_ARTIFACTS_URL=<url>` and `AGENT_ARTIFACTS_KEY=<key>` on separate
 lines. Report the backup location if setup saves an earlier configuration
 as `env.bak-*`. Keep credential values out of logs. Use `account-claim` only

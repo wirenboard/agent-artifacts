@@ -24,11 +24,18 @@ class CompactionUnresolved(Exception):
     """A batch may have been dispatched, but exact current results are not confirmed."""
 
 
-def compact_report(report: DocsReport, document_id: str, artifact_id: str, *,
-                   expected_rounds: tuple[ExpectedReportRound, ...], operation_key: str,
-                   summary: str, rows: tuple[CompactionRow, ...],
-                   before_write: Callable[[str], None],
-                   presentation: ReportPresentation | None = None) -> CompactionPlan:
+def compact_report(
+    report: DocsReport,
+    document_id: str,
+    artifact_id: str,
+    *,
+    expected_rounds: tuple[ExpectedReportRound, ...],
+    operation_key: str,
+    summary: str,
+    rows: tuple[CompactionRow, ...],
+    before_write: Callable[[str], None],
+    presentation: ReportPresentation | None = None,
+) -> CompactionPlan:
     """Verify source, plan, claim, dispatch once, then verify exact current result.
 
     Success means the complete expected table was read back. Any provider error
@@ -38,27 +45,51 @@ def compact_report(report: DocsReport, document_id: str, artifact_id: str, *,
     """
     if not callable(before_write):
         raise ValueError("caller-managed before_write claim required")
-    snapshot = read_report_source(report, document_id, artifact_id, expected_rounds=expected_rounds,
-                                  presentation=presentation)
-    return dispatch_verified(report, snapshot, operation_key=operation_key, summary=summary, rows=rows,
-                             before_write=before_write, presentation=presentation)
+    snapshot = read_report_source(
+        report, document_id, artifact_id, expected_rounds=expected_rounds, presentation=presentation
+    )
+    return dispatch_verified(
+        report,
+        snapshot,
+        operation_key=operation_key,
+        summary=summary,
+        rows=rows,
+        before_write=before_write,
+        presentation=presentation,
+    )
 
 
-def dispatch_verified(report: DocsReport, snapshot: VerifiedReportSnapshot, *, operation_key: str,
-                      summary: str, rows: tuple[CompactionRow, ...], before_write: Callable[[str], None],
-                      presentation: ReportPresentation | None) -> CompactionPlan:
+def dispatch_verified(
+    report: DocsReport,
+    snapshot: VerifiedReportSnapshot,
+    *,
+    operation_key: str,
+    summary: str,
+    rows: tuple[CompactionRow, ...],
+    before_write: Callable[[str], None],
+    presentation: ReportPresentation | None,
+) -> CompactionPlan:
     """Write only against a caller-verified book, tab, revision and version set."""
     if not callable(before_write):
         raise ValueError("caller-managed before_write claim required")
-    plan = plan_compaction(snapshot, public_url=report._origin, operation_key=operation_key,
-                           summary=summary, rows=rows)
+    plan = plan_compaction(snapshot, public_url=report._origin, operation_key=operation_key, summary=summary, rows=rows)
     before_write(snapshot.tab_id)
     try:
-        report._json_request("POST", f"https://docs.googleapis.com/v1/documents/"
-                             f"{_segment(snapshot.document_id)}:batchUpdate", json=plan.batch)
-        if not verify_compacted_report(report, snapshot.document_id, snapshot.artifact_id, tab_id=snapshot.tab_id,
-                                       operation_key=operation_key, summary=summary, rows=rows,
-                                       presentation=presentation):
+        report._json_request(
+            "POST",
+            f"https://docs.googleapis.com/v1/documents/{_segment(snapshot.document_id)}:batchUpdate",
+            json=plan.batch,
+        )
+        if not verify_compacted_report(
+            report,
+            snapshot.document_id,
+            snapshot.artifact_id,
+            tab_id=snapshot.tab_id,
+            operation_key=operation_key,
+            summary=summary,
+            rows=rows,
+            presentation=presentation,
+        ):
             raise CompactionUnresolved("compaction outcome is not confirmed")
     except (DriveError, ValueError):
         raise CompactionUnresolved("compaction outcome is not confirmed") from None

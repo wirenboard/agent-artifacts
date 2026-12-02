@@ -1,4 +1,5 @@
 """Destination, maintenance mode and snapshot inventory; no live Google calls."""
+
 import json
 import sqlite3
 import stat
@@ -12,7 +13,8 @@ import pytest
 from starlette.testclient import TestClient
 from test_drive_web import upload
 from test_workspace_drive import POLICY, ROOT
-from test_workspace_review_routes import endpoint, env as report_env, round_body  # noqa: F401
+from test_workspace_review_routes import endpoint, round_body  # noqa: F401
+from test_workspace_review_routes import env as report_env  # noqa: F401
 from test_workspace_web import MAIN
 
 from agent_artifacts.config import Config, DriveFolderConfig
@@ -40,8 +42,14 @@ def test_until_pin_settings_may_change_and_a_stale_provider_cannot_open(tmp_path
         def get(self, subject):
             raise AssertionError("must fail before looking up a grant")
 
-    stale = WorkspaceDrive(POLICY, NeverRead(), folder_id=other.folder_id, folder_kind=other.folder_kind,
-                           max_bytes=1000, check_destination=partial(bindings.check, other))
+    stale = WorkspaceDrive(
+        POLICY,
+        NeverRead(),
+        folder_id=other.folder_id,
+        folder_kind=other.folder_kind,
+        max_bytes=1000,
+        check_destination=partial(bindings.check, other),
+    )
     bindings.pin(mine)
     bindings.pin(mine)  # identical settings remain idempotent
     assert bindings.check(mine)
@@ -55,7 +63,9 @@ def test_unbound_ambiguous_folder_or_upload_cannot_adopt_env_values(tmp_path):
     store = Store(tmp_path, max_total_bytes=1000)
     bindings = DriveDestinationStore(store._conn)
     with store._conn(write=True) as db:
-        db.execute("INSERT INTO drive_folders VALUES ('unfiled', 'different-root', 'reserved-folder', 'name', 'name', 0)")
+        db.execute(
+            "INSERT INTO drive_folders VALUES ('unfiled', 'different-root', 'reserved-folder', 'name', 'name', 0)"
+        )
     with pytest.raises(DriveDestinationError, match="unbound Drive data"):
         bindings.pin(target())
     with pytest.raises(DriveDestinationError):
@@ -129,8 +139,9 @@ def test_prepared_backup_inventory_excludes_payloads_and_keeps_unconfirmed_write
     cloud.lose_append = True
     assert client.post(endpoint(first), headers=keys["author"], json=round_body(first)).status_code == 503
     with store._conn(write=True) as db:
-        db.execute("INSERT INTO drive_attempts VALUES ('media-write', ?, 'backup-file', 'old', 'new', 10)",
-                   (first["id"],))
+        db.execute(
+            "INSERT INTO drive_attempts VALUES ('media-write', ?, 'backup-file', 'old', 'new', 10)", (first["id"],)
+        )
     backup = tmp_path / "metadata-copy.sqlite"
     with store._conn() as source, closing(sqlite3.connect(backup)) as copy:
         source.backup(copy)
@@ -144,8 +155,16 @@ def test_prepared_backup_inventory_excludes_payloads_and_keeps_unconfirmed_write
     assert data["destination"]["folder_id"] == ROOT and not data["remote_bytes_verified"]
     assert len(data["versions"]) == 2 and len(data["reports"]) == 1
     assert data["media_attempts"][0]["returned_revision"] == "new"
-    assert data["report_attempts"] == [{"artifact_id": first["id"], "operation_key": "round1", "kind": "round", "sent": 1}]
-    for forbidden in ("Private draft", "Thread evidence", "Recorded reason", "Review this version", "synthetic-client-secret"):
+    assert data["report_attempts"] == [
+        {"artifact_id": first["id"], "operation_key": "round1", "kind": "round", "sent": 1}
+    ]
+    for forbidden in (
+        "Private draft",
+        "Thread evidence",
+        "Recorded reason",
+        "Review this version",
+        "synthetic-client-secret",
+    ):
         assert forbidden not in saved
     assert ROOT not in capsys.readouterr().out
     assert main(args) == 1 and output.read_text() == saved

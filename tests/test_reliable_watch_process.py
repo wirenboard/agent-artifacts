@@ -48,9 +48,7 @@ def test_collector_reader_crash_retry_and_scope_lock(tmp_path):
 
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self):
-            fixture["requests"].append(
-                (self.path, self.headers.get("Authorization"), fixture["status"])
-            )
+            fixture["requests"].append((self.path, self.headers.get("Authorization"), fixture["status"]))
             assert self.path == f"/api/v1/artifacts/{TARGET}/comments?watch=1"
             body = json.dumps(fixture["comments"]).encode()
             self.send_response(fixture["status"])
@@ -178,10 +176,7 @@ def test_collector_reader_crash_retry_and_scope_lock(tmp_path):
         assert not refused["collector_active"]
         assert refused["failure"] == "unauthorized" and refused["pending"] == 1
         assert all(auth == "Bearer fixture-key" for _, auth, _ in fixture["requests"])
-        assert (
-            b"private"
-            not in (tmp_path / "agent-artifacts/reliable-watch/watches.sqlite3").read_bytes()
-        )
+        assert b"private" not in (tmp_path / "agent-artifacts/reliable-watch/watches.sqlite3").read_bytes()
         count = len(fixture["requests"])
         wrong = run("collect", f"http://127.0.0.1:{server.server_port + 1}/a/{TARGET}")
         assert wrong.returncode == 1 and len(fixture["requests"]) == count

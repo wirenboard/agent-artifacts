@@ -38,9 +38,7 @@ def env(tmp_path):
     )
     clock = Clock()
     # Files live 30 days here, so drafts can outlive their 7.
-    store = Store(
-        tmp_path, max_total_bytes=config.max_total_bytes, ttl_seconds=30 * 86400, clock=clock
-    )
+    store = Store(tmp_path, max_total_bytes=config.max_total_bytes, ttl_seconds=30 * 86400, clock=clock)
     keys = {name: store.add_agent(name) for name in ("alice", "bob")}
     with TestClient(create_app(config, store)) as client:
         client.clock = clock
@@ -98,9 +96,7 @@ def draft_rows(store):
 def test_draft_lifecycle(env):
     client, _, keys = env
     art = upload(client, keys["alice"], "a.html", b"<p>Hi</p>")
-    r = add_draft(
-        client, art["id"], {"author": "  ", "text": " Make it green\n", "anchor": ELEMENT}
-    )
+    r = add_draft(client, art["id"], {"author": "  ", "text": " Make it green\n", "anchor": ELEMENT})
     assert r.status_code == 201 and r.headers["cache-control"] == "no-store"
     d = r.json()
     assert len(d["id"]) == 11
@@ -729,24 +725,32 @@ def v1_store(tmp_path, monkeypatch):
     store.add_agent("old")
     now = time.time()
     with store._conn() as db:
-        db.execute("INSERT INTO artifacts (id, owner, name, kind, size, created_at, expires_at) "
-                   "VALUES (?, 'old', 'a.txt', 'txt', 1, ?, ?)", (ART, now, now + 48 * 3600))
+        db.execute(
+            "INSERT INTO artifacts (id, owner, name, kind, size, created_at, expires_at) "
+            "VALUES (?, 'old', 'a.txt', 'txt', 1, ?, ?)",
+            (ART, now, now + 48 * 3600),
+        )
     (tmp_path / "files" / ART).write_bytes(b"x")
     return store
 
 
 def v1_comment(db, n, text, *, sent=False, resolved=False, agent=None, approved=None, read_at=None):
     now = time.time()
-    db.execute("INSERT INTO comments (artifact_id, n, author, text, author_key_hash, created_at, "
-               "for_agent, resolved_at, agent, approved_by, read_at) VALUES (?, ?, 'p', ?, 'h', ?, ?, ?, ?, ?, ?)",
-               (ART, n, text, now, int(sent), now if resolved else None, agent, approved, read_at))
+    db.execute(
+        "INSERT INTO comments (artifact_id, n, author, text, author_key_hash, created_at, "
+        "for_agent, resolved_at, agent, approved_by, read_at) VALUES (?, ?, 'p', ?, 'h', ?, ?, ?, ?, ?, ?)",
+        (ART, n, text, now, int(sent), now if resolved else None, agent, approved, read_at),
+    )
     db.execute("UPDATE artifacts SET comment_seq = ? WHERE id = ?", (n, ART))
 
 
 def v1_pending_draft(db):
     now = time.time()
-    db.execute("INSERT INTO drafts (artifact_id, id, author_key_hash, author, text, created_at, updated_at) "
-               "VALUES (?, ?, 'h', 'p', 'pending', ?, ?)", (ART, "d" * 22, now, now))
+    db.execute(
+        "INSERT INTO drafts (artifact_id, id, author_key_hash, author, text, created_at, updated_at) "
+        "VALUES (?, ?, 'h', 'p', 'pending', ?, ?)",
+        (ART, "d" * 22, now, now),
+    )
 
 
 def make_old_database(tmp_path, schema, comment_seq):
@@ -805,9 +809,7 @@ def test_earlier_databases_open_and_work(tmp_path, schema):
             assert before == []
         assert add_draft(client, ART, {"text": "new", "anchor": ELEMENT}).status_code == 201
         made = review(client, ART).json()
-        assert [(c["n"], c["mine"], c["before_replace"]) for c in made] == [
-            (3 if with_comments else 1, True, False)
-        ]
+        assert [(c["n"], c["mine"], c["before_replace"]) for c in made] == [(3 if with_comments else 1, True, False)]
     assert store.get(ART).comments == (2 if with_comments else 1)
     # Replies and decisions work on what was there before.
     n = made[0]["n"]
@@ -866,8 +868,7 @@ def test_a_counter_added_behind_existing_comments_starts_after_them(tmp_path):
     # Comments in a database whose artifacts have no counter yet: the counter
     # added on opening starts after the highest number, not at 0.
     schema = SCHEMA_B249CA8.replace(
-        "    expires_at REAL NOT NULL,\n    comment_seq INTEGER NOT NULL DEFAULT 0,\n"
-        "    replaced_at REAL\n",
+        "    expires_at REAL NOT NULL,\n    comment_seq INTEGER NOT NULL DEFAULT 0,\n    replaced_at REAL\n",
         "    expires_at REAL NOT NULL\n",
     )
     assert "comment_seq" not in schema
@@ -918,10 +919,16 @@ def test_version_2_drops_for_agent_and_read_at_and_keeps_the_rest(tmp_path, monk
         v1_comment(db, 2, "resolved", sent=True, resolved=True, agent="done", read_at=70)
         v1_comment(db, 3, "waiting", sent=True, agent="waiting", read_at=70)
         v1_comment(db, 4, "only published", approved="q")
-        db.execute("INSERT INTO replies (artifact_id, n, author, text, created_at, by_agent) "
-                   "VALUES (?, 2, 'agent', 'done', ?, 1)", (ART, time.time()))
-        db.execute("INSERT INTO replies (artifact_id, n, author, text, created_at, author_key_hash) "
-                   "VALUES (?, 4, 'q', 'me too', ?, 'k')", (ART, time.time()))
+        db.execute(
+            "INSERT INTO replies (artifact_id, n, author, text, created_at, by_agent) "
+            "VALUES (?, 2, 'agent', 'done', ?, 1)",
+            (ART, time.time()),
+        )
+        db.execute(
+            "INSERT INTO replies (artifact_id, n, author, text, created_at, author_key_hash) "
+            "VALUES (?, 4, 'q', 'me too', ?, 'k')",
+            (ART, time.time()),
+        )
         v1_pending_draft(db)
     kept = (
         "SELECT artifact_id, n, author, text, anchor, author_key_hash, created_at, "
@@ -929,8 +936,7 @@ def test_version_2_drops_for_agent_and_read_at_and_keeps_the_rest(tmp_path, monk
         "SELECT * FROM replies ORDER BY rowid",
         "SELECT artifact_id,id,author_key_hash,author,text,anchor,created_at,updated_at,kind,of_n "
         "FROM drafts ORDER BY rowid",
-        "SELECT id, owner, name, kind, size, created_at, expires_at, comment_seq, replaced_at "
-        "FROM artifacts",
+        "SELECT id, owner, name, kind, size, created_at, expires_at, comment_seq, replaced_at FROM artifacts",
     )
     with store._conn() as db:
         before = [db.execute(sql).fetchall() for sql in kept]
@@ -1294,8 +1300,9 @@ def test_accept_remembers_the_answer_the_browser_saw(env):
     assert review(client, aid, {"author": "Ivan", "text": "Another comment"}).status_code == 201
     assert drafts(client, aid).json() == [second.json()]
     assert sorted(public(client, aid)) == [1, 2]
-    batch = client.post(f"/a/{aid}/drafts/batch", headers=as_author(KEY),
-                        json={"decisions": [accept | {"accept_replies": 2}]})
+    batch = client.post(
+        f"/a/{aid}/drafts/batch", headers=as_author(KEY), json={"decisions": [accept | {"accept_replies": 2}]}
+    )
     assert batch.json()[0]["accept_replies"] == 2
     assert review(client, aid).status_code == 201
     assert sorted(public(client, aid)) == [2]
@@ -1381,9 +1388,7 @@ def test_every_write_holds_the_write_lock_from_its_first_statement(tmp_path, mon
         "publish": lambda: store.publish(art(), "k", author="q", text="t", for_agent=True),
         "take": lambda: store.take(art(), owner="a"),
         "agent_reply": lambda: store.agent_reply(art(), 1, "ok", "done", owner="a"),
-        "add_decisions": lambda: [
-            d.id for d in store.add_decisions(art(), "k", author="q", decisions=[("accept", 1)])
-        ],
+        "add_decisions": lambda: [d.id for d in store.add_decisions(art(), "k", author="q", decisions=[("accept", 1)])],
         "resolve_comment": lambda: store.resolve_comment(art(), 1, True, owner="a"),
         "delete_comment": lambda: store.delete_comment(art(), 2, owner="a"),
         "delete_draft": lambda: store.delete_draft(art(), "k", "none"),
@@ -1401,9 +1406,7 @@ def test_every_write_holds_the_write_lock_from_its_first_statement(tmp_path, mon
     for name, call in calls.items():
         traces.clear()
         calls_out[name] = call()
-        writes = [
-            t for t in traces if any(s.split()[0] in ("INSERT", "UPDATE", "DELETE") for s in t)
-        ]
+        writes = [t for t in traces if any(s.split()[0] in ("INSERT", "UPDATE", "DELETE") for s in t)]
         assert writes, name
         for t in writes:
             assert [s for s in t if not s.startswith("PRAGMA")][0] == "BEGIN IMMEDIATE", (name, t)
@@ -1542,10 +1545,7 @@ def test_a_batch_delete_deletes_only_the_keys_drafts(env):
     comment(client, art["id"])  # 1
     comment(client, art["id"])  # 2
     mine = [
-        d["id"]
-        for d in batch(
-            client, art["id"], [{"kind": "approve", "of": 1}, {"kind": "reject", "of": 2}]
-        ).json()
+        d["id"] for d in batch(client, art["id"], [{"kind": "approve", "of": 1}, {"kind": "reject", "of": 2}]).json()
     ]
     kept = add_draft(client, art["id"], {"text": "kept"}, OTHER).json()["id"]
     theirs = add_draft(client, art["id"], {"text": "theirs"}).json()["id"]
@@ -1578,15 +1578,9 @@ def test_provisional_draft_authors_are_resolved_only_on_publish(env):
     provisional = add_draft(client, art, {"author": None, "text": "new"}).json()
     assert provisional["author"] is None
     assert (
-        add_draft(
-            client, art, {"author": None, "kind": "reply", "of": other["n"], "text": "reply"}
-        ).status_code
-        == 201
+        add_draft(client, art, {"author": None, "kind": "reply", "of": other["n"], "text": "reply"}).status_code == 201
     )
-    assert (
-        add_draft(client, art, {"author": None, "kind": "approve", "of": other["n"]}).status_code
-        == 201
-    )
+    assert add_draft(client, art, {"author": None, "kind": "approve", "of": other["n"]}).status_code == 201
     assert add_draft(client, art, {"author": "", "text": "anonymous"}).status_code == 201
     assert add_draft(client, art, {"author": "Earlier", "text": "named"}).status_code == 201
     assert add_draft(client, art, {"author": None, "text": "private"}, key=OTHER).status_code == 201
@@ -1634,16 +1628,8 @@ def test_agent_authored_proposal_review_and_guards(env):
     url = f"/api/v1/artifacts/{aid}/comments"
     assert client.post(url, json={"text": "no"}).status_code == 401
     assert client.post(url, headers=auth(keys["bob"]), json={"text": "no"}).status_code == 404
-    assert (
-        client.post(
-            url, headers=auth(keys["alice"]), json={"text": "no", "author": "x"}
-        ).status_code
-        == 400
-    )
-    assert (
-        client.post(url, headers=auth(keys["alice"]), json={"text": "no", "anchor": {}}).status_code
-        == 400
-    )
+    assert client.post(url, headers=auth(keys["alice"]), json={"text": "no", "author": "x"}).status_code == 400
+    assert client.post(url, headers=auth(keys["alice"]), json={"text": "no", "anchor": {}}).status_code == 400
     made = client.post(url, headers=auth(keys["alice"]), json={"text": "A", "anchor": ELEMENT})
     assert made.status_code == 201
     c = made.json()
@@ -1665,10 +1651,7 @@ def test_agent_authored_proposal_review_and_guards(env):
     assert client.post(f"/api/v1/artifacts/{aid}/take", headers=auth(keys["alice"])).json() == []
     assert add_draft(client, aid, {"kind": "reply", "of": 1, "text": "reply"}).status_code == 201
     assert review(client, aid, {"author": "P", "agent": True}).json()[0]["agent"] == "waiting"
-    assert (
-        client.post(f"/api/v1/artifacts/{aid}/take", headers=auth(keys["alice"])).json()[0]["n"]
-        == 1
-    )
+    assert client.post(f"/api/v1/artifacts/{aid}/take", headers=auth(keys["alice"])).json()[0]["n"] == 1
 
 
 def test_agent_proposals_share_comment_limit_and_numbering(env, monkeypatch):
@@ -1713,9 +1696,7 @@ def test_proposal_approval_with_reply_and_completed_work_in_one_review(env):
     human = comment(client, aid)
     n = human["n"]
     assert (
-        client.post(
-            f"{url}/comments/{n}/reply", headers=auth(k), json={"text": "Changed", "state": "done"}
-        ).status_code
+        client.post(f"{url}/comments/{n}/reply", headers=auth(k), json={"text": "Changed", "state": "done"}).status_code
         == 201
     )
     proposal = client.post(f"{url}/comments", headers=auth(k), json={"text": "Proposal"}).json()
@@ -1728,21 +1709,13 @@ def test_proposal_approval_with_reply_and_completed_work_in_one_review(env):
         ).status_code
         == 201
     )
-    assert (
-        add_draft(client, aid, {"kind": "reply", "of": p, "text": "Please also check"}).status_code
-        == 201
-    )
+    assert add_draft(client, aid, {"kind": "reply", "of": p, "text": "Please also check"}).status_code == 201
     reviewed = review(client, aid, {"author": "Alex", "agent": True}).json()
     assert len(reviewed) == 1
     one = reviewed[0]
-    assert (
-        one["n"] == p and not one["resolved"] and one["approved_by"] and one["agent"] == "waiting"
-    )
+    assert one["n"] == p and not one["resolved"] and one["approved_by"] and one["agent"] == "waiting"
     assert owner_comments(client, k, aid).json()[0]["resolved"]
-    assert (
-        add_draft(client, aid, {"kind": "reply", "of": p, "text": "For the record"}).status_code
-        == 201
-    )
+    assert add_draft(client, aid, {"kind": "reply", "of": p, "text": "For the record"}).status_code == 201
     assert review(client, aid, {"author": "Alex", "agent": False}).json()[0]["agent"] == "waiting"
     got = client.post(f"{url}/take", headers=auth(k)).json()
     assert [c["n"] for c in got] == [p]

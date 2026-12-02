@@ -61,9 +61,7 @@ time.sleep(60)
             process.wait()
         process.stdout.close()
     state = journal(tmp_path)
-    assert state.pending() == [
-        {"id": event_id, "event": {"event": "waiting", "comments": [{"n": 1}]}}
-    ]
+    assert state.pending() == [{"id": event_id, "event": {"event": "waiting", "comments": [{"n": 1}]}}]
 
     def broken_transport(_event):
         raise OSError("fixture transport unavailable")
@@ -98,9 +96,20 @@ def test_pending_review_notified_once_and_recovered_without_comments(tmp_path, k
             value = None if self.ready else closure
             assert method == "GET"
             if "/summary" in path:
-                return json.dumps({"now": 0, "files": [
-                    {"id": TARGET, "title": "Sensitive title", "waiting": 0, "accepted": 0, "review_closure": value},
-                ]})
+                return json.dumps(
+                    {
+                        "now": 0,
+                        "files": [
+                            {
+                                "id": TARGET,
+                                "title": "Sensitive title",
+                                "waiting": 0,
+                                "accepted": 0,
+                                "review_closure": value,
+                            },
+                        ],
+                    }
+                )
             return json.dumps({"comments": [], "review_closure": value, "ignored": "Sensitive body"})
 
     def open_watch():
@@ -120,7 +129,7 @@ def test_pending_review_notified_once_and_recovered_without_comments(tmp_path, k
     previous = '{"waiting":{},"resolved":[],"since":null,"accepted":{},"next_detail":null}'
     state._commit(0, previous, [], None)
     state.poll(service)
-    pending, = state.pending()
+    (pending,) = state.pending()
     assert pending["event"] == expected()
     state.close()
     state = open_watch()
@@ -325,9 +334,7 @@ def test_project_detail_failure_preserves_partial_results(tmp_path, monkeypatch,
     state.poll(ProjectClient(empty=True))
     state.poll(ProjectClient(fail=True))
     assert state.status()["poll_health"] == "degraded"
-    assert state.status()["failure"] == (
-        "detail_rate_limited" if throttled else "detail_unavailable"
-    )
+    assert state.status()["failure"] == ("detail_rate_limited" if throttled else "detail_unavailable")
     partial = state.pending()
     assert [item["event"] for item in partial] == [
         {"event": "waiting", "project": TARGET, "files": [{"id": OTHER, "waiting": 1}]},

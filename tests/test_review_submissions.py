@@ -1,4 +1,5 @@
 """Explicit browser closure is durable, private and separate from sending feedback."""
+
 import sqlite3
 from contextlib import closing
 from dataclasses import replace
@@ -20,15 +21,17 @@ from agent_artifacts.store import Store
 from agent_artifacts.web import create_app
 from agent_artifacts.workspace_auth import SESSION_COOKIE, WorkspaceAuthStore
 
-
 pytestmark = pytest.mark.parametrize("env", [False], indirect=True)
 
 
 def browser(client, config, path, subject="author"):
     auth = WorkspaceAuthStore(config.data_dir / "workspace-auth.sqlite", config.workspace)
-    client.cookies.set(SESSION_COOKIE, auth.create_session(
-        MAIN, GoogleIdentity(subject, subject + "@company.example", "Reviewer")),
-        domain=urlsplit(MAIN).netloc, path="/")
+    client.cookies.set(
+        SESSION_COOKIE,
+        auth.create_session(MAIN, GoogleIdentity(subject, subject + "@company.example", "Reviewer")),
+        domain=urlsplit(MAIN).netloc,
+        path="/",
+    )
     return {"Origin": MAIN, "X-Workspace-Session": page_marker(client, path)}
 
 
@@ -59,8 +62,9 @@ def test_finish_undo_window_survives_restart_and_publishes_only_after_deadline(e
     assert client.delete(pending, headers=headers).json() == first_undo.json()
     assert client.post(path + "/review", headers=headers, json=payload).status_code == 409
     assert client.get(path + "/drafts", headers=headers).json() == [draft]
-    final = client.post(path + "/review", headers=headers,
-                        json=submission(second, "z", close=True, text="Closing note", undo=True)).json()
+    final = client.post(
+        path + "/review", headers=headers, json=submission(second, "z", close=True, text="Closing note", undo=True)
+    ).json()
     reopened = Store(config.data_dir, max_total_bytes=100000, clock=lambda: now[0])
     now[0] += 9
     reopened.publish_due_review_finishes()
@@ -138,9 +142,15 @@ def test_source_keeps_reviewed_versions_at_closure_and_later_discussion_stays_op
     response = client.get(source, headers=owner)
     assert response.headers["cache-control"] == "no-store"
     recorded = response.json()
-    assert recorded == {"id": "b" * 22, "closed_at": recorded["closed_at"], "final_version_id": version(second),
-                        "versions": [{"version_id": version(first), "version_url": first["version_url"], "threads": [2]},
-                                     {"version_id": version(second), "version_url": second["version_url"], "threads": []}]}
+    assert recorded == {
+        "id": "b" * 22,
+        "closed_at": recorded["closed_at"],
+        "final_version_id": version(second),
+        "versions": [
+            {"version_id": version(first), "version_url": first["version_url"], "threads": [2]},
+            {"version_id": version(second), "version_url": second["version_url"], "threads": []},
+        ],
+    }
     with TestClient(create_app(config), base_url=MAIN) as restarted:
         assert restarted.get(source, headers=owner).json() == recorded
         assert restarted.post(review, headers=browser(restarted, config, path), json=close).status_code == 201
@@ -150,8 +160,9 @@ def test_source_keeps_reviewed_versions_at_closure_and_later_discussion_stays_op
         current.backup(copy)
     state = inventory(backup)
     assert state["metadata_schema"] == 24
-    assert state["pending_review_closures"] == [{"artifact_id": first["id"], "version_id": version(second),
-                                                  "request_id": "b" * 22}]
+    assert state["pending_review_closures"] == [
+        {"artifact_id": first["id"], "version_id": version(second), "request_id": "b" * 22}
+    ]
     assert "Later discussion" not in str(state) and "Still private" not in str(state)
 
 
@@ -162,16 +173,27 @@ def test_evidence_is_bound_to_the_closed_thread_even_when_late_replies_share_its
     headers = browser(client, config, path)
     artifact = first["id"]
     store.clock = lambda: 1000.0  # no clock distinction between any of the replies
-    recorded = client.post(path + "/review", headers=headers,
-                           json=submission(first, "a", text="Compare space in the two layouts", agent=True))
+    recorded = client.post(
+        path + "/review",
+        headers=headers,
+        json=submission(first, "a", text="Compare space in the two layouts", agent=True),
+    )
     assert recorded.status_code == 201
     n = recorded.json()[0]["n"]
     comment = f"/api/v1/artifacts/{artifact}/comments/{n}"
-    assert client.post(comment + "/reply", headers=owner,
-                       json={"text": "Compact leaves room for the list", "state": "done"}).status_code == 201
+    assert (
+        client.post(
+            comment + "/reply", headers=owner, json={"text": "Compact leaves room for the list", "state": "done"}
+        ).status_code
+        == 201
+    )
     assert client.post(path + "/review", headers=headers, json=submission(second, "b", close=True)).status_code == 201
-    assert client.post(comment + "/reply", headers=owner,
-                       json={"text": "Later reply at the same time", "state": "done"}).status_code == 201
+    assert (
+        client.post(
+            comment + "/reply", headers=owner, json={"text": "Later reply at the same time", "state": "done"}
+        ).status_code
+        == 201
+    )
     assert client.patch(comment, headers=owner, json={"resolved": True}).status_code == 200
     late = client.post(path + "/review", headers=headers, json=submission(second, "c", text="Later thread"))
     assert late.status_code == 201
@@ -183,15 +205,27 @@ def test_evidence_is_bound_to_the_closed_thread_even_when_late_replies_share_its
     assert client.get(route).status_code == 401
     assert client.get(route, headers=keys["viewer"]).status_code == 404
     assert client.get(route.replace(closure_id, "d" * 22), headers=owner).status_code == 404
-    assert client.get(endpoint(first, f"evidence/{late.json()[0]['n']}?closure_id={closure_id}"), headers=owner).status_code == 404
+    assert (
+        client.get(
+            endpoint(first, f"evidence/{late.json()[0]['n']}?closure_id={closure_id}"), headers=owner
+        ).status_code
+        == 404
+    )
     result = client.get(route, headers=owner)
     assert result.headers["cache-control"] == "no-store"
-    assert result.json() == {"n": n, "closure_id": closure_id, "text": "Compare space in the two layouts",
-                             "by_agent": False, "decision": None, "resolved": False,
-                             "replies": [{"text": "Compact leaves room for the list", "by_agent": True}]}
+    assert result.json() == {
+        "n": n,
+        "closure_id": closure_id,
+        "text": "Compare space in the two layouts",
+        "by_agent": False,
+        "decision": None,
+        "resolved": False,
+        "replies": [{"text": "Compact leaves room for the list", "by_agent": True}],
+    }
     with store._conn() as db:
         assert db.execute("SELECT evidence FROM review_submissions WHERE closing=1").fetchone() == (
-            '{"' + str(n) + '": [1, null, false]}',)
+            '{"' + str(n) + '": [1, null, false]}',
+        )
     assert not cloud.calls
 
     # Opening a v17 copy must not reconstruct the closed reply set using
@@ -205,7 +239,9 @@ def test_evidence_is_bound_to_the_closed_thread_even_when_late_replies_share_its
         db.execute("ALTER TABLE drafts DROP COLUMN accept_replies")
         db.execute("DROP INDEX review_submissions_one_close")
         db.execute("ALTER TABLE review_submissions DROP COLUMN reopened_after")
-        db.execute("CREATE UNIQUE INDEX review_submissions_one_close ON review_submissions(artifact_id) WHERE closing=1")
+        db.execute(
+            "CREATE UNIQUE INDEX review_submissions_one_close ON review_submissions(artifact_id) WHERE closing=1"
+        )
         db.execute("DROP TRIGGER artifact_revision_insert")
         db.execute("DROP TRIGGER artifact_revision_replace")
         db.execute("ALTER TABLE artifacts DROP COLUMN revision")
@@ -227,12 +263,19 @@ def test_notes_source_captures_publish_only_and_excludes_later_discussion(env):
     made = client.post(path + "/review", headers=headers, json=submission(first, "n", text="Publish this only"))
     n = made.json()[0]["n"]
     assert made.status_code == 201 and made.json()[0]["agent"] is None
-    assert client.post(f"/api/v1/artifacts/{first['id']}/comments/{n}/reply", headers=owner,
-                       json={"text": "A later reply", "state": "done"}).status_code == 201
-    assert client.post(path + "/review", headers=headers,
-                       json=submission(second, "q", close=True, agent=True)).status_code == 400
-    assert client.post(path + "/review", headers=headers,
-                       json=submission(second, "q", close=True)).status_code == 201
+    assert (
+        client.post(
+            f"/api/v1/artifacts/{first['id']}/comments/{n}/reply",
+            headers=owner,
+            json={"text": "A later reply", "state": "done"},
+        ).status_code
+        == 201
+    )
+    assert (
+        client.post(path + "/review", headers=headers, json=submission(second, "q", close=True, agent=True)).status_code
+        == 400
+    )
+    assert client.post(path + "/review", headers=headers, json=submission(second, "q", close=True)).status_code == 201
     later = client.post(path + "/review", headers=headers, json=submission(second, "r", text="Later discussion"))
     assert later.status_code == 201
     cloud.calls.clear()
@@ -240,16 +283,29 @@ def test_notes_source_captures_publish_only_and_excludes_later_discussion(env):
     assert client.get(notes, headers=keys["viewer"]).status_code == 404
     source = client.get(notes, headers=owner)
     assert source.headers["cache-control"] == "no-store"
-    assert source.json() == {"id": "n" * 22, "version_id": version(first), "version_url": first["version_url"],
-                             "threads": [n]}
+    assert source.json() == {
+        "id": "n" * 22,
+        "version_id": version(first),
+        "version_url": first["version_url"],
+        "threads": [n],
+    }
     evidence = endpoint(first, f"notes/evidence/{n}")
     assert client.get(evidence + "?submission_id=" + "q" * 22, headers=owner).status_code == 404
     captured = client.get(evidence + "?submission_id=" + "n" * 22, headers=owner)
     assert captured.headers["cache-control"] == "no-store"
-    assert captured.json() == {"n": n, "submission_id": "n" * 22, "text": "Publish this only", "by_agent": False,
-                               "decision": None, "resolved": False, "replies": []}
+    assert captured.json() == {
+        "n": n,
+        "submission_id": "n" * 22,
+        "text": "Publish this only",
+        "by_agent": False,
+        "decision": None,
+        "resolved": False,
+        "replies": [],
+    }
     with store._conn() as db:
-        assert db.execute("SELECT evidence FROM review_submissions WHERE request_id=?", ("r" * 22,)).fetchone() == (None,)
+        assert db.execute("SELECT evidence FROM review_submissions WHERE request_id=?", ("r" * 22,)).fetchone() == (
+            None,
+        )
     assert not cloud.calls  # reading a capture does not borrow a Drive grant or create a Doc
 
 
@@ -261,8 +317,12 @@ def test_file_and_project_watch_recover_unfinished_native_doc_after_ack(env, tmp
     second = upload(client, owner, "without-comments.txt", b"draft 2", first["id"]).json()
     artifact = first["id"]
     path = urlsplit(first["url"]).path
-    assert client.post(path + "/review", headers=browser(client, config, path),
-                       json=submission(second, "j", close=True)).status_code == 201
+    assert (
+        client.post(
+            path + "/review", headers=browser(client, config, path), json=submission(second, "j", close=True)
+        ).status_code
+        == 201
+    )
 
     class AgentClient:
         url = MAIN
@@ -278,15 +338,18 @@ def test_file_and_project_watch_recover_unfinished_native_doc_after_ack(env, tmp
     try:
         for state, (kind, target) in zip(watchers, kinds, strict=True):
             state.poll(service)
-            event, = state.pending()
+            (event,) = state.pending()
             expected = {"event": "review_closed", "artifact": artifact, "closure": "j" * 22}
             assert event["event"] == expected | ({"project": pid} if kind == "p" else {})
             assert state.ack(event["id"])
             assert recover(service, (MAIN, kind, target))["pending_reports"] == [{"id": artifact, "closure": "j" * 22}]
 
         # Provider's lost response does not retire the published closing request.
-        body = {"closure_id": "j" * 22, "outcome": {"chosen": None, "alternatives": []},
-                "rows": [{"version_id": version(second), "decision": "Not recorded", "reason": None}]}
+        body = {
+            "closure_id": "j" * 22,
+            "outcome": {"chosen": None, "alternatives": []},
+            "rows": [{"version_id": version(second), "decision": "Not recorded", "reason": None}],
+        }
         cloud.docs.lose_response = True
         assert client.post(endpoint(first, "finalize"), headers=owner, json=body).status_code == 503
         assert recover(service, (MAIN, "p", pid))["pending_reports"]
@@ -310,16 +373,28 @@ def test_one_native_summary_requires_closure_and_keeps_captured_versions_and_evi
     body = {"closure_id": "k" * 22, "rows": original["rows"], "outcome": original["outcome"]}
     body["outcome"]["chosen"]["threads"] = [2]
     assert client.post(final, headers=owner, json=body).status_code == 404
-    assert client.post(path + "/review", headers=headers,
-                       json=submission(first, "l", text="Compact preserves the list")).status_code == 201
+    assert (
+        client.post(
+            path + "/review", headers=headers, json=submission(first, "l", text="Compact preserves the list")
+        ).status_code
+        == 201
+    )
     # Before living notes, ordinary publications kept version/thread IDs but
     # no round boundary. Keep the verified legacy first-write path for these.
     with store._conn(write=True) as db:
         db.execute("UPDATE review_submissions SET evidence=NULL WHERE artifact_id=? AND closing=0", (first["id"],))
-    assert client.post(path + "/review", headers=headers,
-                       json=submission(second, "k", close=True, text="Wide uses too much space.")).status_code == 201
-    assert client.post(path + "/review", headers=headers,
-                       json=submission(second, "m", text="Late discussion")).status_code == 201
+    assert (
+        client.post(
+            path + "/review",
+            headers=headers,
+            json=submission(second, "k", close=True, text="Wide uses too much space."),
+        ).status_code
+        == 201
+    )
+    assert (
+        client.post(path + "/review", headers=headers, json=submission(second, "m", text="Late discussion")).status_code
+        == 201
+    )
     extra = upload(client, owner, "review.txt", b"Not reviewed", first["id"]).json()
     cloud.calls.clear()
     assert client.post(final, headers=keys["viewer"], json=body).status_code == 404
@@ -352,17 +427,22 @@ def test_one_native_summary_requires_closure_and_keeps_captured_versions_and_evi
         assert restarted.post(final, headers=owner, json=body | {"outcome": late}).status_code == 400
     doc = model_document(cloud.docs.compacted)
     rows = table(doc)["tableRows"][1:]
-    links = [row["tableCells"][0]["content"][0]["paragraph"]["elements"][0]["textRun"]["textStyle"]["link"]["url"]
-             for row in rows]
+    links = [
+        row["tableCells"][0]["content"][0]["paragraph"]["elements"][0]["textRun"]["textStyle"]["link"]["url"]
+        for row in rows
+    ]
     assert links == [first["version_url"], second["version_url"]]
     assert "Preserves the list" in str(doc) and "Uses too much space" in str(doc)
     assert "Private draft" not in str(doc) and "Late discussion" not in str(doc)
     with store._conn() as db:
-        assert db.execute("SELECT kind,sent,confirmed_at IS NOT NULL FROM review_operations").fetchall() == [("close", 1, 1)]
+        assert db.execute("SELECT kind,sent,confirmed_at IS NOT NULL FROM review_operations").fetchall() == [
+            ("close", 1, 1)
+        ]
     assert cloud.creates == cloud.docs.compact_posts == 1
     assert "X-Review-Reopen" not in client.get(path + "/comments", headers=headers).headers
-    assert client.post(path + "/review/reopen", headers=headers,
-                       json={"closure": body["closure_id"]}).status_code == 404
+    assert (
+        client.post(path + "/review/reopen", headers=headers, json={"closure": body["closure_id"]}).status_code == 404
+    )
 
 
 def test_close_requires_the_linked_workspace_user_and_a_matching_version(env, monkeypatch):
@@ -395,8 +475,10 @@ def test_close_requires_the_linked_workspace_user_and_a_matching_version(env, mo
     with TestClient(create_app(replace(config, drive_read_only=True), store), base_url=MAIN) as paused:
         paused_headers = browser(paused, config, path)
         assert 'data-review-state="open:updating"' in paused.get(path).text
-        assert paused.post(review, headers=paused_headers,
-                           json=submission(second, "h", close=True)).json()["error"] == "drive_read_only"
+        assert (
+            paused.post(review, headers=paused_headers, json=submission(second, "h", close=True)).json()["error"]
+            == "drive_read_only"
+        )
     with store._conn() as db:
         assert db.execute("SELECT request_id,closing FROM review_submissions").fetchall() == [("e" * 22, 0)]
         assert db.execute("SELECT count(*) FROM review_documents").fetchone() == (0,)

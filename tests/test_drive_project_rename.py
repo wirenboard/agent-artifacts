@@ -1,4 +1,5 @@
 """Project title renames keep the registered folder and every child ID."""
+
 import sqlite3
 from contextlib import closing
 from dataclasses import replace
@@ -11,7 +12,8 @@ from test_drive_archive import close
 from test_drive_rename import sign_reader
 from test_drive_web import upload
 from test_workspace_drive import reply
-from test_workspace_review_routes import env as report_env, writes  # noqa: F401
+from test_workspace_review_routes import env as report_env  # noqa: F401
+from test_workspace_review_routes import writes
 from test_workspace_web import MAIN
 
 from agent_artifacts.drive_layout import UNFILED_NAME
@@ -23,7 +25,7 @@ def folder_transport(env, monkeypatch, *, lose=None, can_rename=True):
     _, store, cloud, _, _, first, _ = env
     project = first["project"]
     with store._conn() as db:
-        folder, = db.execute("SELECT folder_id FROM drive_folders WHERE scope=?", ("p-" + project,)).fetchone()
+        (folder,) = db.execute("SELECT folder_id FROM drive_folders WHERE scope=?", ("p-" + project,)).fetchone()
     base = cloud.request
     patches = []
 
@@ -35,8 +37,9 @@ def folder_transport(env, monkeypatch, *, lose=None, can_rename=True):
                 return result
             assert actor == "author" and method == "PATCH"
             with store._conn() as db:
-                assert db.execute("SELECT sent FROM drive_project_renames WHERE project_id=?",
-                                  (project,)).fetchone() == (1,)
+                assert db.execute(
+                    "SELECT sent FROM drive_project_renames WHERE project_id=?", (project,)
+                ).fetchone() == (1,)
             data = kwargs["json"]
             assert set(data) == {"name", "appProperties"}
             assert data["appProperties"]["agentArtifactsFolder"] == "p-" + project
@@ -68,9 +71,13 @@ def test_project_title_preserves_folder_file_versions_and_doc(report_env, monkey
     assert cloud.metadata["parents"] == cloud.drive.entries[ref.file_id]["parents"] == [folder]
     assert store.get_drive(first["id"], owner="author")[1] == ref
     with store._conn() as db:
-        assert db.execute("SELECT doc_id FROM review_documents WHERE artifact_id=?", (first["id"],)).fetchone() == ("doc",)
+        assert db.execute("SELECT doc_id FROM review_documents WHERE artifact_id=?", (first["id"],)).fetchone() == (
+            "doc",
+        )
         assert db.execute("SELECT folder_id,name FROM drive_folders WHERE scope=?", ("p-" + project,)).fetchone() == (
-            folder, f"{UNFILED_NAME} · {project[:8]}")
+            folder,
+            f"{UNFILED_NAME} · {project[:8]}",
+        )
     sign_reader(client, config)
     for version, content in ((first, b"old bytes"), (second, b"new bytes")):
         response = client.get(urlsplit(version["version_url"]).path + "/download")
@@ -116,7 +123,7 @@ def test_unconfirmed_folder_rename_reserves_name_without_affecting_child_ids(rep
     other = client.post("/api/v1/projects", headers=keys["author"], json=expected).json()["id"]
     file = upload(client, keys["author"], "other.txt", b"different folder", project=other).json()
     file_id = store.get_drive(file["id"], owner="author")[1].file_id
-    target, = cloud.drive.entries[file_id]["parents"]
+    (target,) = cloud.drive.entries[file_id]["parents"]
     assert target != folder and cloud.drive.entries[target]["name"] == f"Reserved · {other[:8]}"
 
 

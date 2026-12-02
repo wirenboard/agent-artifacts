@@ -63,7 +63,9 @@ access, projects, and download commands.
 ## After publishing
 
 - Start or verify the [watcher](references/review.md#subscribe) for the
-  project or standalone artifact.
+  project or standalone artifact, with `--take` when you do all its review
+  work. `upload` and `replace` say on stderr when nothing on this computer
+  watches it.
 - Verify the ID and published revision through the service. Open that exact
   version in the review viewer where access permits. If a reader sees different
   behavior, identify the version they opened and reproduce the affected state.

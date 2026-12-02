@@ -1,4 +1,5 @@
 """Rename a registered project folder without moving any children."""
+
 from __future__ import annotations
 
 import secrets
@@ -50,20 +51,26 @@ class DriveProjectRenames:
 
     @staticmethod
     def _active(db, project_id: str) -> ProjectRename | None:
-        row = db.execute(f"SELECT {_COLUMNS} FROM drive_project_renames WHERE project_id=?", (project_id,)).fetchone()
+        row = db.execute(f"SELECT {_COLUMNS} FROM drive_project_renames WHERE project_id=?", (project_id,)).fetchone()  # noqa: S608 (constant SQL; values are parameters)
         return ProjectRename(*row) if row else None
 
     @staticmethod
     def _folder(db, project_id: str) -> tuple | None:
-        return db.execute("SELECT root_id,folder_id,name,ready FROM drive_folders WHERE scope=?",
-                          (project_scope(project_id),)).fetchone()
+        return db.execute(
+            "SELECT root_id,folder_id,name,ready FROM drive_folders WHERE scope=?", (project_scope(project_id),)
+        ).fetchone()
 
     @staticmethod
     def _has_drive_file(db, project_id: str) -> bool:
         # A folder allocated during an unresolved initial upload is not a
         # populated project and cannot be adopted for a rename.
-        return db.execute("SELECT 1 FROM visible_artifacts a JOIN drive_refs r ON a.id=r.artifact_id "
-                          "WHERE a.project=? LIMIT 1", (project_id,)).fetchone() is not None
+        return (
+            db.execute(
+                "SELECT 1 FROM visible_artifacts a JOIN drive_refs r ON a.id=r.artifact_id WHERE a.project=? LIMIT 1",
+                (project_id,),
+            ).fetchone()
+            is not None
+        )
 
     def _title(self, db, project_id: str, owner: str, title: str) -> Project:
         db.execute("UPDATE projects SET title=? WHERE id=? AND owner=?", (title, project_id, owner))
@@ -77,8 +84,9 @@ class DriveProjectRenames:
             project = self.store._project(db, project_id, owner)
             if project is None:
                 return None
-            if db.execute("SELECT 1 FROM drive_moves WHERE old_project=? OR new_project=?",
-                          (project_id, project_id)).fetchone():
+            if db.execute(
+                "SELECT 1 FROM drive_moves WHERE old_project=? OR new_project=?", (project_id, project_id)
+            ).fetchone():
                 raise DriveConflict("a file move involving this project is unresolved")
             active = self._active(db, project_id)
             if active is not None:
@@ -96,27 +104,48 @@ class DriveProjectRenames:
                 return self._title(db, project_id, owner, title)
 
             def occupied(key: str) -> bool:
-                return (key == _key(UNFILED_NAME)
-                        or db.execute("SELECT 1 FROM drive_folders WHERE name_key=? AND folder_id!=?",
-                                      (key, folder_id)).fetchone() is not None
-                        or db.execute("SELECT 1 FROM drive_project_renames WHERE new_name_key=?", (key,)).fetchone() is not None)
+                return (
+                    key == _key(UNFILED_NAME)
+                    or db.execute(
+                        "SELECT 1 FROM drive_folders WHERE name_key=? AND folder_id!=?", (key, folder_id)
+                    ).fetchone()
+                    is not None
+                    or db.execute("SELECT 1 FROM drive_project_renames WHERE new_name_key=?", (key,)).fetchone()
+                    is not None
+                )
 
             new_name = _available_name(preferred, project_id, occupied)
             if new_name == old_name:
                 return self._title(db, project_id, owner, title)
-            operation = ProjectRename(project_id, secrets.token_urlsafe(16), root_id, folder_id,
-                                      project.title, title, old_name, new_name, _key(new_name))
-            db.execute(f"INSERT INTO drive_project_renames ({_COLUMNS}) VALUES (?,?,?,?,?,?,?,?,?,?)",
-                       astuple(operation))
+            operation = ProjectRename(
+                project_id,
+                secrets.token_urlsafe(16),
+                root_id,
+                folder_id,
+                project.title,
+                title,
+                old_name,
+                new_name,
+                _key(new_name),
+            )
+            db.execute(
+                f"INSERT INTO drive_project_renames ({_COLUMNS}) VALUES (?,?,?,?,?,?,?,?,?,?)",  # noqa: S608 (constant SQL; values are parameters)
+                astuple(operation),
+            )
             return operation
 
     def _check(self, db, operation: ProjectRename, owner: str) -> ProjectRename:
         project = self.store._project(db, operation.project_id, owner)
         active = self._active(db, operation.project_id)
         expected = (operation.root_id, operation.folder_id, operation.old_name, 1)
-        if (project is None or project.title != operation.old_title
-                or active is None or astuple(active)[:-1] != astuple(operation)[:-1]
-                or self._folder(db, operation.project_id) != expected or not self._has_drive_file(db, operation.project_id)):
+        if (
+            project is None
+            or project.title != operation.old_title
+            or active is None
+            or astuple(active)[:-1] != astuple(operation)[:-1]
+            or self._folder(db, operation.project_id) != expected
+            or not self._has_drive_file(db, operation.project_id)
+        ):
             raise DriveConflict("Drive project rename no longer matches stored metadata")
         return active
 
@@ -143,14 +172,23 @@ class DriveProjectRenames:
                     raise DriveConflict("Drive project rename already dispatched")
                 db.execute("UPDATE drive_project_renames SET sent=1 WHERE operation_id=?", (operation.operation_id,))
 
-        verify_name_change(drive, file_id=operation.folder_id, operation_id=operation.operation_id,
-                           old_name=operation.old_name, new_name=operation.new_name, sent=bool(active.sent),
-                           observe=observe, claim=claim)
+        verify_name_change(
+            drive,
+            file_id=operation.folder_id,
+            operation_id=operation.operation_id,
+            old_name=operation.old_name,
+            new_name=operation.new_name,
+            sent=bool(active.sent),
+            observe=observe,
+            claim=claim,
+        )
         with self.store._conn(write=True) as db:
             if not self._check(db, operation, owner).sent:
                 raise DriveConflict("Drive project rename has no durable dispatch claim")
-            db.execute("UPDATE drive_folders SET name=?,name_key=? WHERE scope=?",
-                       (operation.new_name, operation.new_name_key, project_scope(operation.project_id)))
+            db.execute(
+                "UPDATE drive_folders SET name=?,name_key=? WHERE scope=?",
+                (operation.new_name, operation.new_name_key, project_scope(operation.project_id)),
+            )
             project = self._title(db, operation.project_id, owner, operation.new_title)
             db.execute("DELETE FROM drive_project_renames WHERE operation_id=?", (operation.operation_id,))
             return project

@@ -1,4 +1,5 @@
 """A file title changes without new remote objects or revisions, even after a lost reply."""
+
 import sqlite3
 from contextlib import closing
 from dataclasses import replace
@@ -10,7 +11,8 @@ from starlette.testclient import TestClient
 from test_drive_archive import close
 from test_drive_web import upload
 from test_workspace_drive import POLICY
-from test_workspace_review_routes import endpoint, env as report_env, round_body, writes  # noqa: F401
+from test_workspace_review_routes import endpoint, round_body, writes  # noqa: F401
+from test_workspace_review_routes import env as report_env  # noqa: F401
 from test_workspace_web import MAIN
 
 from agent_artifacts.drive_archive import ArchiveError, plan_archive
@@ -35,11 +37,15 @@ def rename_transport(env, monkeypatch, *, lose=None, can_rename=True):
                 return reply
             assert actor == "author" and method == "PATCH"
             with store._conn() as db:
-                assert db.execute("SELECT sent FROM drive_renames WHERE artifact_id=?", (first["id"],)).fetchone() == (1,)
+                assert db.execute("SELECT sent FROM drive_renames WHERE artifact_id=?", (first["id"],)).fetchone() == (
+                    1,
+                )
             payload = kwargs["json"]
             entry = cloud.drive.entries[file_id]
             assert set(payload) == {"name", "appProperties"}
-            assert payload["appProperties"]["agentArtifactsOperation"] == entry["appProperties"]["agentArtifactsOperation"]
+            assert (
+                payload["appProperties"]["agentArtifactsOperation"] == entry["appProperties"]["agentArtifactsOperation"]
+            )
             assert all(key not in kwargs["params"] for key in ("addParents", "removeParents", "uploadType"))
             patches.append(payload)
             cloud.calls.append((actor, method, urlsplit(url).path))
@@ -48,6 +54,7 @@ def rename_transport(env, monkeypatch, *, lose=None, can_rename=True):
             if lose is not None:
                 raise requests.Timeout("private error")
             from test_workspace_drive import reply
+
             return reply(200, {"id": file_id})
         return base(actor, method, url, **kwargs)
 
@@ -116,8 +123,9 @@ def test_ambiguous_unchanged_name_blocks_other_writes_and_reserves_new_name(repo
     assert upload(client, keys["author"], "review.txt", b"blocked replacement", first["id"]).status_code == 409
     assert client.post(endpoint(first), headers=keys["author"], json=round_body(first)).status_code == 409
     assert not writes(cloud) and len(patches) == 1
-    new = upload(client, keys["author"], "other.txt", b"another file", title="Reserved name",
-                 project=first["project"]).json()
+    new = upload(
+        client, keys["author"], "other.txt", b"another file", title="Reserved name", project=first["project"]
+    ).json()
     new_id = store.get_drive(new["id"], owner="author")[1].file_id
     assert new_id != file_id and cloud.drive.entries[new_id]["name"] == f"Reserved name · {new['id'][:8]}.txt"
 

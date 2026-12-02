@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% import "menu.html" as menu %}
 {% import "icons.html" as icon %}
+{% import "files.html" as files %}
 {% macro share(kind, id, title, origin) %}
   <button type="button" class="btn" data-share-link="{{ origin }}/{{ kind }}/{{ id }}" aria-haspopup="dialog" aria-label="Share {{ title }}">Share…</button>
 {% endmacro %}
@@ -19,6 +20,9 @@
     {{ share('p' if kind == 'project' else 'a', item.id, item.title, origin) }}{{ deletion(kind, item.id, item.title, scope) }}
   </div>
 {% endmacro %}
+{% macro file_row(row, origin) %}
+    <li class="account-row">{{ files.link(row, named='account-file') }}{{ row_actions('file', row.a, origin) }}</li>
+{%- endmacro %}
 {% block body %}
 {% if deletions %}
 <aside id="account-deletions" class="toast toast-top on" aria-label="Recently deleted">
@@ -41,35 +45,36 @@
   <div class="account-layout">
   {% if has_work %}<div class="account-work">
   <section aria-labelledby="account-projects">
-    <h2 id="account-projects">Projects</h2>
-    {% for project, files in projects %}
-    <div class="account-row"><div class="account-row-main"><h3><a href="/p/{{ project.id }}" aria-describedby="account-count-{{ project.id }}">{{ project.title }}</a></h3>
-      <span class="meta" id="account-count-{{ project.id }}">{{ files|length }} {{ 'file' if files|length == 1 else 'files' }}</span></div>{{ row_actions('project', project, origin, project_scopes[project.id]) }}</div>
-    {% if files %}<ul>{% for file in files %}<li><div class="account-row"><a href="/a/{{ file.id }}">{{ file.title }}</a>{{ row_actions('file', file, origin) }}</div></li>{% endfor %}</ul>
-    {% else %}<p class="meta">No files yet</p>{% endif %}
-    {% else %}<p class="meta">No projects yet</p>{% endfor %}
+    <h2 id="account-projects" class="sec">Projects</h2>
+    {% for project, rows in projects %}
+    {#- The square folds the project's files in place; the title opens the
+        project. Without scripts the files stay listed under it. #}
+    <div class="account-project">
+    <div class="account-row">{% if rows %}<button type="button" class="ft account-fold" data-project-fold="{{ project.id }}" aria-expanded="false" aria-controls="account-project-files-{{ project.id }}" aria-label="Files in {{ project.title }}">{{ icon.down() }}</button>{% endif %}<span class="ft account-project-mark">{{ icon.files() }}</span><h3><a class="pf" href="/p/{{ project.id }}" aria-labelledby="account-project-{{ project.id }}" aria-describedby="account-count-{{ project.id }}"><span class="tx"><span class="main" id="account-project-{{ project.id }}">{{ project.title }}</span><span class="st" id="account-count-{{ project.id }}">{{ rows|length }} {{ 'file' if rows|length == 1 else 'files' }}</span></span></a></h3>{{ row_actions('project', project, origin, project_scopes[project.id]) }}</div>
+    {% if rows %}<ul id="account-project-files-{{ project.id }}" class="account-project-files">{% for row in rows %}{{ file_row(row, origin) }}{% endfor %}</ul>{% endif %}
+    </div>
+    {% else %}<p class="empty">No projects yet</p>{% endfor %}
   </section>
   <section aria-labelledby="account-files">
-    <h2 id="account-files">Files without a project</h2>
-    {% if standalone %}<ul>{% for file in standalone %}<li><div class="account-row"><a href="/a/{{ file.id }}">{{ file.title }}</a>{{ row_actions('file', file, origin) }}</div></li>{% endfor %}</ul>
-    {% else %}<p class="meta">No files yet</p>{% endif %}
+    <h2 id="account-files" class="sec">Files without a project</h2>
+    {% if standalone %}<ul>{% for row in standalone %}{{ file_row(row, origin) }}{% endfor %}</ul>
+    {% else %}<p class="empty">No files yet</p>{% endif %}
   </section>
   </div>{% endif %}
   <div class="account-access">
   <section aria-labelledby="account-agents">
-    <h2 id="account-agents" tabindex="-1">Agent keys</h2>
+    <h2 id="account-agents" class="sec" tabindex="-1">Agent keys</h2>
     {% if agents %}<ul class="account-agent-list">
       {% for agent in agents %}
       <li>
-        <strong>{{ agent.name }}</strong>
-        {% if agent.admin %}<p class="meta">Managed by an administrator</p>
+        <span class="account-item">{{ agent.name }}{% if agent.admin %}<span class="st">Managed by an administrator</span>{% elif not agent.active %}<span class="st">Key revoked</span>{% endif %}</span>
+        {% if agent.admin %}
         {% elif agent.active %}
         <form method="post" action="/account/agents/revoke">
           <input type="hidden" name="name" value="{{ agent.name }}">
           <button type="submit" class="btn" aria-label="Revoke key for {{ agent.name }}">Revoke key</button>
         </form>
         {% else %}
-        <p class="meta">Key revoked</p>
         <form method="post" action="/account/agents/key">
           <input type="hidden" name="name" value="{{ agent.name }}">
           <input type="hidden" name="purpose" value="reissue">
@@ -78,13 +83,13 @@
         {% endif %}
       </li>
       {% endfor %}
-    </ul>{% else %}<p class="meta">No linked agents yet</p>{% endif %}
+    </ul>{% else %}<p class="empty">No linked agents yet</p>{% endif %}
     {% include "account-setup-panel.html" %}
   </section>
   {% include "account-devices-panel.html" %}
   </div>
   </div>
-  {% if not has_work %}<p class="meta account-empty-work">No files yet</p>{% endif %}
+  {% if not has_work %}<p class="empty account-empty-work">No files yet</p>{% endif %}
   <footer class="account-footer"><a href="https://github.com/aadegtyarev/agent-artifacts" rel="noreferrer">GitHub</a></footer>
 </main>
 <dialog id="account-row-menu" class="account-row-menu" aria-labelledby="account-row-menu-title">

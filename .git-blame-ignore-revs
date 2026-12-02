@@ -1,0 +1,5 @@
+# git blame skips these whole-repository reformats (GitHub reads this file too;
+# locally: git config blame.ignoreRevsFile .git-blame-ignore-revs).
+
+# Format the code with ruff and check it in CI (#188)
+2674de6845d066c79f0e949cc2c0ae0a6a57696b

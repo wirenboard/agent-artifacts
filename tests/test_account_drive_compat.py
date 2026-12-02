@@ -26,10 +26,12 @@ def workspace(tmp_path, monkeypatch):
     with TestClient(create_app(config, store, drive=drive), base_url=MAIN) as browser:
         sign_in(browser, MAIN, "/account")
         code = browser.post("/api/v1/me/account-claim", headers=agent).json()["code"]
-        proof = browser.post("/account/claim", headers={"Origin": MAIN, "Accept": "application/json"},
-                             data={"code": code}).json()["proof"]
-        claim_response = browser.post("/account/claim", headers={"Origin": MAIN},
-                                      data={"code": code, "confirm": "1", "proof": proof})
+        proof = browser.post(
+            "/account/claim", headers={"Origin": MAIN, "Accept": "application/json"}, data={"code": code}
+        ).json()["proof"]
+        claim_response = browser.post(
+            "/account/claim", headers={"Origin": MAIN}, data={"code": code, "confirm": "1", "proof": proof}
+        )
         assert claim_response.status_code == 200 and "Your account" in claim_response.text
         yield browser, store, drive, agent, now
 
@@ -37,8 +39,7 @@ def workspace(tmp_path, monkeypatch):
 def test_disk_undo_keeps_quota_for_new_drive_uploads(workspace):
     browser, store, drive, agent, now = workspace
     old = put(store, size=9)
-    deleted = browser.post("/account/delete", headers={"Origin": MAIN},
-                           data={"kind": "file", "target": old.id})
+    deleted = browser.post("/account/delete", headers={"Origin": MAIN}, data={"kind": "file", "target": old.id})
     assert deleted.status_code == 200 and deleted.url.fragment.startswith("account-undo-")
     now[0] += 15  # after the file's old TTL but before the Undo deadline
     assert browser.get(f"/a/{old.id}/download").status_code == 404
@@ -55,8 +56,7 @@ def test_cabinet_does_not_delete_drive_without_archive_policy(workspace):
     made = upload(browser, agent, "review.txt", b"exact", project=project.id).json()
     version = urlsplit(made["version_url"]).path
     for kind, target in (("file", made["id"]), ("project", project.id)):
-        response = browser.post("/account/delete", headers={"Origin": MAIN},
-                                data={"kind": kind, "target": target})
+        response = browser.post("/account/delete", headers={"Origin": MAIN}, data={"kind": kind, "target": target})
         assert response.status_code == 409 and "Drive files cannot be deleted here yet." in response.text
     now[0] += 70
     assert store.purge_expired() == 0 and len(drive.files) == 1
@@ -73,8 +73,10 @@ def test_provider_routes_respect_hidden_scope_even_for_revision_links(workspace)
     # Defensive test of the provider lookup: the cabinet normally refuses to
     # create this marker until archive-aware closure exists.
     with store._conn(write=True) as db:
-        db.execute("INSERT INTO account_deletions VALUES (?, ?, NULL, ?, ?, ?, ?, ?)",
-                   (deletion, account, project.id, project.title, 1, now[0], now[0] + 60))
+        db.execute(
+            "INSERT INTO account_deletions VALUES (?, ?, NULL, ?, ?, ?, ?, ?)",
+            (deletion, account, project.id, project.title, 1, now[0], now[0] + 60),
+        )
     for path in (urlsplit(made["url"]).path, version):
         for suffix in ("", "/raw", "/download"):
             assert browser.get(path + suffix).status_code == 404
@@ -91,10 +93,15 @@ def test_upgrade_keeps_a_pending_cabinet_deletion(tmp_path, monkeypatch):
         _, account, owner = claim(old, "owner")
         artifact_id = "a" * 22
         with old._conn(write=True) as db:
-            db.execute("INSERT INTO artifacts (id, owner, name, title, kind, size, created_at, expires_at) "
-                       "VALUES (?, 'owner', 'a.md', 'a.md', 'md', 5, 100, 200)", (artifact_id,))
-            db.execute("INSERT INTO account_deletions VALUES (?, ?, ?, NULL, ?, 1, 100, 160)",
-                       ("D" * 22, account, artifact_id, "a.md"))
+            db.execute(
+                "INSERT INTO artifacts (id, owner, name, title, kind, size, created_at, expires_at) "
+                "VALUES (?, 'owner', 'a.md', 'a.md', 'md', 5, 100, 200)",
+                (artifact_id,),
+            )
+            db.execute(
+                "INSERT INTO account_deletions VALUES (?, ?, ?, NULL, ?, 1, 100, 160)",
+                ("D" * 22, account, artifact_id, "a.md"),
+            )
         old.storage.file_path(artifact_id).write_bytes(b"xxxxx")
     upgraded = Store(tmp_path, max_total_bytes=30, clock=lambda: 120)
     assert upgraded.get_with_drive(artifact_id) is None and upgraded.purge_expired() == 0

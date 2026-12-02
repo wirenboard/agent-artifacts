@@ -16,7 +16,10 @@ def test_existing_disk_files_and_failed_replacement(tmp_path, monkeypatch):
     key = store.add_agent("alice")
     art = store.put(io.BytesIO(b"<b>old</b>"), owner="alice", name="a.html", kind="html", size=10)
     comment = store.agent_comment(
-        art.id, "review", {"type": "element"}, owner="alice",
+        art.id,
+        "review",
+        {"type": "element"},
+        owner="alice",
         validate_anchor=lambda anchor, pin: '{"type":"element"}',
     )
     before = store.get(art.id)
@@ -26,8 +29,7 @@ def test_existing_disk_files_and_failed_replacement(tmp_path, monkeypatch):
 
     monkeypatch.setattr("agent_artifacts.storage.os.replace", fail)
     with pytest.raises(OSError, match="rename failed"):
-        store.put(io.BytesIO(b"new"), owner="alice", name="new.html", kind="html", size=3,
-                  artifact_id=art.id)
+        store.put(io.BytesIO(b"new"), owner="alice", name="new.html", kind="html", size=3, artifact_id=art.id)
     assert store.get(art.id) == before
     assert store.comments(art.id, owner="alice")[1] == [comment]
     assert list((tmp_path / "files").iterdir()) == [tmp_path / "files" / art.id]
@@ -39,9 +41,7 @@ def test_existing_disk_files_and_failed_replacement(tmp_path, monkeypatch):
         download = client.get(f"/a/{art.id}/download", headers={"Range": "bytes=0-2"})
         assert download.status_code == 206 and download.content == b"<b>"
         assert client.head(f"/a/{art.id}/download").headers["content-length"] == "10"
-        deleted = client.delete(
-            f"/api/v1/artifacts/{art.id}", headers={"Authorization": f"Bearer {key}"}
-        )
+        deleted = client.delete(f"/api/v1/artifacts/{art.id}", headers={"Authorization": f"Bearer {key}"})
         assert deleted.status_code == 204
         assert not (tmp_path / "files" / art.id).exists()
 
@@ -54,11 +54,11 @@ def test_nonpositive_ttl_disk_upload_and_project(tmp_path, ttl):
     config = Config(data_dir=tmp_path, public_url="https://art.example.org", max_total_bytes=10000)
     with TestClient(create_app(config, store)) as client:
         headers = {"Authorization": f"Bearer {key}"}
-        response = client.post("/api/v1/artifacts", headers=headers,
-                               files={"file": ("a.txt", b"x")})
+        response = client.post("/api/v1/artifacts", headers=headers, files={"file": ("a.txt", b"x")})
         assert response.status_code == 404
-        response = client.post("/api/v1/artifacts", headers=headers,
-                               files={"file": ("b.txt", b"y")}, data={"project": project.id})
+        response = client.post(
+            "/api/v1/artifacts", headers=headers, files={"file": ("b.txt", b"y")}, data={"project": project.id}
+        )
         assert response.status_code == 201
         assert response.json()["project"] == project.id
 
@@ -86,9 +86,7 @@ def test_upload_clock_is_sampled_after_copy(tmp_path):
             now[0] = 111.0
             return super().read(size)
 
-    replaced = store.put(
-        SlowCopy(b"new"), owner="alice", name="a.txt", kind="txt", size=3, artifact_id=old.id
-    )
+    replaced = store.put(SlowCopy(b"new"), owner="alice", name="a.txt", kind="txt", size=3, artifact_id=old.id)
     assert replaced is None
     assert (tmp_path / "files" / old.id).read_bytes() == b"old"
     assert [p.name for p in (tmp_path / "files").iterdir()] == [old.id]
@@ -127,8 +125,14 @@ def test_default_app_reopens_existing_pdf_layout(tmp_path):
             "INSERT INTO artifacts (id, owner, name, title, kind, size, created_at, expires_at) "
             "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
             (
-                artifact_id, "alice", "legacy.pdf", "legacy.pdf", "pdf", len(content),
-                now, now + 3600,
+                artifact_id,
+                "alice",
+                "legacy.pdf",
+                "legacy.pdf",
+                "pdf",
+                len(content),
+                now,
+                now + 3600,
             ),
         )
     (tmp_path / "files" / artifact_id).write_bytes(content)

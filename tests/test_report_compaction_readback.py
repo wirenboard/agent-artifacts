@@ -39,8 +39,9 @@ def paragraphs(tokens, index):
         index += 1
         if value == 10:
             flush_run()
-            elements.append({"startIndex": para_start, "endIndex": index,
-                             "paragraph": {"elements": pieces, "paragraphStyle": {}}})
+            elements.append(
+                {"startIndex": para_start, "endIndex": index, "paragraph": {"elements": pieces, "paragraphStyle": {}}}
+            )
             pieces = []
             para_start = index
     assert not run and not pieces
@@ -69,19 +70,28 @@ def model_document(model):
             first = pos
             while body[pos]["kind"] != "cell_newline":
                 pos += 1
-            content, index = paragraphs(body[first:pos + 1], index)
+            content, index = paragraphs(body[first : pos + 1], index)
             pos += 1
             cells.append({"startIndex": cell_start, "endIndex": index, "content": content})
         table_rows.append({"startIndex": row_start, "endIndex": index, "tableCells": cells})
     assert body[pos]["kind"] == "table_close"
     pos += 1
     index += 1
-    table = {"startIndex": table_start, "endIndex": index,
-             "table": {"rows": len(table_rows), "columns": 3, "tableRows": table_rows}}
+    table = {
+        "startIndex": table_start,
+        "endIndex": index,
+        "table": {"rows": len(table_rows), "columns": 3, "tableRows": table_rows},
+    }
     suffix, index = paragraphs(body[pos:], index)
-    return {"revisionId": model.revision, "tabs": [{"tabProperties": {"tabId": "tab"},
-            "documentTab": {"body": {"content": [
-                {"endIndex": 1, "sectionBreak": {}}, *prefix, table, *suffix]}}}]}
+    return {
+        "revisionId": model.revision,
+        "tabs": [
+            {
+                "tabProperties": {"tabId": "tab"},
+                "documentTab": {"body": {"content": [{"endIndex": 1, "sectionBreak": {}}, *prefix, table, *suffix]}},
+            }
+        ],
+    }
 
 
 def setup_read():
@@ -100,8 +110,7 @@ def verify(report, **kwargs):
 
 
 def table(data):
-    return next(element["table"] for element in
-                data["tabs"][0]["documentTab"]["body"]["content"] if "table" in element)
+    return next(element["table"] for element in data["tabs"][0]["documentTab"]["body"]["content"] if "table" in element)
 
 
 def test_successful_readback_is_read_only_and_same_doc():
@@ -112,9 +121,23 @@ def test_successful_readback_is_read_only_and_same_doc():
     assert all(response.closed for response in fake.responses)
 
 
-@pytest.mark.parametrize("change", ["missing_link", "wrong_link", "link_span", "reason",
-                                    "extra_text", "marker", "suggestion", "table_shape", "tab",
-                                    "named_style", "document_style", "section_style"])
+@pytest.mark.parametrize(
+    "change",
+    [
+        "missing_link",
+        "wrong_link",
+        "link_span",
+        "reason",
+        "extra_text",
+        "marker",
+        "suggestion",
+        "table_shape",
+        "tab",
+        "named_style",
+        "document_style",
+        "section_style",
+    ],
+)
 def test_crafted_marker_with_edited_result_is_unresolved(change):
     fake, report, data = setup_read()
     contents = data["tabs"][0]["documentTab"]["body"]["content"]
@@ -128,8 +151,11 @@ def test_crafted_marker_with_edited_result_is_unresolved(change):
         elif change == "wrong_link":
             run["textStyle"]["link"]["url"] = "https://evil.example"
         else:
-            first = {"startIndex": part["startIndex"], "endIndex": part["startIndex"] + 1,
-                     "textRun": {"content": run["content"][0]}}
+            first = {
+                "startIndex": part["startIndex"],
+                "endIndex": part["startIndex"] + 1,
+                "textRun": {"content": run["content"][0]},
+            }
             part["startIndex"] += 1
             run["content"] = run["content"][1:]
             paragraph["elements"].insert(0, first)
@@ -147,7 +173,7 @@ def test_crafted_marker_with_edited_result_is_unresolved(change):
         content = run["content"]
         at = content.index(":", content.index(":") + 1) + 1
         replacement = "0" if content[at] != "0" else "1"
-        run["content"] = content[:at] + replacement + content[at + 1:]
+        run["content"] = content[:at] + replacement + content[at + 1 :]
     elif change == "suggestion":
         contents[1]["paragraph"]["elements"][0]["suggestedDeletionIds"] = ["x"]
     elif change == "table_shape":
@@ -214,6 +240,7 @@ def test_unavailable_read_never_posts():
     def fail(method, url, **kwargs):
         if "/v1/documents/" in url:
             import requests
+
             raise requests.Timeout("private")
         return original(method, url, **kwargs)
 
@@ -223,8 +250,9 @@ def test_unavailable_read_never_posts():
     assert all(call[0] == "GET" for call in fake.calls)
 
 
-@pytest.mark.parametrize("target,field", [("table", "tableStyle"), ("row", "tableRowStyle"),
-                                           ("cell", "tableCellStyle")])
+@pytest.mark.parametrize(
+    "target,field", [("table", "tableStyle"), ("row", "tableRowStyle"), ("cell", "tableCellStyle")]
+)
 @pytest.mark.parametrize("value", [None, False, [], ""])
 def test_malformed_falsy_table_styles_are_rejected(target, field, value):
     _, report, data = setup_read()

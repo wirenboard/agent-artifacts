@@ -481,8 +481,33 @@ keyboard order; from 900 px they sit in a narrower column to the right.
 An empty account stays in one column, starts with agent setup and doesn't
 reserve a column for an empty file list.
 
+The lists reuse the [project page](#project-page) row: the type square,
+the title, and the size and time under it, in the text colour, not as
+underlined links. A project's row has its title in 600 and its file count.
+Projects start folded: the square before the title is a button
+(**Files in …**, `aria-expanded`) with the `down` chevron, turned right while
+folded, that shows the files in place, indented to the title (20 px on a
+phone); the title still opens the project page. Opening never moves the row
+pressed; 12 px follow an open project's files. Open projects are kept in the
+tab (`sessionStorage`), so the reload after Delete or Undo keeps them.
+Without scripts, or for an empty project, the square holds the `files` icon
+and the files stay listed. On a phone a title takes up to two lines. From
+900 px rows are denser, as the service is on a computer: 44 px rows, 28 px
+squares, one line per file with its size and time at the right, 15 px
+titles and 14 px controls. The row, not the link, carries the hairline and
+the hover, so both reach under the actions. Section titles (**Projects**, **Files
+without a project**, **Agent keys**, **Devices**) are
+[group titles](#groups-in-the-list) without a count. An agent or a device is
+a line of 16 px text with a muted status under it ("Key revoked",
+"Connected Dec 2, 15:05" in the browser's time zone) and its action at the
+right. **This device** stays in sight; the others fold under **Other devices
+· N**, a folded group title, however many there are. Their **Sign out**
+reads "Sign out device" to a screen reader. **Add an agent**, **Show setup text** and **Account recovery** unfold
+in place: 16/600 `--blue`, min h 44, a chevron turned right while folded.
+
 Each project or file has a three-dot **Actions for …** button (32 visual,
-44 × 44 touch). **Share…** and **Delete** are 44 px rows. They open in a
+44 × 44 touch): the round icon button of the sheet, muted and without a fill
+until it is hovered, pressed or open. **Share…** and **Delete** are 44 px rows. They open in a
 popover next to the button from 900 px; on a phone use a bottom sheet. Opening
 or dismissing actions does not move the list; Escape returns focus to the
 trigger. Without the menu script the two actions remain in the row.
@@ -496,8 +521,9 @@ Use the `.join` column for other account forms, the compact `.btn` from the
 sheet and the existing short dialog field. Keep the same pre-Text dimensions
 in both entry modes and the account at narrow and desktop widths. A larger tap target is not a larger
 drawn button. The key setup text is the shared read-only multi-line field.
-With Google, use the company sign-in screen above. Without Google, **Connect
-a device** shows the code field when a connection code is active, or explains
+With Google, use the company sign-in screen above. Without Google,
+**Connect another device** follows the list of devices, and **Connect a
+device** shows the code field when a connection code is active, or explains
 how to get one. Keep the setup-code confirmation separate from the short
 connection code. In **Devices**, label this session **This device** and sign
 out one session at a time. Without Google, **Account recovery** explains
@@ -517,6 +543,13 @@ code in place; **Continue** is only the form fallback when the script is not
 available. **Link agent** confirms the named agent, the account and the files
 and projects that will join it. Editing the code clears the preview; a failed
 request can be retried. No second sign-in or new key is part of this path.
+
+**Connect an agent?** is where an agent's helper on the person's computer
+asks for a key. It uses the `.join` column of the revoke page: the signed-in
+email, the **Agent name** field prefilled as in **Create key**, the primary
+**Connect agent** and a **Cancel** link. Say that the key goes to the agent
+and is not shown, and where to revoke it. An error shows above the text and
+returns focus to the name. The key is never on the page.
 
 Confirm **Revoke key** because the old credential cannot be restored. After
 revocation offer **Issue new key** without changing the files or projects.

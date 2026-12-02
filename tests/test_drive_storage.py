@@ -33,7 +33,7 @@ class Response:
 
     def iter_content(self, chunk_size):
         content = json.dumps(self.data).encode() if self.data is not None else self.content
-        yield from (content[i:i + chunk_size] for i in range(0, len(content), chunk_size))
+        yield from (content[i : i + chunk_size] for i in range(0, len(content), chunk_size))
 
     def close(self):
         self.closed = True
@@ -41,9 +41,13 @@ class Response:
 
 class FakeDrive:
     def __init__(self):
-        self.folder = {"id": "folder", "driveId": "drive", "mimeType":
-                       "application/vnd.google-apps.folder", "trashed": False,
-                       "capabilities": {"canAddChildren": True, "canListChildren": True}}
+        self.folder = {
+            "id": "folder",
+            "driveId": "drive",
+            "mimeType": "application/vnd.google-apps.folder",
+            "trashed": False,
+            "capabilities": {"canAddChildren": True, "canListChildren": True},
+        }
         self.files = {}
         self.markers = {}
         self.calls = []
@@ -69,8 +73,12 @@ class FakeDrive:
                 assert params == {"count": 1, "space": "drive", "type": "files"}
                 response = Response(data={"ids": ["generated"]})
             elif "/upload/" in path:
-                assert params == {"uploadType": "multipart", "supportsAllDrives": "true",
-                                  "keepRevisionForever": "true", "fields": "id,headRevisionId"}
+                assert params == {
+                    "uploadType": "multipart",
+                    "supportsAllDrives": "true",
+                    "keepRevisionForever": "true",
+                    "fields": "id,headRevisionId",
+                }
                 body = kwargs["data"].read()
                 boundary = kwargs["headers"]["Content-Type"].split("boundary=")[1].encode()
                 sections = body.split(b"--" + boundary)
@@ -86,8 +94,7 @@ class FakeDrive:
                 self.files[file_id].append(content)
                 if "appProperties" in metadata:
                     self.markers[file_id] = metadata["appProperties"]
-                response = Response(data={"id": file_id,
-                                          "headRevisionId": str(len(self.files[file_id]))})
+                response = Response(data={"id": file_id, "headRevisionId": str(len(self.files[file_id]))})
             elif "revisions" in parts:
                 assert params == {"alt": "media"}
                 assert kwargs["stream"] is True
@@ -98,12 +105,18 @@ class FakeDrive:
                 if file_id == "folder":
                     response = Response(data=self.folder.copy())
                 else:
-                    response = Response(data={"id": file_id, "driveId": "drive",
-                        "mimeType": "application/octet-stream", "trashed": False,
-                        "parents": ["folder"], "capabilities": {"canEdit": True},
-                        "appProperties": self.markers.get(file_id, {}),
-                        "headRevisionId": str(len(self.files[file_id])) if file_id in self.files
-                        else None})
+                    response = Response(
+                        data={
+                            "id": file_id,
+                            "driveId": "drive",
+                            "mimeType": "application/octet-stream",
+                            "trashed": False,
+                            "parents": ["folder"],
+                            "capabilities": {"canEdit": True},
+                            "appProperties": self.markers.get(file_id, {}),
+                            "headRevisionId": str(len(self.files[file_id])) if file_id in self.files else None,
+                        }
+                    )
         self.responses.append(response)
         return response
 
@@ -139,11 +152,17 @@ def test_create_replace_and_read_committed_revision(drive):
     assert [c[0] for c in fake.calls].count("PATCH") == 1
 
 
-@pytest.mark.parametrize("change", [
-    {"driveId": None}, {"id": "other"}, {"mimeType": "text/plain"}, {"trashed": True},
-    {"capabilities": {"canAddChildren": False, "canListChildren": True}},
-    {"capabilities": {"canAddChildren": True, "canListChildren": False}},
-])
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"driveId": None},
+        {"id": "other"},
+        {"mimeType": "text/plain"},
+        {"trashed": True},
+        {"capabilities": {"canAddChildren": False, "canListChildren": True}},
+        {"capabilities": {"canAddChildren": True, "canListChildren": False}},
+    ],
+)
 def test_reject_invalid_folder_metadata(drive, change):
     fake, storage = drive
     fake.folder.update(change)
@@ -163,9 +182,17 @@ def test_changed_shared_drive_and_lost_access(drive):
         storage.validate_folder()
 
 
-@pytest.mark.parametrize(("status", "error"), [(403, DriveAccessError), (404, DriveAccessError),
-    (429, DriveCapacityError), (507, DriveCapacityError), (500, DriveTransientError),
-    (302, DriveProtocolError)])
+@pytest.mark.parametrize(
+    ("status", "error"),
+    [
+        (403, DriveAccessError),
+        (404, DriveAccessError),
+        (429, DriveCapacityError),
+        (507, DriveCapacityError),
+        (500, DriveTransientError),
+        (302, DriveProtocolError),
+    ],
+)
 def test_errors_are_safe_and_not_retried(drive, status, error):
     fake, storage = drive
     fake.failure = status
@@ -227,11 +254,17 @@ def test_bounded_upload_and_download(drive):
     assert fake.responses[-1].closed
 
 
-@pytest.mark.parametrize("change", [
-    {"id": "other"}, {"driveId": "other"}, {"parents": ["other"]},
-    {"trashed": True}, {"mimeType": "application/vnd.google-apps.document"},
-    {"capabilities": {"canEdit": False}},
-])
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"id": "other"},
+        {"driveId": "other"},
+        {"parents": ["other"]},
+        {"trashed": True},
+        {"mimeType": "application/vnd.google-apps.document"},
+        {"capabilities": {"canEdit": False}},
+    ],
+)
 def test_reject_wrong_file_metadata_before_update(drive, change):
     fake, storage = drive
     original = fake.request
@@ -260,8 +293,12 @@ def test_controlled_request_closes_response_if_stopped_during_request(drive):
         return response
 
     fake.request = request
-    with pytest.raises(DriveTransientError), storage.open_revision(
-        DriveRevision("file", "rev"), control=control,
+    with (
+        pytest.raises(DriveTransientError),
+        storage.open_revision(
+            DriveRevision("file", "rev"),
+            control=control,
+        ),
     ):
         pass
     assert len(fake.calls) == 1
@@ -340,6 +377,7 @@ def test_stream_failure_closes_response(drive):
     def request(method, url, **kwargs):
         response = original(method, url, **kwargs)
         if "/revisions/" in url:
+
             def broken_stream(chunk_size):
                 raise requests.ConnectionError("connection lost")
                 yield b""  # pragma: no cover
@@ -353,19 +391,30 @@ def test_stream_failure_closes_response(drive):
     assert fake.responses[-1].closed
 
 
-@pytest.mark.parametrize(("reason", "error"), [
-    ("userRateLimitExceeded", DriveCapacityError),
-    ("rateLimitExceeded", DriveCapacityError),
-    ("storageQuotaExceeded", DriveCapacityError),
-    ("teamDriveFileLimitExceeded", DriveCapacityError),
-    ("insufficientFilePermissions", DriveAccessError),
-    ("unknownReason", DriveAccessError),
-])
+@pytest.mark.parametrize(
+    ("reason", "error"),
+    [
+        ("userRateLimitExceeded", DriveCapacityError),
+        ("rateLimitExceeded", DriveCapacityError),
+        ("storageQuotaExceeded", DriveCapacityError),
+        ("teamDriveFileLimitExceeded", DriveCapacityError),
+        ("insufficientFilePermissions", DriveAccessError),
+        ("unknownReason", DriveAccessError),
+    ],
+)
 def test_403_reasons_are_classified_without_exposing_body(drive, reason, error):
     fake, storage = drive
-    fake.failure = Response(403, data={"error": {"message": "private body", "errors": [
-        {"reason": reason},
-    ]}})
+    fake.failure = Response(
+        403,
+        data={
+            "error": {
+                "message": "private body",
+                "errors": [
+                    {"reason": reason},
+                ],
+            }
+        },
+    )
     with pytest.raises(error) as exc:
         storage.validate_folder()
     assert "private body" not in str(exc.value)
@@ -395,9 +444,16 @@ def test_403_capacity_write_not_retried(drive):
 
     def request(method, url, **kwargs):
         if method == "POST":
-            fake.failure = Response(403, data={"error": {"errors": [
-                {"reason": "userRateLimitExceeded"},
-            ]}})
+            fake.failure = Response(
+                403,
+                data={
+                    "error": {
+                        "errors": [
+                            {"reason": "userRateLimitExceeded"},
+                        ]
+                    }
+                },
+            )
         return original(method, url, **kwargs)
 
     fake.request = request

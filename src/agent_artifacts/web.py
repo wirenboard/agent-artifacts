@@ -42,15 +42,16 @@ from starlette.staticfiles import StaticFiles
 from . import kinds, pages
 from .account_pages import AccountPages
 from .admin import admin_routes
+from .agent_oauth import AgentOAuth
 from .api import ApiError, error, iso, json_body, on_api_error, require_agent, user_json
 from .comments import _workspace_author, comment_routes, one_line
 from .config import Config, normal_host
 from .credentials import hash_key
 from .drive_destination import DriveDestination, DriveDestinationError, DriveDestinationStore
 from .drive_grants import WorkspaceDriveGrants
+from .drive_moves import DriveMoves
 from .drive_project_rename import DriveProjectRenames, ProjectRename
 from .drive_rename import DriveRenames, Rename
-from .drive_moves import DriveMoves
 from .drive_storage import (
     DriveAccessError,
     DriveCapacityError,
@@ -111,7 +112,10 @@ MAX_SECTION = 64
 
 
 def create_app(
-    config: Config, store: Store | None = None, *, drive: DriveStorage | None = None,
+    config: Config,
+    store: Store | None = None,
+    *,
+    drive: DriveStorage | None = None,
 ) -> Starlette:
     if drive is not None and (config.workspace is None or config.drive is not None):
         raise ValueError("injected Drive is only for Workspace without configured Drive routing")
@@ -124,17 +128,25 @@ def create_app(
     )
     if config.workspace is None and store.has_drive_artifacts():
         raise ValueError("Drive-backed artifacts require Workspace authentication")
-    destination = (DriveDestination.from_config(config.drive, config.workspace, config.public_url)
-                   if config.drive is not None and config.workspace is not None else None)
+    destination = (
+        DriveDestination.from_config(config.drive, config.workspace, config.public_url)
+        if config.drive is not None and config.workspace is not None
+        else None
+    )
     destination_store = DriveDestinationStore(store._conn)
     destination_store.check(destination)
     grants = None
     delegated = None
     if config.workspace is not None and destination is not None:
         grants = WorkspaceDriveGrants(config.data_dir, config.workspace)
-        delegated = WorkspaceDrive(config.workspace, grants, folder_id=destination.folder_id,
-                                   folder_kind=destination.folder_kind, max_bytes=config.max_file_bytes,
-                                   check_destination=functools.partial(destination_store.check, destination))
+        delegated = WorkspaceDrive(
+            config.workspace,
+            grants,
+            folder_id=destination.folder_id,
+            folder_kind=destination.folder_kind,
+            max_bytes=config.max_file_bytes,
+            check_destination=functools.partial(destination_store.check, destination),
+        )
 
     def as_json(a: Artifact) -> dict:
         body = {
@@ -170,8 +182,12 @@ def create_app(
     def linked_subject(owner: str, credential_hash: str) -> str:
         subject = store.accounts.google_subject_for_agent(owner, credential_hash)
         if subject is None:
-            raise ApiError(403, "drive_account_required", "Link this agent to your Workspace account.",
-                           account_url=config.public_url + "/account")
+            raise ApiError(
+                403,
+                "drive_account_required",
+                "Link this agent to your Workspace account.",
+                account_url=config.public_url + "/account",
+            )
         return subject
 
     def put_delegated(source, *, owner: str, credential_hash: str, **fields):
@@ -219,7 +235,11 @@ def create_app(
             raise
 
     async def save(
-        request: Request, agent: str, artifact_id: str | None, *, use_drive: bool,
+        request: Request,
+        agent: str,
+        artifact_id: str | None,
+        *,
+        use_drive: bool,
         if_revision: str | None = None,
     ) -> Response:
         if use_drive and config.drive_read_only:
@@ -295,12 +315,19 @@ def create_app(
             except DriveCapacityError:
                 return error(507, "storage_unavailable", "storage capacity is unavailable")
             except DriveGrantRequired:
-                return error(403, "drive_authorization_required", "Authorize Google Drive for the linked account.",
-                             authorization_url=config.public_url + "/auth/drive-access?return=/account")
+                return error(
+                    403,
+                    "drive_authorization_required",
+                    "Authorize Google Drive for the linked account.",
+                    authorization_url=config.public_url + "/auth/drive-access?return=/account",
+                )
             except DriveAccessError:
                 if delegated is not None:
-                    return error(403, "drive_access_denied",
-                                 "Google Drive denied this operation. Ask your administrator to check folder access.")
+                    return error(
+                        403,
+                        "drive_access_denied",
+                        "Google Drive denied this operation. Ask your administrator to check folder access.",
+                    )
                 return error(503, "storage_unavailable", "storage is temporarily unavailable")
             except DriveError:
                 return error(503, "storage_unavailable", "storage is temporarily unavailable")
@@ -367,8 +394,11 @@ def create_app(
                 v = data["section"]
                 changes["section"] = None if v is None else _title(v, "section")
             try:
-                snapshot = (await run_in_threadpool(store.get_with_drive, artifact_id, owner=agent)
-                            if delegated is not None and changes.keys() & {"title", "project"} else None)
+                snapshot = (
+                    await run_in_threadpool(store.get_with_drive, artifact_id, owner=agent)
+                    if delegated is not None and changes.keys() & {"title", "project"}
+                    else None
+                )
                 managed = snapshot[0] if snapshot is not None and snapshot[1] is not None else None
                 moving = managed is not None and "project" in changes and managed.project != changes["project"]
                 if delegated is not None and snapshot is None and "project" in changes:
@@ -376,26 +406,39 @@ def create_app(
                 renaming = managed is not None and "title" in changes and managed.title != changes["title"]
                 if moving or renaming:
                     if not moving and set(changes) != {"title"}:
-                        return error(409, "storage_conflict", "Send Drive title changes separately from section changes.")
+                        return error(
+                            409, "storage_conflict", "Send Drive title changes separately from section changes."
+                        )
                     if config.drive_read_only:
                         return error(503, "drive_read_only", "Google Drive writes are paused.")
                     supplied = request.headers["authorization"].partition(" ")[2].strip()
                     if moving:
                         edited = await _stored(move_delegated, artifact_id, agent, hash_key(supplied), changes)
                     else:
-                        edited = await run_in_threadpool(rename_delegated, artifact_id, agent,
-                                                         hash_key(supplied), changes["title"])
+                        edited = await run_in_threadpool(
+                            rename_delegated, artifact_id, agent, hash_key(supplied), changes["title"]
+                        )
                 else:
                     edited = await _stored(store.edit, artifact_id, owner=agent, changes=changes)
             except DriveGrantRequired:
-                return error(403, "drive_authorization_required", "Authorize Google Drive for the linked account.",
-                             authorization_url=config.public_url + "/auth/drive-access?return=/account")
+                return error(
+                    403,
+                    "drive_authorization_required",
+                    "Authorize Google Drive for the linked account.",
+                    authorization_url=config.public_url + "/auth/drive-access?return=/account",
+                )
             except DriveAccessError:
                 return error(403, "drive_access_denied", "Ask your administrator to check Google Drive access.")
             except DriveError:
-                return error(503, "storage_unavailable", "Drive metadata update unavailable. Retry only the same request.")
+                return error(
+                    503, "storage_unavailable", "Drive metadata update unavailable. Retry only the same request."
+                )
             except DriveConflict:
-                return error(409, "storage_conflict", "Drive rename or placement is unresolved. Do not repeat it with different input.")
+                return error(
+                    409,
+                    "storage_conflict",
+                    "Drive rename or placement is unresolved. Do not repeat it with different input.",
+                )
             if edited is not None:
                 return JSONResponse(as_json(edited))
         else:
@@ -418,8 +461,7 @@ def create_app(
             snapshot = await run_in_threadpool(store.get_with_drive, artifact_id, owner=agent)
             if snapshot is None:
                 return error(404, "not_found", "no such artifact")
-            return await save(request, agent, artifact_id, use_drive=snapshot[1] is not None,
-                              if_revision=match[1])
+            return await save(request, agent, artifact_id, use_drive=snapshot[1] is not None, if_revision=match[1])
 
         try:
             snapshot = await run_in_threadpool(store.open_owned_content, artifact_id, owner=agent)
@@ -443,14 +485,22 @@ def create_app(
                 key = request.headers["authorization"].partition(" ")[2].strip()
                 subject = await run_in_threadpool(linked_subject, agent, hash_key(key))
                 temp = await _materialize_async(
-                    request, None, content, artifact.size, config.max_file_bytes,
+                    request,
+                    None,
+                    content,
+                    artifact.size,
+                    config.max_file_bytes,
                     opener=lambda control: delegated.open(subject, control=control),
                 )
         except _ClientDisconnected:
             return _DisconnectedResponse()
         except DriveGrantRequired:
-            return error(403, "drive_authorization_required", "Authorize Google Drive for the linked account.",
-                         authorization_url=config.public_url + "/auth/drive-access?return=/account")
+            return error(
+                403,
+                "drive_authorization_required",
+                "Authorize Google Drive for the linked account.",
+                authorization_url=config.public_url + "/auth/drive-access?return=/account",
+            )
         except DriveAccessError:
             if delegated is not None:
                 return error(403, "drive_access_denied", "Ask your administrator to check Google Drive access.")
@@ -481,8 +531,11 @@ def create_app(
             db.execute("BEGIN")
             closures = pending_closures(db, owner, project_id=project_id)
             notes = pending_notes(db, owner, project_id=project_id)
-        return {key: ({"review_closure": closures[key]} if key in closures else {})
-                     | ({"review_notes": notes[key]} if key in notes else {}) for key in closures.keys() | notes.keys()}
+        return {
+            key: ({"review_closure": closures[key]} if key in closures else {})
+            | ({"review_notes": notes[key]} if key in notes else {})
+            for key in closures.keys() | notes.keys()
+        }
 
     async def project(request: Request) -> Response:
         agent = require_agent(store, request)
@@ -503,10 +556,16 @@ def create_app(
                     renamed = await run_in_threadpool(store.rename_project, project_id, owner=agent, title=title)
                 else:
                     supplied = request.headers["authorization"].partition(" ")[2].strip()
-                    renamed = await run_in_threadpool(rename_project_delegated, project_id, agent, hash_key(supplied), title)
+                    renamed = await run_in_threadpool(
+                        rename_project_delegated, project_id, agent, hash_key(supplied), title
+                    )
             except DriveGrantRequired:
-                return error(403, "drive_authorization_required", "Authorize Google Drive for the linked account.",
-                             authorization_url=config.public_url + "/auth/drive-access?return=/account")
+                return error(
+                    403,
+                    "drive_authorization_required",
+                    "Authorize Google Drive for the linked account.",
+                    authorization_url=config.public_url + "/auth/drive-access?return=/account",
+                )
             except DriveAccessError:
                 return error(403, "drive_access_denied", "Ask your administrator to check Google Drive access.")
             except DriveError:
@@ -536,9 +595,7 @@ def create_app(
             if not math.isfinite(since):
                 raise ApiError(400, "bad_request", "since must be a number of seconds")
         found = await run_in_threadpool(
-            functools.partial(
-                store.agent_summary, request.path_params["id"], owner=agent, since=since
-            )
+            functools.partial(store.agent_summary, request.path_params["id"], owner=agent, since=since)
         )
         if found is None:
             return error(404, "not_found", "no such project")
@@ -591,29 +648,44 @@ def create_app(
             temp.cleanup()
             if version_id is not None:
                 versions, latest_version = await run_in_threadpool(
-                    read_version_index, store, a.id, authorized_file_id=revision.file_id,
+                    read_version_index,
+                    store,
+                    a.id,
+                    authorized_file_id=revision.file_id,
                 )
         kind = kinds.get(a.kind)
-        separate = (f"{config.raw_url}/a/{a.id}/raw" if config.raw_url and kind.viewable
-                    and (revision is None or delegated is None) else None)
+        separate = (
+            f"{config.raw_url}/a/{a.id}/raw"
+            if config.raw_url and kind.viewable and (revision is None or delegated is None)
+            else None
+        )
         project = None
         if a.project:
             project = await run_in_threadpool(store.public_project, a.project)
         review_state = None
         identity = getattr(request.state, "workspace_identity", None)
         if version_id is not None and config.review_docs and identity is not None:
-            review_state = await run_in_threadpool(store.browser_review_state, a.id, identity.subject,
-                                                   read_only=config.drive_read_only)
+            review_state = await run_in_threadpool(
+                store.browser_review_state, a.id, identity.subject, read_only=config.drive_read_only
+            )
         return pages.viewer_page(
-            a, f"{config.public_url}/a/{a.id}", separate, project, store.clock(),
+            a,
+            f"{config.public_url}/a/{a.id}",
+            separate,
+            project,
+            store.clock(),
             workspace_author=_workspace_author(request),
             workspace_marker=getattr(request.state, "workspace_marker", None),
             review_state=review_state,
             version_id=version_id,
             version_number=version_number,
-            versions=versions, latest_version=latest_version,
-            drive_url=(f"https://drive.google.com/file/d/{quote(revision.file_id, safe='')}/view"
-                       if revision is not None else None),
+            versions=versions,
+            latest_version=latest_version,
+            drive_url=(
+                f"https://drive.google.com/file/d/{quote(revision.file_id, safe='')}/view"
+                if revision is not None
+                else None
+            ),
             accounts=config.accounts,
         )
 
@@ -623,16 +695,26 @@ def create_app(
         if found is None:
             return pages.not_found()
         p, files = found
-        return pages.project_page(p, files, f"{config.public_url}/p/{p.id}", store.clock(),
-                                  workspace_author=_workspace_author(request), accounts=config.accounts)
+        return pages.project_page(
+            p,
+            files,
+            f"{config.public_url}/p/{p.id}",
+            store.clock(),
+            workspace_author=_workspace_author(request),
+            accounts=config.accounts,
+        )
 
     def drive_failure(request: Request, exc: DriveError) -> Response:
         if delegated is not None and isinstance(exc, DriveGrantRequired):
-            return RedirectResponse("/auth/drive-access?return=" + quote(request.url.path, safe="/"),
-                                    status_code=303, headers={"Cache-Control": "no-store"})
+            return RedirectResponse(
+                "/auth/drive-access?return=" + quote(request.url.path, safe="/"),
+                status_code=303,
+                headers={"Cache-Control": "no-store"},
+            )
         if delegated is not None and isinstance(exc, DriveAccessError):
-            return pages.message(403, "Google Drive could not open this file with your account. "
-                                 "Ask your administrator to check access.")
+            return pages.message(
+                403, "Google Drive could not open this file with your account. Ask your administrator to check access."
+            )
         return _storage_unavailable()
 
     async def materialize(request: Request, a: Artifact, revision: DriveRevision):
@@ -640,8 +722,14 @@ def create_app(
             if delegated is not None:
                 identity = getattr(request.state, "workspace_identity", None)
                 subject = identity.subject if identity is not None else None
-                return await _materialize_async(request, None, revision, a.size, config.max_file_bytes,
-                                                opener=lambda control: delegated.open(subject, control=control))
+                return await _materialize_async(
+                    request,
+                    None,
+                    revision,
+                    a.size,
+                    config.max_file_bytes,
+                    opener=lambda control: delegated.open(subject, control=control),
+                )
             if drive is None:
                 raise DriveError("Drive transport unavailable")
             return await _materialize_async(request, drive, revision, a.size, config.max_file_bytes)
@@ -677,7 +765,10 @@ def create_app(
         return _raw_origin_not_found() if response.status_code == 404 else response
 
     async def content(
-        request: Request, a: Artifact, revision: DriveRevision | None, kind: kinds.Kind,
+        request: Request,
+        a: Artifact,
+        revision: DriveRevision | None,
+        kind: kinds.Kind,
     ) -> Response:
         csp = pages.SANDBOX_CSP if kind.sandboxed else pages.RAW_CSP
         headers = {"Cache-Control": "no-store", "Content-Security-Policy": csp}
@@ -698,8 +789,7 @@ def create_app(
                     headers["Content-Length"] = str(length)
                 response = StreamingResponse(body, headers=headers, media_type="text/html")
             else:
-                response = _disk_response(storage, a.id, revision=revision, media_type=kind.mime,
-                                          headers=headers)
+                response = _disk_response(storage, a.id, revision=revision, media_type=kind.mime, headers=headers)
             return _TemporaryResponse(response, temp) if temp is not None else response
         except FileNotFoundError:
             if temp is not None:
@@ -711,7 +801,9 @@ def create_app(
             raise
 
     async def download_snapshot(
-        request: Request, a: Artifact, revision: DriveRevision | None,
+        request: Request,
+        a: Artifact,
+        revision: DriveRevision | None,
     ) -> Response:
         if revision is None:
             return _download(store.storage, a.id, a.name)
@@ -745,7 +837,8 @@ def create_app(
         a, revision = snapshot
         marker = request.headers.getlist("x-workspace-session")
         if len(marker) != 1 or not hmac.compare_digest(
-            marker[0].encode("utf-8"), request.state.workspace_marker.encode("ascii"),
+            marker[0].encode("utf-8"),
+            request.state.workspace_marker.encode("ascii"),
         ):
             return error(409, "workspace_session_changed", "Reload this page after signing in.")
 
@@ -758,8 +851,9 @@ def create_app(
                 if any(version.saved_at is None for version in versions):
                     record_version_dates(store, a.id, file_id, storage.revision_dates(file_id, control=control))
                     versions, _ = read_version_index(store, a.id, authorized_file_id=file_id)
-                return {version.version_id: iso(version.saved_at)
-                        for version in versions if version.saved_at is not None}
+                return {
+                    version.version_id: iso(version.saved_at) for version in versions if version.saved_at is not None
+                }
 
         try:
             values = await run_in_threadpool(dates)
@@ -794,12 +888,18 @@ def create_app(
             return drive_failure(request, exc)
         if delegated is not None:
             history = await run_in_threadpool(
-                read_version_history, store, a.id, authorized_file_id=revision.file_id,
+                read_version_history,
+                store,
+                a.id,
+                authorized_file_id=revision.file_id,
                 selected_version_id=request.path_params["version"],
             )
             if history is not None:
                 return pages.version_history_page(
-                    a, history, getattr(request.state, "workspace_marker", None), pane=pane,
+                    a,
+                    history,
+                    getattr(request.state, "workspace_marker", None),
+                    pane=pane,
                 )
         if pane:
             return pages.not_found()
@@ -807,8 +907,7 @@ def create_app(
         name = html.escape(a.name)
         kind = kinds.get(a.kind)
         sandbox = f' sandbox="{pages.SANDBOX}"' if kind.sandboxed else ""
-        frame = (f'<iframe title="{name}"{sandbox} src="{path}/raw"></iframe>'
-                 if kind.viewable else "")
+        frame = f'<iframe title="{name}"{sandbox} src="{path}/raw"></iframe>' if kind.viewable else ""
         return HTMLResponse(
             f'<!doctype html><html lang="en"><head><meta charset="utf-8">'
             f'<meta name="viewport" content="width=device-width, initial-scale=1">'
@@ -829,7 +928,8 @@ def create_app(
             return await download_snapshot(request, a, revision)
         if kind.sandboxed and request.headers.get("sec-fetch-dest") == "document":
             return RedirectResponse(
-                f"/a/{a.id}/versions/{request.path_params['version']}", status_code=303,
+                f"/a/{a.id}/versions/{request.path_params['version']}",
+                status_code=303,
             )
         return await content(request, a, revision, kind)
 
@@ -892,15 +992,19 @@ def create_app(
     if config.workspace is not None:
         auth_store = WorkspaceAuthStore(config.data_dir / "workspace-auth.sqlite", config.workspace)
         oidc = GoogleOIDC(config.workspace, config.public_url, config.raw_url)
-        main_auth = WorkspaceAuth(auth_store, oidc, origin=config.public_url, accounts=config.accounts,
-                                  drive_grants=grants)
-        raw_auth = (WorkspaceAuth(auth_store, oidc, origin=config.raw_url, raw=True)
-                    if config.raw_url else None)
-        middleware.append(Middleware(_WorkspaceAccess, main=main_auth, raw=raw_auth,
-                                     review_permission=authorize_drive_review if delegated is not None else None))
-    middleware.append(
-        Middleware(_RawOrigin, host=urlsplit(config.raw_url).hostname, app_there=raw_origin)
-    )
+        main_auth = WorkspaceAuth(
+            auth_store, oidc, origin=config.public_url, accounts=config.accounts, drive_grants=grants
+        )
+        raw_auth = WorkspaceAuth(auth_store, oidc, origin=config.raw_url, raw=True) if config.raw_url else None
+        middleware.append(
+            Middleware(
+                _WorkspaceAccess,
+                main=main_auth,
+                raw=raw_auth,
+                review_permission=authorize_drive_review if delegated is not None else None,
+            )
+        )
+    middleware.append(Middleware(_RawOrigin, host=urlsplit(config.raw_url).hostname, app_there=raw_origin))
 
     app = Starlette(
         routes=[
@@ -925,12 +1029,18 @@ def create_app(
             Route("/join/{token:invite_token}", join, methods=["GET", "POST"]),
             Mount("/static", StaticFiles(directory=pages.STATIC_DIR), name="static"),
             *admin_routes(store, config.public_url),
-            *comment_routes(store, drive_viewer=delegated is not None,
-                            versioned_reviews=config.review_docs and delegated is not None,
-                            read_only=config.drive_read_only),
-            *(report_routes(store, config.public_url, delegated, read_only=config.drive_read_only)
-              if config.review_docs and delegated is not None else []),
-            *(AccountPages(store, config, main_auth).routes() if config.accounts else []),
+            *comment_routes(
+                store,
+                drive_viewer=delegated is not None,
+                versioned_reviews=config.review_docs and delegated is not None,
+                read_only=config.drive_read_only,
+            ),
+            *(
+                report_routes(store, config.public_url, delegated, read_only=config.drive_read_only)
+                if config.review_docs and delegated is not None
+                else []
+            ),
+            *(_account_routes(store, config, main_auth) if config.accounts else []),
         ],
         middleware=middleware,
         exception_handlers={ApiError: on_api_error},
@@ -985,14 +1095,10 @@ _RAW_PATH = re.compile(rf"/a/({ID_RE})/raw")
 
 
 def _raw_origin_not_found() -> Response:
-    return Response(
-        "Not found", status_code=404, media_type="text/plain", headers={"Cache-Control": "no-store"}
-    )
+    return Response("Not found", status_code=404, media_type="text/plain", headers={"Cache-Control": "no-store"})
 
 
-_BROWSER_NAV = re.compile(
-    rf"(?:/a/{ID_RE}(?:/versions/{ID_RE})?|/p/{ID_RE}|/join/{TOKEN_RE})"
-)
+_BROWSER_NAV = re.compile(rf"(?:/a/{ID_RE}(?:/versions/{ID_RE})?|/p/{ID_RE}|/join/{TOKEN_RE})")
 _REVIEW_PATH = re.compile(rf"/a/({ID_RE})/(?:comments|drafts|review)(?:/.*)?")
 
 
@@ -1013,16 +1119,24 @@ def _authority(value: str) -> tuple[str, int] | None:
 class _WorkspaceAccess:
     """Authenticate browser paths and isolate both configured authorities."""
 
-    def __init__(self, app, main: WorkspaceAuth, raw: WorkspaceAuth | None,  # noqa: ANN001
-                 review_permission: Callable[[str, str], None] | None = None) -> None:
+    def __init__(
+        self,
+        app,
+        main: WorkspaceAuth,
+        raw: WorkspaceAuth | None,  # noqa: ANN001
+        review_permission: Callable[[str, str], None] | None = None,
+    ) -> None:
         self.app = app
         self.main = main
         self.raw = raw
         self.review_permission = review_permission
         self.main_authority = _authority(urlsplit(main.origin).netloc)
         self.raw_authority = _authority(urlsplit(raw.origin).netloc) if raw else None
-        if (self.main_authority is None or (raw and self.raw_authority is None)
-                or (raw and self.main_authority == self.raw_authority)):
+        if (
+            self.main_authority is None
+            or (raw and self.raw_authority is None)
+            or (raw and self.main_authority == self.raw_authority)
+        ):
             raise ValueError("invalid Workspace authorities")
 
     async def __call__(self, scope, receive, send) -> None:  # noqa: ANN001
@@ -1036,9 +1150,7 @@ class _WorkspaceAccess:
         elif self.raw and host == self.raw_authority:
             auth = self.raw
         else:
-            await Response(status_code=400, headers={"Cache-Control": "no-store"})(
-                scope, receive, send
-            )
+            await Response(status_code=400, headers={"Cache-Control": "no-store"})(scope, receive, send)
             return
 
         path, method = scope["path"], scope["method"]
@@ -1049,18 +1161,22 @@ class _WorkspaceAccess:
             "/auth/logout": ("POST", auth.logout),
         }
         if not auth.raw:
-            auth_routes.update({
-                "/": ("GET", auth.sign_in),
-                "/auth/start": ("GET", auth.login),
-                "/auth/signed-out": ("GET", auth.sign_in),
-            })
+            auth_routes.update(
+                {
+                    "/": ("GET", auth.sign_in),
+                    "/auth/start": ("GET", auth.login),
+                    "/auth/signed-out": ("GET", auth.sign_in),
+                }
+            )
             if auth.drive_grants is not None:
                 auth_routes["/auth/drive-access"] = ("GET", auth.drive_access)
         if path in auth_routes:
             expected, handler = auth_routes[path]
-            response = (await handler(request) if method == expected else
-                        Response(status_code=405, headers={"Allow": expected,
-                                                          "Cache-Control": "no-store"}))
+            response = (
+                await handler(request)
+                if method == expected
+                else Response(status_code=405, headers={"Allow": expected, "Cache-Control": "no-store"})
+            )
             await response(scope, receive, send)
             return
 
@@ -1069,22 +1185,25 @@ class _WorkspaceAccess:
             return
 
         account_path = auth.accounts and (path == "/account" or path.startswith("/account/"))
-        protected = auth.raw or account_path or any(path == prefix or path.startswith(prefix + "/")
-                                                   for prefix in ("/a", "/p", "/join"))
+        protected = (
+            auth.raw
+            or account_path
+            or any(path == prefix or path.startswith(prefix + "/") for prefix in ("/a", "/p", "/join"))
+        )
         if not protected:
             await self.app(scope, receive, send)
             return
 
         identity = await auth.identity(request)
         if identity is None:
-            navigation = (method == "GET" and
-                          ((not auth.raw and (_BROWSER_NAV.fullmatch(path) or
-                                             (account_path and path in ACCOUNT_ENTRY_PATHS))) or
-                           (auth.raw and _RAW_PATH.fullmatch(path) and
-                            request.headers.get("sec-fetch-dest") == "document")))
+            navigation = method == "GET" and (
+                (not auth.raw and (_BROWSER_NAV.fullmatch(path) or (account_path and path in ACCOUNT_ENTRY_PATHS)))
+                or (auth.raw and _RAW_PATH.fullmatch(path) and request.headers.get("sec-fetch-dest") == "document")
+            )
             if navigation:
                 response = RedirectResponse(
-                    "/auth/login?return=" + quote(path, safe="/"), status_code=303,
+                    "/auth/login?return=" + quote(path, safe="/"),
+                    status_code=303,
                     headers={"Cache-Control": "no-store"},
                 )
             else:
@@ -1095,21 +1214,20 @@ class _WorkspaceAccess:
         if method not in ("GET", "HEAD", "OPTIONS"):
             origins = request.headers.getlist("origin")
             if len(origins) != 1 or not same_origin(origins[0], auth.origin):
-                await Response(status_code=403, headers={"Cache-Control": "no-store"})(
-                    scope, receive, send
-                )
+                await Response(status_code=403, headers={"Cache-Control": "no-store"})(scope, receive, send)
                 return
         marker = auth.page_marker(request)
         review = _REVIEW_PATH.fullmatch(path) if not auth.raw else None
         if review:
             markers = request.headers.getlist("x-workspace-session")
-            if len(markers) != 1 or not hmac.compare_digest(
-                markers[0].encode("utf-8"), marker.encode("ascii")
-            ):
+            if len(markers) != 1 or not hmac.compare_digest(markers[0].encode("utf-8"), marker.encode("ascii")):
                 response = JSONResponse(
-                    {"error": "workspace_session_changed",
-                     "message": "Sign-in changed. Copy unsent text and reload this page."},
-                    status_code=409, headers={"Cache-Control": "no-store"},
+                    {
+                        "error": "workspace_session_changed",
+                        "message": "Sign-in changed. Copy unsent text and reload this page.",
+                    },
+                    status_code=409,
+                    headers={"Cache-Control": "no-store"},
                 )
                 await response(scope, receive, send)
                 return
@@ -1120,7 +1238,9 @@ class _WorkspaceAccess:
                 except DriveGrantRequired:
                     blocked = error(403, "drive_authorization_required", "Authorize Google Drive to open this review.")
                 except DriveAccessError:
-                    blocked = error(403, "drive_access_denied", "Ask your administrator to check access to the Drive file.")
+                    blocked = error(
+                        403, "drive_access_denied", "Ask your administrator to check access to the Drive file."
+                    )
                 except DriveError:
                     blocked = error(503, "storage_unavailable", "Drive is temporarily unavailable.")
                 if blocked is not None:
@@ -1163,6 +1283,11 @@ def _host(scope) -> str:  # noqa: ANN001
             host = host[1:].split("]")[0] if host.startswith("[") else host.rsplit(":", 1)[0]
             return normal_host(host)
     return ""
+
+
+def _account_routes(store: Store, config: Config, workspace: WorkspaceAuth | None) -> list:
+    account = AccountPages(store, config, workspace)
+    return [*account.routes(), *AgentOAuth(store, account).routes()]
 
 
 class _CommonHeaders:
@@ -1256,8 +1381,13 @@ class _TemporaryResponse(Response):
 
 
 async def _materialize_async(
-    request: Request, drive: DriveStorage | None, revision: DriveRevision, expected_size: int,
-    max_bytes: int, *, opener: Callable[[DriveReadControl], AbstractContextManager[DriveStorage]] | None = None,
+    request: Request,
+    drive: DriveStorage | None,
+    revision: DriveRevision,
+    expected_size: int,
+    max_bytes: int,
+    *,
+    opener: Callable[[DriveReadControl], AbstractContextManager[DriveStorage]] | None = None,
 ) -> _TemporaryStorage:
     control = DriveReadControl(time.monotonic() + _DRIVE_READ_BUDGET_SECONDS)
 
@@ -1288,7 +1418,8 @@ async def _materialize_async(
     detached = True
     try:
         done, _ = await asyncio.wait(
-            (worker, watcher), timeout=_DRIVE_READ_BUDGET_SECONDS,
+            (worker, watcher),
+            timeout=_DRIVE_READ_BUDGET_SECONDS,
             return_when=asyncio.FIRST_COMPLETED,
         )
         if watcher in done:
@@ -1307,7 +1438,10 @@ async def _materialize_async(
 
 
 def _materialize_revision(
-    drive: DriveStorage, revision: DriveRevision, expected_size: int, max_bytes: int,
+    drive: DriveStorage,
+    revision: DriveRevision,
+    expected_size: int,
+    max_bytes: int,
     control: DriveReadControl,
 ) -> _TemporaryStorage:
     control.check()
@@ -1362,12 +1496,15 @@ class _DriveFileResponse(FileResponse):
 
 
 def _disk_response(
-    storage: DiskStorage, artifact_id: str, *, revision: DriveRevision | None = None, **kwargs,
+    storage: DiskStorage,
+    artifact_id: str,
+    *,
+    revision: DriveRevision | None = None,
+    **kwargs,
 ) -> Response:  # noqa: ANN003
     if revision is None:
         return FileResponse(storage.file_path(artifact_id), **kwargs)
-    value = json.dumps(["drive-blob-v1", revision.file_id, revision.revision_id],
-                       separators=(",", ":")).encode()
+    value = json.dumps(["drive-blob-v1", revision.file_id, revision.revision_id], separators=(",", ":")).encode()
     etag = '"' + hashlib.sha256(value).hexdigest() + '"'
     kwargs["headers"] = {**kwargs.get("headers", {}), "ETag": etag}
     return _DriveFileResponse(storage.file_path(artifact_id), **kwargs)
@@ -1377,8 +1514,9 @@ class _OpenFileResponse(StreamingResponse):
     """Stream the inode already selected with the artifact's revision."""
 
     def __init__(self, source: BinaryIO, headers: dict[str, str]) -> None:
-        super().__init__(iter(lambda: source.read(64 * 1024), b""), headers=headers,
-                         media_type="application/octet-stream")
+        super().__init__(
+            iter(lambda: source.read(64 * 1024), b""), headers=headers, media_type="application/octet-stream"
+        )
         self.source = source
 
     async def __call__(self, scope, receive, send) -> None:  # noqa: ANN001
@@ -1395,9 +1533,16 @@ def _attachment_headers(name: str) -> dict[str, str]:
 
 
 def _download(
-    storage: DiskStorage, artifact_id: str, name: str, *, revision: DriveRevision | None = None,
+    storage: DiskStorage,
+    artifact_id: str,
+    name: str,
+    *,
+    revision: DriveRevision | None = None,
 ) -> Response:
     return _disk_response(
-        storage, artifact_id, revision=revision,
-        media_type="application/octet-stream", headers=_attachment_headers(name),
+        storage,
+        artifact_id,
+        revision=revision,
+        media_type="application/octet-stream",
+        headers=_attachment_headers(name),
     )

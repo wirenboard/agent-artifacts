@@ -6,8 +6,14 @@
   {%- if row.heading %}
   <h2 class="sec">{{ row.heading }}</h2>
   {%- endif %}
-  <a class="pf" href="/a/{{ row.a.id }}" data-id="{{ row.a.id }}"{% if row.a.id == current %} aria-current="page"{% endif %}><span class="ft">{{ row.type }}</span><span class="tx"><span class="main">{{ row.a.title }}</span><span class="st">{{ row.size }} · {% if row.date_iso %}<time datetime="{{ row.date_iso }}" data-local-date>{{ row.date }}</time>{% else %}{{ row.date }}{% endif %}</span></span></a>
+  {{ link(row, current) }}
 {%- else %}
   <p class="empty">No files yet</p>
 {%- endfor %}
+{%- endmacro %}
+
+{#- One file's row. ``named`` (the account) names the link by its title alone
+    and describes it by the size and time, with ids built on that prefix. #}
+{% macro link(row, current=None, named=None) -%}
+  <a class="pf" href="/a/{{ row.a.id }}" data-id="{{ row.a.id }}"{% if row.a.id == current %} aria-current="page"{% endif %}{% if named %} aria-labelledby="{{ named }}-{{ row.a.id }}" aria-describedby="{{ named }}-meta-{{ row.a.id }}"{% endif %}><span class="ft">{{ row.type }}</span><span class="tx"><span class="main"{% if named %} id="{{ named }}-{{ row.a.id }}"{% endif %}>{{ row.a.title }}</span><span class="st"{% if named %} id="{{ named }}-meta-{{ row.a.id }}"{% endif %}>{{ row.size }} · {% if row.date_iso %}<time datetime="{{ row.date_iso }}" data-local-date>{{ row.date }}</time>{% else %}{{ row.date }}{% endif %}</span></span></a>
 {%- endmacro %}

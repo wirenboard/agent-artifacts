@@ -23,31 +23,32 @@ def source(pairs=None):
     lines = []
     expected = []
     if pairs is None:
-        pairs = [("round1", URL1, "Цель 😀", "Причина"),
-                 ("round2", URL2, "Goal", "Not recorded")]
+        pairs = [("round1", URL1, "Цель 😀", "Причина"), ("round2", URL2, "Goal", "Not recorded")]
     for key, url, goal, reason in pairs:
-        content = (f"Goal: {goal}\nVersion: {url}\nDecision: yes\n"
-                   f"Reasons: {reason}\nOpen items: none\n")
+        content = f"Goal: {goal}\nVersion: {url}\nDecision: yes\nReasons: {reason}\nOpen items: none\n"
         digest = hashlib.sha256(content.encode()).hexdigest()
         head = f"[agent-artifacts-round:{key}:{digest}]\n"
         frame = head + content + f"[agent-artifacts-end:{key}]\n"
         offset = length(head + f"Goal: {goal}\nVersion: ")
-        expected.append(ExpectedReportRound(key, digest, url, length(frame), offset,
-                                            offset + length(url)))
-        lines.extend([(head, None),
-                      (f"Goal: {goal}\n", None),
-                      ("Version: ", url),
-                      ("Decision: yes\n", None), (f"Reasons: {reason}\n", None),
-                      ("Open items: none\n", None),
-                      (f"[agent-artifacts-end:{key}]\n", None)])
+        expected.append(ExpectedReportRound(key, digest, url, length(frame), offset, offset + length(url)))
+        lines.extend(
+            [
+                (head, None),
+                (f"Goal: {goal}\n", None),
+                ("Version: ", url),
+                ("Decision: yes\n", None),
+                (f"Reasons: {reason}\n", None),
+                ("Open items: none\n", None),
+                (f"[agent-artifacts-end:{key}]\n", None),
+            ]
+        )
     lines.append(("\n", None))
     elements = [{"endIndex": 1, "sectionBreak": {"sectionStyle": {}}}]
     index = 1
     for prefix, url in lines:
         start = index
         runs = []
-        parts = [(prefix, None)] if url is None else [(prefix, None),
-                    (url[:20], url), (url[20:], url), ("\n", None)]
+        parts = [(prefix, None)] if url is None else [(prefix, None), (url[:20], url), (url[20:], url), ("\n", None)]
         for text, link in parts:
             if not text:
                 continue
@@ -56,10 +57,15 @@ def source(pairs=None):
                 run["textStyle"] = {"link": {"url": link}}
             runs.append({"startIndex": index, "endIndex": index + length(text), "textRun": run})
             index += length(text)
-        elements.append({"startIndex": start, "endIndex": index,
-                         "paragraph": {"elements": runs, "paragraphStyle": {}}})
-    return {"revisionId": "revision", "tabs": [{"tabProperties": {"tabId": "tab"},
-            "documentTab": {"body": {"content": elements}}}]}, tuple(expected), index
+        elements.append({"startIndex": start, "endIndex": index, "paragraph": {"elements": runs, "paragraphStyle": {}}})
+    return (
+        {
+            "revisionId": "revision",
+            "tabs": [{"tabProperties": {"tabId": "tab"}, "documentTab": {"body": {"content": elements}}}],
+        },
+        tuple(expected),
+        index,
+    )
 
 
 class SourceTransport(Fake):
@@ -70,9 +76,7 @@ class SourceTransport(Fake):
     def request(self, method, url, **kwargs):
         if urlsplit(url).path == "/v1/documents/doc":
             assert method == "GET" and kwargs["stream"] and not kwargs["allow_redirects"]
-            assert kwargs["params"]["fields"] == (
-                "revisionId,tabs(tabProperties(tabId),childTabs,documentTab)"
-            )
+            assert kwargs["params"]["fields"] == ("revisionId,tabs(tabProperties(tabId),childTabs,documentTab)")
             assert kwargs["params"]["suggestionsViewMode"] == "SUGGESTIONS_INLINE"
             self.calls.append((method, url, kwargs))
             response = Response(self.source_data)
@@ -102,19 +106,43 @@ def test_untrusted_expected_data_fails_before_network():
     data, expected, _ = source()
     fake = SourceTransport(data)
     report = DocsReport.for_folder(fake, "folder", public_url="https://app.example")
-    for items in ((), (expected[0], expected[0]),
-                  (ExpectedReportRound("r", "0" * 64, URL1.replace("app.example", "evil"),
-                                       300, 10, 10 + length(URL1.replace("app.example", "evil"))),),
-                  (ExpectedReportRound("r", "0" * 64, URL1.replace(ARTIFACT, "d" * 22),
-                                       300, 10, 10 + length(URL1)),)):
+    for items in (
+        (),
+        (expected[0], expected[0]),
+        (
+            ExpectedReportRound(
+                "r",
+                "0" * 64,
+                URL1.replace("app.example", "evil"),
+                300,
+                10,
+                10 + length(URL1.replace("app.example", "evil")),
+            ),
+        ),
+        (ExpectedReportRound("r", "0" * 64, URL1.replace(ARTIFACT, "d" * 22), 300, 10, 10 + length(URL1)),),
+    ):
         with pytest.raises(ValueError):
             read_report_source(report, "doc", ARTIFACT, expected_rounds=items)
     assert not fake.calls
 
 
-@pytest.mark.parametrize("change", ["no_link", "swapped_link", "suggestion", "manual_text",
-                                    "bad_index", "table", "children", "header", "duplicate",
-                                    "missing_final_newline", "missing_round", "multiline"])
+@pytest.mark.parametrize(
+    "change",
+    [
+        "no_link",
+        "swapped_link",
+        "suggestion",
+        "manual_text",
+        "bad_index",
+        "table",
+        "children",
+        "header",
+        "duplicate",
+        "missing_final_newline",
+        "missing_round",
+        "multiline",
+    ],
+)
 def test_untrusted_or_unsupported_source_rejected(change):
     data, expected, _ = source()
     doc = data["tabs"][0]["documentTab"]
@@ -150,9 +178,11 @@ def test_untrusted_or_unsupported_source_rejected(change):
 
 
 def test_duplicate_round_in_doc_is_rejected_even_when_digest_matches():
-    pairs = [("round1", URL1, "Цель 😀", "Причина"),
-             ("round2", URL2, "Goal", "Not recorded"),
-             ("round1", URL1, "Цель 😀", "Причина")]
+    pairs = [
+        ("round1", URL1, "Цель 😀", "Причина"),
+        ("round2", URL2, "Goal", "Not recorded"),
+        ("round1", URL1, "Цель 😀", "Причина"),
+    ]
     data, expected, _ = source(pairs)
     with pytest.raises(ReportConflict):
         read(data, expected[:2])
@@ -167,8 +197,7 @@ def test_marker_recomputed_after_edit_still_requires_trusted_digest():
     old_goal = goal_run["content"]
     new_goal = old_goal.replace("Цель", "Идея")  # same UTF-16 length
     goal_run["content"] = new_goal
-    old_content = (f"Goal: Цель 😀\nVersion: {URL1}\nDecision: yes\n"
-                   "Reasons: Причина\nOpen items: none\n")
+    old_content = f"Goal: Цель 😀\nVersion: {URL1}\nDecision: yes\nReasons: Причина\nOpen items: none\n"
     digest = hashlib.sha256(old_content.replace("Цель", "Идея").encode()).hexdigest()
     header = elements[1]["paragraph"]["elements"][0]["textRun"]
     header["content"] = header["content"].replace(expected[0].digest, digest)
@@ -216,8 +245,7 @@ class AppendingTransport(SourceTransport):
                     run = {"content": part}
                     if current:
                         run["textStyle"] = {"link": {"url": current}}
-                    runs.append({"startIndex": index - length(part), "endIndex": index,
-                                 "textRun": run})
+                    runs.append({"startIndex": index - length(part), "endIndex": index, "textRun": run})
                     part = ""
                 part += char
                 current = link
@@ -226,12 +254,14 @@ class AppendingTransport(SourceTransport):
                 run = {"content": part}
                 if current:
                     run["textStyle"] = {"link": {"url": current}}
-                runs.append({"startIndex": index - length(part), "endIndex": index,
-                             "textRun": run})
-            elements.append({"startIndex": start, "endIndex": index,
-                             "paragraph": {"elements": runs, "paragraphStyle": {}}})
-        return {"revisionId": f"r{self.revision}", "tabs": [{"tabProperties": {"tabId": "tab"},
-                "documentTab": {"body": {"content": elements}}}]}
+                runs.append({"startIndex": index - length(part), "endIndex": index, "textRun": run})
+            elements.append(
+                {"startIndex": start, "endIndex": index, "paragraph": {"elements": runs, "paragraphStyle": {}}}
+            )
+        return {
+            "revisionId": f"r{self.revision}",
+            "tabs": [{"tabProperties": {"tabId": "tab"}, "documentTab": {"body": {"content": elements}}}],
+        }
 
     def request(self, method, url, **kwargs):
         path = urlsplit(url).path
@@ -265,8 +295,7 @@ class AppendingTransport(SourceTransport):
             self.responses.append(response)
             return response
         if path == "/v1/documents/doc:batchUpdate":
-            assert method == "POST" and kwargs["json"]["writeControl"] == {
-                "requiredRevisionId": f"r{self.revision}"}
+            assert method == "POST" and kwargs["json"]["writeControl"] == {"requiredRevisionId": f"r{self.revision}"}
             request = kwargs["json"]["requests"]
             insert = request[0]["insertText"]
             assert insert["location"] == {"index": length(self.text), "tabId": "tab"}
@@ -284,8 +313,9 @@ class AppendingTransport(SourceTransport):
 
 
 def expected_from_render(render):
-    return ExpectedReportRound(render.key, render.digest, render.version_url,
-                               render.framed_utf16_length, render.link_start, render.link_end)
+    return ExpectedReportRound(
+        render.key, render.digest, render.version_url, render.framed_utf16_length, render.link_start, render.link_end
+    )
 
 
 def test_actual_append_multiline_unicode_and_literal_markers_verify():
@@ -293,10 +323,17 @@ def test_actual_append_multiline_unicode_and_literal_markers_verify():
 
     fake = AppendingTransport()
     report = DocsReport.for_folder(fake, "folder", public_url="https://app.example")
-    rounds = [ReportRound("round1", URL1, "Первый 😀\nSecond [agent-artifacts-end:literal]",
-                          "First\nDecision: fake", "Reason\n[agent-artifacts-any]",
-                          "Open\n[agent-artifacts-end:round1]"),
-              ReportRound("round2", URL2, "Other\nGoal", "no\nchanged", "why\nwhy", "x\ny")]
+    rounds = [
+        ReportRound(
+            "round1",
+            URL1,
+            "Первый 😀\nSecond [agent-artifacts-end:literal]",
+            "First\nDecision: fake",
+            "Reason\n[agent-artifacts-any]",
+            "Open\n[agent-artifacts-end:round1]",
+        ),
+        ReportRound("round2", URL2, "Other\nGoal", "no\nchanged", "why\nwhy", "x\ny"),
+    ]
     expected = []
     for item in rounds:
         rendered = report.render_round(ARTIFACT, item)
@@ -320,15 +357,18 @@ def test_reordered_intact_rounds_are_rejected():
     assert data != reordered
 
 
-@pytest.mark.parametrize("style", [
-    {"strikethrough": True}, {"foregroundColor": {"color": {"rgbColor": {
-        "red": 1, "green": 1, "blue": 1}}}}, {"fontSize": {"magnitude": 0}},
-    {"backgroundColor": {"color": {"rgbColor": {"red": 0, "green": 0, "blue": 0}}}},
-])
+@pytest.mark.parametrize(
+    "style",
+    [
+        {"strikethrough": True},
+        {"foregroundColor": {"color": {"rgbColor": {"red": 1, "green": 1, "blue": 1}}}},
+        {"fontSize": {"magnitude": 0}},
+        {"backgroundColor": {"color": {"rgbColor": {"red": 0, "green": 0, "blue": 0}}}},
+    ],
+)
 def test_unsupported_semantic_text_styles_rejected(style):
     data, expected, _ = source()
-    data["tabs"][0]["documentTab"]["body"]["content"][4]["paragraph"]["elements"][0][
-        "textRun"]["textStyle"] = style
+    data["tabs"][0]["documentTab"]["body"]["content"][4]["paragraph"]["elements"][0]["textRun"]["textStyle"] = style
     with pytest.raises(ReportConflict):
         read(data, expected)
 
@@ -339,8 +379,7 @@ def test_supported_default_blue_link_style_and_hidden_style_rejection():
     for run in runs[1:3]:
         style = run["textRun"]["textStyle"]
         style["underline"] = True
-        style["foregroundColor"] = {"color": {"rgbColor": {
-            "red": 1 / 15, "green": 1 / 3, "blue": 0.8}}}
+        style["foregroundColor"] = {"color": {"rgbColor": {"red": 1 / 15, "green": 1 / 3, "blue": 0.8}}}
     assert read(data, expected).app_authored_only
     runs[1]["textRun"]["textStyle"]["foregroundColor"]["color"]["rgbColor"]["red"] = float("nan")
     with pytest.raises(ReportConflict):
@@ -354,8 +393,7 @@ def test_expected_span_cannot_split_surrogate():
     # The goal contains an astral symbol before the normal version span.
     text = "[agent-artifacts-round:round1:" + expected[0].digest + "]\nGoal: Цель "
     inside_emoji = length(text) + 1
-    tampered = replace(expected[0], link_start=inside_emoji,
-                       link_end=inside_emoji + length(URL1))
+    tampered = replace(expected[0], link_start=inside_emoji, link_end=inside_emoji + length(URL1))
     with pytest.raises(ReportConflict):
         read(data, (tampered, expected[1]))
 
@@ -374,16 +412,20 @@ def test_more_than_128_confirmed_rounds_one_version_are_verifiable():
     assert result.version_urls == frozenset({URL1})
     from agent_artifacts.report_compaction import CompactionRow, plan_compaction
 
-    candidate = plan_compaction(result, public_url="https://app.example", operation_key="close",
-                                summary="done", rows=(CompactionRow(URL1, "d", "r"),))
+    candidate = plan_compaction(
+        result,
+        public_url="https://app.example",
+        operation_key="close",
+        summary="done",
+        rows=(CompactionRow(URL1, "d", "r"),),
+    )
     assert candidate.document_id == "doc"
 
 
 def test_named_style_inherited_strikethrough_is_rejected():
     data, expected, _ = source()
     doc = data["tabs"][0]["documentTab"]
-    doc["namedStyles"] = {"styles": [{"namedStyleType": "NORMAL_TEXT",
-                                      "textStyle": {"strikethrough": True}}]}
+    doc["namedStyles"] = {"styles": [{"namedStyleType": "NORMAL_TEXT", "textStyle": {"strikethrough": True}}]}
     with pytest.raises(ReportConflict):
         read(data, expected)
     # The only accepted named-style baseline is absent or empty, not a real-provider claim.
@@ -399,11 +441,16 @@ def test_falsy_nonobject_named_styles_rejected(bad):
         read(data, expected)
 
 
-@pytest.mark.parametrize("location,bad", [
-    ("documentStyle", {"background": {"color": "black"}}), ("documentStyle", None),
-    ("sectionBreak", {"sectionStyle": {"columnProperties": [1]}}), ("sectionBreak", False),
-    ("sectionBreak", {"sectionStyle": []}),
-])
+@pytest.mark.parametrize(
+    "location,bad",
+    [
+        ("documentStyle", {"background": {"color": "black"}}),
+        ("documentStyle", None),
+        ("sectionBreak", {"sectionStyle": {"columnProperties": [1]}}),
+        ("sectionBreak", False),
+        ("sectionBreak", {"sectionStyle": []}),
+    ],
+)
 def test_unverified_document_and_section_style_rejected(location, bad):
     data, expected, _ = source()
     doc = data["tabs"][0]["documentTab"]

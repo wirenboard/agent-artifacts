@@ -1,3 +1,29 @@
+// Projects start folded: the square before a project's title shows its files
+// in place, the title opens the project. The open ones are kept for this tab,
+// so the reload after Delete or Undo keeps them open.
+(() => {
+  const key = "agent-artifacts:account-open-projects";
+  let open = [];
+  try { open = JSON.parse(sessionStorage.getItem(key) || "[]"); } catch { /* none kept */ }
+  if (!Array.isArray(open)) open = [];
+  for (const button of document.querySelectorAll("[data-project-fold]")) {
+    const project = button.closest(".account-project");
+    const id = button.dataset.projectFold;
+    const show = (on) => {
+      project.classList.toggle("open", on);
+      button.setAttribute("aria-expanded", String(on));
+    };
+    show(open.includes(id));
+    button.addEventListener("click", () => {
+      const on = !project.classList.contains("open");
+      show(on);
+      open = open.filter((x) => x !== id);
+      if (on) open.push(id);
+      try { sessionStorage.setItem(key, JSON.stringify(open)); } catch { /* this page only */ }
+    });
+  }
+})();
+
 // Enhance the account's existing Share and Delete forms. Without top-layer
 // support they stay in their rows; the menu adds no second submission path.
 (() => {

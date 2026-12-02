@@ -46,11 +46,18 @@ class ProjectScope:
         metadata = {
             "root": {"mimeType": FOLDER, "capabilities": {"canAddChildren": True, "canListChildren": True}},
             "blob": {"mimeType": "text/plain", "parents": [self.parent], "capabilities": {"canEdit": True}},
-            "project": {"mimeType": FOLDER, "parents": [self.parent_location], "capabilities": {
-                "canAddChildren": self.parent_writable},
-                "appProperties": {"agentArtifactsFolder": "p-" + ARTIFACT} if self.parent_managed else {}},
-            "doc": {"mimeType": DOC, "parents": [self.document_parent] + (["other"] if self.extra_document_parent else []),
-                    "appProperties": {"agentArtifactsReport": self.document_tag}, "capabilities": {"canEdit": True}},
+            "project": {
+                "mimeType": FOLDER,
+                "parents": [self.parent_location],
+                "capabilities": {"canAddChildren": self.parent_writable},
+                "appProperties": {"agentArtifactsFolder": "p-" + ARTIFACT} if self.parent_managed else {},
+            },
+            "doc": {
+                "mimeType": DOC,
+                "parents": [self.document_parent] + (["other"] if self.extra_document_parent else []),
+                "appProperties": {"agentArtifactsReport": self.document_tag},
+                "capabilities": {"canEdit": True},
+            },
         }
         if path.startswith("/drive/v3/files/"):
             assert method == "GET" and kwargs["params"]["supportsAllDrives"] == "true"
@@ -60,16 +67,24 @@ class ProjectScope:
         if path == "/drive/v3/files":
             self.calls.append((method, url, kwargs))
             if method == "POST":
-                assert kwargs["json"] == {"name": "Review report", "mimeType": DOC, "parents": ["project"],
-                                          "appProperties": {"agentArtifactsReport": ARTIFACT}}
+                assert kwargs["json"] == {
+                    "name": "Review report",
+                    "mimeType": DOC,
+                    "parents": ["project"],
+                    "appProperties": {"agentArtifactsReport": ARTIFACT},
+                }
                 return Response({"id": "doc"})
             assert method == "GET" and "'project' in parents" in kwargs["params"]["q"]
             assert kwargs["params"]["corpora"] == ("drive" if loc else "user")
             assert kwargs["params"].get("driveId") == loc.get("driveId")
             return Response({"files": [{"id": "doc"}]})
         result = super().request(method, url, **kwargs)
-        if (path == "/v1/documents/doc" and method == "GET" and self.native_defaults is not None
-                and kwargs["params"].get("suggestionsViewMode") == "SUGGESTIONS_INLINE"):
+        if (
+            path == "/v1/documents/doc"
+            and method == "GET"
+            and self.native_defaults is not None
+            and kwargs["params"].get("suggestionsViewMode") == "SUGGESTIONS_INLINE"
+        ):
             doc = result.data["tabs"][0]["documentTab"]
             doc.update(self.native_defaults)
             doc["body"]["content"][0]["sectionBreak"]["sectionStyle"] = {"columnSeparatorStyle": "NONE"}
@@ -81,17 +96,25 @@ class ProjectScope:
                 for row in table["tableRows"]:
                     row["tableRowStyle"] = {"minRowHeight": {"unit": "PT"}}
                     for cell in row["tableCells"]:
-                        cell["tableCellStyle"] = {"backgroundColor": {}, "contentAlignment": "TOP",
-                                                  "rowSpan": 1, "columnSpan": 1}
+                        cell["tableCellStyle"] = {
+                            "backgroundColor": {},
+                            "contentAlignment": "TOP",
+                            "rowSpan": 1,
+                            "columnSpan": 1,
+                        }
                         for side in ("Top", "Bottom", "Left", "Right"):
                             cell["tableCellStyle"]["padding" + side] = {"magnitude": 5, "unit": "PT"}
                         if self.change_cell_padding:
                             cell["tableCellStyle"]["paddingTop"]["magnitude"] = 7
                         for paragraph in cell["content"]:
                             paragraph["paragraph"]["paragraphStyle"] = {
-                                "direction": "LEFT_TO_RIGHT", "namedStyleType": "NORMAL_TEXT",
-                                "alignment": "START", "lineSpacing": 100, "spacingMode": "COLLAPSE_LISTS",
-                                "spaceAbove": {"unit": "PT"}, "spaceBelow": {"unit": "PT"},
+                                "direction": "LEFT_TO_RIGHT",
+                                "namedStyleType": "NORMAL_TEXT",
+                                "alignment": "START",
+                                "lineSpacing": 100,
+                                "spacingMode": "COLLAPSE_LISTS",
+                                "spaceAbove": {"unit": "PT"},
+                                "spaceBelow": {"unit": "PT"},
                                 "avoidWidowAndOrphan": False,
                             }
         return result
@@ -106,8 +129,11 @@ class ProjectAtomic(ProjectScope, AtomicDocs):
 
 
 def adapter(fake):
-    return DocsReport(DriveStorage(fake, "root", max_bytes=10_000, project_layout=True, folder_kind=fake.kind),
-                      public_url="https://app.example", artifact_file_id="blob")
+    return DocsReport(
+        DriveStorage(fake, "root", max_bytes=10_000, project_layout=True, folder_kind=fake.kind),
+        public_url="https://app.example",
+        artifact_file_id="blob",
+    )
 
 
 @pytest.mark.parametrize("kind", ["my-drive", "shared-drive"])
@@ -122,9 +148,15 @@ def test_create_and_find_private_report_in_the_artifacts_managed_folder(kind):
     assert not any("/permissions" in url for _, url, _ in fake.calls)
 
 
-@pytest.mark.parametrize(("attribute", "value"), [
-    ("parent", "root"), ("parent_location", "outside"), ("parent_managed", False), ("parent_writable", False),
-])
+@pytest.mark.parametrize(
+    ("attribute", "value"),
+    [
+        ("parent", "root"),
+        ("parent_location", "outside"),
+        ("parent_managed", False),
+        ("parent_writable", False),
+    ],
+)
 def test_managed_parent_is_required_before_creating_a_doc(attribute, value):
     fake = ProjectFake()
     setattr(fake, attribute, value)
@@ -133,10 +165,15 @@ def test_managed_parent_is_required_before_creating_a_doc(attribute, value):
     assert not any(method != "GET" for method, _, _ in fake.calls)
 
 
-@pytest.mark.parametrize(("attribute", "value"), [
-    ("document_parent", "root"), ("document_parent", "another-project"),
-    ("document_tag", "another-artifact"), ("extra_document_parent", True),
-])
+@pytest.mark.parametrize(
+    ("attribute", "value"),
+    [
+        ("document_parent", "root"),
+        ("document_parent", "another-project"),
+        ("document_tag", "another-artifact"),
+        ("extra_document_parent", True),
+    ],
+)
 def test_an_unrelated_doc_cannot_be_used_even_inside_the_same_drive(attribute, value):
     fake = ProjectFake()
     setattr(fake, attribute, value)
@@ -151,11 +188,23 @@ def test_an_unrelated_doc_cannot_be_used_even_inside_the_same_drive(attribute, v
 @pytest.mark.parametrize("kind", ["my-drive", "shared-drive"])
 def test_final_reasons_and_exact_versions_use_same_doc_with_read_only_recovery(kind):
     fake = ProjectAtomic(kind)
-    fake.native_defaults = {"documentStyle": {"marginTop": {"magnitude": 72, "unit": "PT"}},
-                            "namedStyles": {"styles": [{"namedStyleType": "NORMAL_TEXT", "paragraphStyle": {
-                                "alignment": "START", "lineSpacing": 115, "direction": "LEFT_TO_RIGHT",
-                                "namedStyleType": "NORMAL_TEXT", "avoidWidowAndOrphan": True,
-                            }}]}}
+    fake.native_defaults = {
+        "documentStyle": {"marginTop": {"magnitude": 72, "unit": "PT"}},
+        "namedStyles": {
+            "styles": [
+                {
+                    "namedStyleType": "NORMAL_TEXT",
+                    "paragraphStyle": {
+                        "alignment": "START",
+                        "lineSpacing": 115,
+                        "direction": "LEFT_TO_RIGHT",
+                        "namedStyleType": "NORMAL_TEXT",
+                        "avoidWidowAndOrphan": True,
+                    },
+                }
+            ]
+        },
+    }
     report = adapter(fake)
     presentation = capture_blank_presentation(report, "doc", ARTIFACT)
     assert len(presentation.digest) == 64 and all(call[0] == "GET" for call in fake.calls)
@@ -172,34 +221,70 @@ def test_final_reasons_and_exact_versions_use_same_doc_with_read_only_recovery(k
         capture_blank_presentation(report, "doc", ARTIFACT)
     with pytest.raises(ReportConflict):
         read_report_source(report, "doc", ARTIFACT, expected_rounds=tuple(expected))
-    assert read_report_source(report, "doc", ARTIFACT, expected_rounds=tuple(expected),
-                              presentation=presentation).version_urls == {row.version_url for row in ROWS}
+    assert read_report_source(
+        report, "doc", ARTIFACT, expected_rounds=tuple(expected), presentation=presentation
+    ).version_urls == {row.version_url for row in ROWS}
     fake.lose_response = True
     tabs = []
     with pytest.raises(CompactionUnresolved):
-        compact_report(report, "doc", ARTIFACT, expected_rounds=tuple(expected), operation_key="close1",
-                       summary=summary, rows=ROWS, before_write=tabs.append, presentation=presentation)
+        compact_report(
+            report,
+            "doc",
+            ARTIFACT,
+            expected_rounds=tuple(expected),
+            operation_key="close1",
+            summary=summary,
+            rows=ROWS,
+            before_write=tabs.append,
+            presentation=presentation,
+        )
     assert fake.compact_posts == 1 and len(tabs) == 1
     fake.calls.clear()
-    assert verify_compacted_report(report, "doc", ARTIFACT, tab_id=tabs[0], operation_key="close1",
-                                   summary=summary, rows=ROWS, presentation=presentation)
+    assert verify_compacted_report(
+        report,
+        "doc",
+        ARTIFACT,
+        tab_id=tabs[0],
+        operation_key="close1",
+        summary=summary,
+        rows=ROWS,
+        presentation=presentation,
+    )
     fake.change_cell_padding = True
     with pytest.raises(ReportConflict):
-        verify_compacted_report(report, "doc", ARTIFACT, tab_id=tabs[0], operation_key="close1",
-                                summary=summary, rows=ROWS, presentation=presentation)
+        verify_compacted_report(
+            report,
+            "doc",
+            ARTIFACT,
+            tab_id=tabs[0],
+            operation_key="close1",
+            summary=summary,
+            rows=ROWS,
+            presentation=presentation,
+        )
     fake.change_cell_padding = False
     fake.native_defaults["documentStyle"] = {"marginTop": {"magnitude": 8, "unit": "PT"}}
     with pytest.raises(ReportConflict):
-        verify_compacted_report(report, "doc", ARTIFACT, tab_id=tabs[0], operation_key="close1",
-                                summary=summary, rows=ROWS, presentation=presentation)
+        verify_compacted_report(
+            report,
+            "doc",
+            ARTIFACT,
+            tab_id=tabs[0],
+            operation_key="close1",
+            summary=summary,
+            rows=ROWS,
+            presentation=presentation,
+        )
     assert all(method == "GET" for method, _, _ in fake.calls) and fake.compact_posts == 1
 
 
 def test_unrecorded_choice_reason_is_not_invented():
     outcome = {"chosen": {"label": "Selected layout", "reason": None}, "alternatives": []}
     assert format_outcome(outcome) == "Chosen: Selected layout\nWhy: Not recorded"
-    for alternative in ({"label": "selected LAYOUT", "reason": "duplicate"},
-                        {"label": "next", "reason": "lines\nare not evidence"},
-                        {"label": "unknown", "reason": None, "approval": True}):
+    for alternative in (
+        {"label": "selected LAYOUT", "reason": "duplicate"},
+        {"label": "next", "reason": "lines\nare not evidence"},
+        {"label": "unknown", "reason": None, "approval": True},
+    ):
         with pytest.raises(ValueError):
             format_outcome(outcome | {"alternatives": [alternative]})
