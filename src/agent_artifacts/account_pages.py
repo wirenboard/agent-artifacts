@@ -17,6 +17,7 @@ from . import pages
 from .accounts import CLAIM_TTL, DEVICE_TTL, AccountFull, AgentNameUnavailable, ClaimPreview, ClaimUnavailable, Device
 from .api import error
 from .config import Config
+from .credentials import browser_agent_name
 from .google_oidc import GoogleIdentity
 from .store import ID_RE, NAME_RE, Store, hash_key
 from .trash import project_delete_scope
@@ -293,6 +294,8 @@ class AccountPages:
         claim_code: str | None = None,
         issued_name: str | None = None,
         setup: str | None = None,
+        name_value: str | None = None,
+        name_note: str | None = None,
     ) -> Response:
         def collect():
             now = self.store.clock()
@@ -345,6 +348,8 @@ class AccountPages:
             claim_code=claim_code,
             issued_name=issued_name,
             setup=setup,
+            name_value=name_value,
+            name_note=name_note,
             signed_in=True,
             copy=True,
             origin=self.origin,
@@ -416,23 +421,37 @@ class AccountPages:
         if not principal:
             return _redirect("/")
         as_json = request.headers.get("accept") == "application/json"
+        values = await _form(request, {"name", "purpose"}) or {}
+        purpose = values.get("purpose", "new")
+        # Create key's name is typed: spaces become hyphens. Issue new key
+        # posts a listed agent's name, an identifier, taken exactly.
+        typed = values.get("name", "")
+        name = browser_agent_name(typed) if purpose == "new" else typed.strip()
 
-        async def failed(message: str, status: int) -> Response:
+        async def failed(message: str, status: int, *, about_name: bool = False) -> Response:
+            # A refused name is the note under Create key's name field, which
+            # then shows the name as checked; the rest goes to the panel's
+            # status line, or above the page without the script.
+            about_name = about_name and purpose == "new"
             if as_json:
-                return JSONResponse({"message": message}, status_code=status, headers=_HEADERS)
+                body = {"message": message, **({"field": "name", "name": name} if about_name else {})}
+                return JSONResponse(body, status_code=status, headers=_HEADERS)
+            if about_name:
+                return await self._render_account(
+                    request, principal, status=status, setup_mode="new", name_value=name, name_note=message
+                )
             return await self._render_account(request, principal, status=status, notice=message, setup_mode="new")
 
-        values = await _form(request, {"name", "purpose"}) or {}
-        name = values.get("name", "").strip()
-        purpose = values.get("purpose", "new")
         if purpose not in ("new", "reissue") or not re.fullmatch(NAME_RE, name):
-            return await failed("Use 1 to 64 letters, numbers, dots, hyphens or underscores for the agent name.", 400)
+            return await failed(pages.AGENT_NAME_REFUSED, 400, about_name=True)
         try:
             key = await run_in_threadpool(
                 self.accounts.issue_agent_key, name, reissue=purpose == "reissue", **self._binding(request, principal)
             )
         except AgentNameUnavailable:
-            return await failed("This agent name is not available. Check Agent keys or choose another name.", 409)
+            return await failed(
+                "This agent name is not available. Check Agent keys or choose another name.", 409, about_name=True
+            )
         except AccountFull:
             return await failed("This account already has the maximum number of agents.", 409)
         if key is None:

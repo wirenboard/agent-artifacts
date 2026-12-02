@@ -618,6 +618,18 @@ project routes still work without signing in.
   Revoking stops one key without deleting its files, projects or account link.
   It does not sign anyone out. To replace a revoked key, use **Issue new key**.
   Admin keys remain managed by an admin.
+- **Create key** and **Connect agent** accept spaces in the name: the service
+  trims it and turns each run of whitespace, with the hyphens touching it,
+  into one hyphen ("Claude - Code Work" becomes `Claude-Code-Work`). Hyphens
+  without spaces, dots and underscores stay as typed (`a--b`), so a name that
+  already fits the agent name rule is unchanged. The rule then applies (Latin
+  letters, digits, `.`, `_` and `-`, 1 to 64 characters, not starting with
+  `.`); the key is issued and shown under that name. **Issue new key** takes
+  the listed agent's name exactly. The API, the CLI, admin calls and invites
+  take a name as it is and refuse spaces. The browser checks the rule before
+  sending (`pattern`). A refusal (`400`, or `409` for a taken name) is a note
+  under the name field that keeps the name as checked; the page's script
+  gets `{"message", "field": "name", "name"}`.
 - Without Google, **Account recovery** generates a separate, single-use code
   to save outside the current browser. Replacing it invalidates the previous
   code. **Use a recovery code** signs out all old browsers, cancels their
@@ -668,11 +680,12 @@ Without accounts these paths answer `404`.
   `409`. Its CSP allows form submission to the service and to the request's
   loopback origin only.
 - **Connect agent** checks the name like **Create key** (`400` or `409` on
-  the page; nothing goes to the helper). The code is 256 random bits, used
-  once, valid 2 minutes, and kept only as a hash in the service process; a
-  restart cancels pending codes. An account has at most 5 codes waiting;
-  another **Connect agent** then answers `503` on the page. No key exists
-  until the exchange.
+  the page; nothing goes to the helper). Every answer on this page, the
+  stale-page `409` and the `503` below included, is the note under the name
+  field. The code is 256 random bits, used once, valid 2 minutes, and kept
+  only as a hash in the service process; a restart cancels pending codes. An
+  account has at most 5 codes waiting; another **Connect agent** then answers
+  `503` on the page. No key exists until the exchange.
 - The exchange must repeat the `client_id` and `redirect_uri` and present the
   PKCE verifier; any mismatch uses the code up. In one transaction it creates
   the agent under the approved name, links it to the account and answers

@@ -97,7 +97,23 @@
   const result = setup.querySelector("[data-key-result]");
   const note = setup.querySelector("[data-key-status]");
   const secret = setup.querySelector("#setup");
+  const nameField = keyForm.elements.namedItem("name");
+  const nameNote = keyForm.querySelector("[data-name-note]");
   let issuing;
+
+  // A refused name is the note under the field, tied to it, and the field
+  // shows the name as the server checked it, as the page renders it without
+  // this script. The next attempt clears the note.
+  function refuseName(message) {
+    status(nameNote, message);
+    if (message) {
+      nameField.setAttribute("aria-describedby", nameNote.id);
+      nameField.setAttribute("aria-invalid", "true");
+    } else {
+      nameField.removeAttribute("aria-describedby");
+      nameField.removeAttribute("aria-invalid");
+    }
+  }
 
   function mode(selected) {
     for (const button of choices) button.setAttribute("aria-pressed", String(button.dataset.setupChoice === selected));
@@ -119,12 +135,21 @@
     const submit = keyForm.querySelector('button[type="submit"]');
     submit.disabled = true;
     for (const choice of choices) choice.disabled = true;
+    refuseName("");
     status(note, "Creating the key…");
     try {
       const { ok, data } = await post(keyForm, attempt.signal);
       if (issuing !== attempt) return;
       if (!ok) {
-        status(note, typeof data.message === "string" ? data.message : "Could not create the key.");
+        const message = typeof data.message === "string" ? data.message : "Could not create the key.";
+        if (data.field === "name") {
+          status(note, "");
+          if (typeof data.name === "string") nameField.value = data.name;
+          refuseName(message);
+          nameField.focus();
+        } else {
+          status(note, message);
+        }
         return;
       }
       if (typeof data.setup !== "string" || typeof data.name !== "string") throw new Error("Missing setup");

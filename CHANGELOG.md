@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.4.1] - 2026-12-02
+
+- **Create key** and **Connect an agent?** accept spaces in the agent name
+  and turn them, with any hyphens next to them, into one hyphen ("Claude -
+  Code Work" becomes `Claude-Code-Work`). The browser checks the name before
+  sending, and a refused name shows in a note under the field with what to
+  type instead, rather than above the page's text. The API, CLI, admin calls
+  and invites keep the name as it is.
+
 ## [0.4.0] - 2026-12-02
 
 - Your account looks like the rest of the service: projects and files use

@@ -709,6 +709,11 @@ body.commenting .fan-item[data-act="comment"] .fan-sq { color: var(--on-color); 
 .account-page h2.sec { margin: 24px 0 4px; }
 .account-layout > div > section:first-child > h2.sec { margin-top: 0; }
 .account-form input { margin: 4px 0 8px; max-width: 320px; }
+/* A field note: the server's answer about the field above it, as wide as the
+   field and 4 px under it (account-agent-name.html). A calm tinted plate in
+   the field's radius, not a second grey field nor the red error toast. */
+.field-note { max-width: 320px; margin: -4px 0 8px; padding: 8px 12px; color: var(--fg);
+  background: var(--tint); border-radius: 10px; font-size: 14px; line-height: 20px; }
 .account-code { white-space: nowrap; }
 .account-footer { margin-top: 24px; color: var(--muted); }
 .account-footer a { color: inherit; }
@@ -848,7 +853,7 @@ body.commenting .fan-item[data-act="comment"] .fan-sq { color: var(--on-color); 
 @media (max-width: 640px) {
   h1, .meta, button:not(.all-pill):not(.all-link), .pmeta, .strip-hint, .sec, .strip-text,
   .sheet .btn, .modal .btn, .toast .btn, .cap, .empty, .st, .dec, .ref,
-  .note, .nav .lbl, .msg .who, .msg .when,
+  .note, .nav .lbl, .msg .who, .msg .when, .field-note,
   .set-note, .set-label, .set-seg span, .toast-box, .banner, .join textarea {
     font-size: 15px;
   }

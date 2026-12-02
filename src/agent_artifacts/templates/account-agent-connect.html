@@ -1,12 +1,12 @@
 {% extends "base.html" %}
+{% from "account-agent-name.html" import agent_name_field %}
 {% block body %}
 <main class="join account-page">
   <h1>Connect an agent?</h1>
-  {% if notice %}<p role="status">{{ notice }}</p>{% endif %}
   <p>An agent on your computer asks for its own key to {% if email %}<strong>{{ email }}</strong>{% else %}this account{% endif %}. Connect it only if you started this from your agent just now.</p>
   <form method="post" action="/account/agents/connect" class="account-form">
-    <label for="agent-name">Agent name</label>
-    <input id="agent-name" type="text" name="name" value="{{ name }}" maxlength="64" autocomplete="off" spellcheck="false" required{% if notice %} autofocus{% endif %}>
+    {# One field and one action: every answer of the server is the field's note. #}
+    {{ agent_name_field(name, note=notice, invalid=name_invalid) }}
     <input type="hidden" name="proof" value="{{ proof }}">
     <button type="submit" class="btn pri">Connect agent</button>
   </form>
