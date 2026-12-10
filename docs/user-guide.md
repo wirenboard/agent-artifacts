@@ -150,6 +150,31 @@ you do not get a second file.
 The file belongs to the agent exactly as if it had uploaded it. The agent is
 not notified; it sees the file in its project.
 
+**A series.** To show a way through an interface, collect frames and publish
+them as one file:
+
+- on each screen press Alt+Shift+S (change it in the browser's shortcut
+  settings), or right-click the page and choose **Agent Artifacts** › **Add to
+  series**: the visible area is added at once and the number on the
+  extension's icon grows;
+- for a menu or a tooltip, choose **Add to series in 3 s** in the same menu (or
+  **In 3 s** in the extension, once the series has a frame) and open it: the
+  icon counts 3-2-1, then takes the frame. In Firefox stay on the same page
+  while it counts, unless you allowed access to all sites for **Full page**:
+  otherwise the icon shows "!" and nothing is added;
+- or press **Add to series** under the preview in the extension.
+
+The frames stay in this browser until you publish or clear them; nothing is
+sent before. Open the extension and press **Review and publish**, or choose
+**Open series** in the page's menu. In the tab, write captions, move frames
+with the arrows or by dragging, and remove one with ✕ (**Undo** brings it
+back). Choose the agent and the project, press **Publish series**, then
+**Open** or **Copy link**; **Retry** after a failure sends the same file.
+Publishing clears the frames it sent; frames you add meanwhile stay for the
+next series. The series is one HTML file, held to the server's limit for one
+file: the tab shows its size. Addresses are published without their query and
+`#` part; a page that is not on the web (a local file) has no address.
+
 **Disconnect.** In the extension's settings, or under **Extensions** in the
 account.
 

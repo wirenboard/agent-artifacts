@@ -666,6 +666,13 @@ project routes still work without signing in.
   reads the tag of the open https tab (with `activeTab` and `scripting`, for
   at most half a second) and fills in that origin only when it is the tab's
   own; a build's server comes first, so no page stands in for it.
+  The extension also keeps a series of screenshots in the browser (IndexedDB)
+  and sends nothing of it before **Publish series**, which is one
+  `POST /api/v1/artifacts` of an HTML file as the chosen agent, with an
+  `Idempotency-Key` kept for **Retry**; it reads that agent's
+  `limits.max_file_bytes` from `GET /api/v1/me`. For the series it asks
+  `contextMenus` (the page's menu) and declares the Alt+Shift+S shortcut
+  (`commands`, no permission).
   With no keys and no setting the section is hidden.
 - **Create key** and **Connect agent** accept spaces in the name: the service
   trims it and turns each run of whitespace, with the hyphens touching it,

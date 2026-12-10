@@ -218,7 +218,7 @@ async function tabOrder(p) {
       await shoot(p, 'capture-no-project', label);
       await p.locator('#agent').selectOption(claudeName);
       await p.waitForFunction(() => document.querySelectorAll('#project option').length === 2);
-      assert.deepEqual(await tabOrder(p), ['Settings', 'Visible area', 'agent', 'project', 'title', 'Publish']);
+      assert.deepEqual(await tabOrder(p), ['Settings', 'Visible area', 'Add to series', 'agent', 'project', 'title', 'Publish']);
 
       // Firefox, stubbed: without access to all sites Full page says it asks once, and a refusal keeps Visible area.
       const ff = await popup({server: base.origin, key, refresh: key, last: {agent: claudeName}}, () => {
@@ -376,6 +376,30 @@ async function tabOrder(p) {
       await shoot(p, 'settings-connected', label);
     }
     await p.close();
+
+    // A Retry in another minute is the same request: the file name is made once, with the key. The clock
+    // here moves a minute on each new Date(); a name made again would be refused (409).
+    {
+      const r = await popup({server: base.origin, key: await connectExtension(), last: {agent: codexName}}, () => {
+        const Real = Date; let calls = 0;
+        globalThis.Date = class extends Real { constructor(...a) { super(...(a.length ? a : [Real.now() + 61000 * calls++])); } static now() { return Real.now(); } };
+      });
+      await r.locator('img[alt="Screenshot preview"]').waitFor();
+      const sent = [];
+      await ctx.route(at('/api/v1/artifacts'), async route => {
+        if (route.request().method() !== 'POST') return route.continue();
+        sent.push(route.request().postDataBuffer().toString('latin1').match(/filename="([^"]*)"/)[1]);
+        if (sent.length === 1) { await route.fetch(); return route.abort('failed'); }
+        return route.continue();
+      });
+      await r.getByRole('button', {name: 'Publish', exact: true}).click();
+      await r.getByRole('button', {name: 'Retry', exact: true}).click();
+      await r.getByRole('heading', {name: 'Published', exact: true}).waitFor();
+      await ctx.unroute(at('/api/v1/artifacts'));
+      assert.equal(sent.length, 2);
+      assert.equal(sent[0], sent[1], 'Retry sends the same file name');
+      await r.close();
+    }
 
     // Publishing: the busy state while the upload is on its way.
     p = await popup({server: base.origin, key: await connectExtension(), last: {agent: codexName}});

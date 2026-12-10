@@ -1,6 +1,8 @@
 import base64
 import importlib.util
 import json
+import re
+import zipfile
 from pathlib import Path
 
 import pytest
@@ -21,6 +23,26 @@ def test_the_default_build_keeps_the_pinned_ids_and_no_server(tmp_path):
     assert firefox["browser_specific_settings"]["gecko"]["id"] == "screenshots@agent-artifacts"
     for browser in ("chrome", "firefox"):
         assert build.PRESET in (tmp_path / browser / "popup.js").read_text()
+
+
+def test_the_build_holds_the_series(tmp_path):
+    """Every page's scripts are in the package; Firefox's event page loads the series store first
+    (Chrome's worker imports it), and the series asks only for the page's context menu."""
+    zips = build.build(dist=tmp_path)
+    chrome, firefox = manifests(tmp_path)
+    assert firefox["background"] == {"scripts": ["series.js", "background.js"]}
+    assert chrome["background"] == {"service_worker": "background.js"}
+    assert 'importScripts("series.js")' in (tmp_path / "chrome/background.js").read_text()
+    for manifest in (chrome, firefox):
+        assert manifest["permissions"] == ["activeTab", "storage", "identity", "scripting", "contextMenus"]
+        assert manifest["commands"]["add-frame"]["suggested_key"] == {"default": "Alt+Shift+S"}
+    for browser, archive in zip(("chrome", "firefox"), zips, strict=True):
+        folder = tmp_path / browser
+        for page in ("popup.html", "series.html"):
+            for script in re.findall(r'(?:src|href)="([^"]+)"', (folder / page).read_text()):
+                assert (folder / script).is_file(), f"{browser}/{page} needs {script}"
+        with zipfile.ZipFile(archive) as z:
+            assert {"series.html", "series.js", "series-tab.js", "series.css", "server.js"} <= set(z.namelist())
 
 
 def test_a_build_of_your_own_has_its_ids_and_server(tmp_path):

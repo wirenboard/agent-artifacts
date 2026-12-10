@@ -1,6 +1,7 @@
 # Browser extension: screenshot series and prototypes
 
-Status: wireframes accepted for implementation on 2026-12-10; not built yet.
+Status: wireframes accepted for implementation on 2026-12-10; slices 1 (limits)
+and 2 (the series) built, 3–5 not yet.
 Builds on the [browser extension](browser-extension.md).
 
 A person walks through an interface in their own browser and sends it for

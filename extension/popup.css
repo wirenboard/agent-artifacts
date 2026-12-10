@@ -7,28 +7,28 @@ body { display: block; height: auto; width: 360px; max-width: 100%; }
 .pop .cap { margin: 6px 0 0; }
 .pop .join h1 { font-size: 18px; margin: 0 0 8px; }
 .pop .join p { margin: 0 0 10px; }
-.pop .account-form input, .pop select { max-width: none; }
-.pop .account-form > label, .pop .fld > label { display: block; font-weight: 600; font-size: 15px; }
-.pop select { display: block; width: 100%; height: 40px; margin: 2px 0 6px; padding: 10px 12px; color: var(--fg); background: var(--field);
+:is(.pop, .side) .account-form input, :is(.pop, .side) select { max-width: none; }
+:is(.pop, .side) .account-form > label, :is(.pop, .side) .fld > label { display: block; font-weight: 600; font-size: 15px; }
+:is(.pop, .side) select { display: block; width: 100%; height: 40px; margin: 2px 0 6px; padding: 10px 12px; color: var(--fg); background: var(--field);
   border: 0; border-radius: 10px; font: inherit; font-size: 16px; line-height: 20px; outline: none; transition: box-shadow .15s, background .15s; }
-.pop select:focus, .pop .account-form input:focus { background: var(--bg); box-shadow: 0 0 0 1px var(--hair), 0 0 0 4px var(--tint-2); }
-.pop select:disabled, .pop input:disabled { opacity: .5; }
-.pop .field-note { max-width: none; margin: -4px 0 8px; }
+:is(.pop, .side) select:focus, :is(.pop, .side) .account-form input:focus { background: var(--bg); box-shadow: 0 0 0 1px var(--hair), 0 0 0 4px var(--tint-2); }
+:is(.pop, .side) select:disabled, :is(.pop, .side) input:disabled { opacity: .5; }
+:is(.pop, .side) .field-note { max-width: none; margin: -4px 0 8px; }
 .pop .head { display: flex; align-items: center; gap: 8px; }
 .pop .head h1 { flex: 1; min-width: 0; margin: 0; }
 .pop .head .btn { padding: 0; }
-.pop .acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
-.pop .acts .btn.pri { flex: 1 1 auto; }
-.pop .pub-error { margin: 4px 0 8px; color: var(--red); font-size: 15px; line-height: 20px; }
+:is(.pop, .side) .acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+:is(.pop, .side) .acts .btn.pri { flex: 1 1 auto; }
+:is(.pop, .side) .pub-error { margin: 4px 0 8px; color: var(--red); font-size: 15px; line-height: 20px; }
 .pop .toast { position: fixed; z-index: 5; left: 8px; right: 8px; bottom: 8px; }
 .pop .toast.static { position: static; margin: 0 0 12px; justify-content: flex-start; }
 .pop .toast.static .toast-box { max-width: none; width: 100%; }
-.pop .linkrow { margin: 4px 0 8px; }
-.pop .linkrow input { margin: 0; }
+:is(.pop, .side) .linkrow { margin: 4px 0 8px; }
+:is(.pop, .side) .linkrow input { margin: 0; }
 .pop .account-access li { padding: 8px 0; }
 .pop .st { white-space: normal; }
-.pop a.btn { text-decoration: none; color: inherit; }
-.pop a.btn.pri { color: var(--on-color); }
+:is(.pop, .side) a.btn { text-decoration: none; color: inherit; }
+:is(.pop, .side) a.btn.pri { color: var(--on-color); }
 .pop .account-page a:not(.btn), .win .account-page a:not(.btn) { color: var(--blue); }
 .seg .opt:disabled { opacity: .4; cursor: not-allowed; }
 .shot { margin: 8px 0 10px; border: 1px solid var(--hair); border-radius: 10px; overflow: hidden; background: var(--surface); }
@@ -41,5 +41,11 @@ body { display: block; height: auto; width: 360px; max-width: 100%; }
 .shot .pg i.s { width: 60%; }
 .shot .pg.vis { height: 84px; overflow: hidden; align-content: start; }
 .shot .pg.full { height: 420px; }
-.pop .linkrow input { display: block; width: 100%; min-height: 40px; padding: 10px 12px; color: var(--fg); background: var(--field);
+:is(.pop, .side) .linkrow input { display: block; width: 100%; min-height: 40px; padding: 10px 12px; color: var(--fg); background: var(--field);
   border: 0; border-radius: 10px; font: inherit; font-size: 16px; line-height: 20px; text-overflow: ellipsis; }
+/* The series: thumbnails in a row that scrolls sideways, the number on each. */
+.pop .series-start { margin: -2px 0 10px; }
+.pop .thumbs { display: flex; gap: 6px; margin: 8px 0 4px; padding: 0 0 6px; overflow-x: auto; list-style: none; }
+.pop .thumbs li { position: relative; flex: none; width: 72px; height: 48px; border: 1px solid var(--hair); border-radius: 6px; overflow: hidden; background: var(--surface); }
+.pop .thumbs img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: top; }
+.pop .thumbs span { position: absolute; left: 3px; top: 3px; min-width: 16px; padding: 0 4px; border-radius: 8px; color: var(--on-color); background: var(--ink); font-size: 11px; line-height: 16px; text-align: center; }

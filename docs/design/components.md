@@ -631,7 +631,8 @@ square with white viewfinder corners and the agent star from the
 Views, one at a time: **Connect to a server** (the Server field and
 **Connect**), **Connecting…**, **This server has no accounts**, **Connect
 again** (access revoked), **Settings** (server, **Disconnect**), **Publish
-screenshot** and **Published** (the link, **Open**, **Copy link**).
+screenshot**, **Published** (the link, **Open**, **Copy link**) and, while a
+series has frames, **Series · N frames**.
 
 On **Publish screenshot**, the [segmented control](#segmented-control)
 **Visible area** / **Full page** sits above a short preview, then **Agent**,
@@ -641,4 +642,80 @@ extension has access to all sites, the caption says that **Full page** asks for
 it once; the first **Full page** asks the browser, and a refusal keeps
 **Visible area**. A failure is one red
 (`--red`) line in place of the answer, and **Retry** replaces **Publish**; the
-picture and the choices stay.
+picture and the choices stay. Under the preview a plain **Add to series**
+starts a series with that visible area.
+
+**Series · N frames** (the settings button on the right) shows the frames as
+72 × 48 thumbnails in a row that scrolls sideways, each with its number on
+`--ink`; then plain **Add frame** and **In 3 s** (`aria-label` "Add frame in 3
+seconds", which closes the popup so the page is free for a menu), the primary
+**Review and publish** across the width, 16 px below them so the hit areas do
+not meet, and the caption "Kept in this browser until published. N frames ·
+SIZE", the published file's estimated size. A frame added by the shortcut or
+the menu shows at once.
+
+The toolbar badge counts the frames in `--fg` of the light theme and turns
+`--blue` for 0.4 s when one is added. **In 3 s** counts 3-2-1 on it in
+`--blue`; "!" in `--red` for 1.5 s says nothing was added (a page the browser
+does not capture, or 100 frames). The same three items, **Add to series**,
+**Add to series in 3 s** and **Open series**, are in the page's context menu
+under **Agent Artifacts**; Alt+Shift+S adds a frame.
+
+## Browser extension series tab
+
+The extension's own page (`series.html`), opened by **Review and publish** or
+**Open series**. The [header](#header) says "Series" with "N frames · SIZE ·
+kept in this browser until published" under it and stays on top. Below, a
+1180 px column: the frames on the left and a 320 px panel on the right that
+stays in view; below 760 px one column with the panel first, as it is in the
+page and in the Tab order. Both parts are zoomed by Text size like the account
+pages (`.account-page`).
+
+Each frame: a row with its number (28 px circle, `--surface`, 14/600), the
+caption in the [plain field](#text-fields) ("Caption (optional)", `aria-label`
+"Caption of frame N"), and plain buttons 38 px wide with the `down` icon (up is
+the same icon turned), `down` and `close`: "Move frame N up", "Move frame N
+down", "Remove frame N". The first frame's up and the last frame's down are
+disabled; after a move, focus stays on the moved frame's arrow. When the column
+is too narrow for both, the buttons go under the caption, at the right. Then
+the picture, full width with a `--hair` border and radius 10, which can be
+dragged onto another frame: a 3 px `--blue` line shows whether it lands before
+or after. Under it the tab's title and address as published, 14 `--muted`;
+under the last frame the hint "Drag a frame to reorder. Captions show above
+each frame on the published page." A caption is saved 0.3 s after typing stops,
+and when the field is left.
+
+The panel: **Title** (the first page's title to begin with), **Agent**,
+**Project** with its field note, the primary **Publish series** across the
+width, the size line ("N frames · SIZE of LIMIT", `.cap`) and a plain **Clear
+series**. Over the server's file limit the size line starts with "Over the
+LIMIT limit for one file: remove frames to publish." in `--red` and **Publish
+series** is disabled. A failure on the way is the popup's red line, and
+**Retry** replaces **Publish series** until the series or a choice changes; a refusal that a Retry would only repeat
+(the agent's space or the server full, the agent or the project gone) is the
+red line with its own next step and no **Retry**. While publishing, the frames
+cannot be moved, captioned or removed, and an **Undo** still on screen goes.
+✕ and **Clear series** act at once, with the [toast](#toast)'s **Undo**
+("Frame N removed", "Series cleared · N frames"). After ✕ focus goes to the
+next frame's ✕, or the previous one's, and to **Undo** when none is left; after
+**Clear series** to **Undo**; after **Undo** to the frame's ✕ or to **Clear
+series**, and to the "Series" heading when **Undo** leaves with focus on it.
+Without a connection the panel says to open the extension from the toolbar and
+connect; the series is kept. A connection made, ended or moved to another server
+in another window shows at once.
+
+**Published** stands alone in the middle (at most 420 px): the agent and the
+project, the link, **Open** and **Copy link**, and "The agent was not notified.
+It sees the file in its project. The series was cleared from this browser:
+frames you add start a new one." Publishing removes only the frames it sent:
+frames added meanwhile stay, under the frames' column, with the form below
+**Published** (after a `--hair` line; **Open** is then plain, so **Publish
+series** is the one primary) and "The published frames were cleared from this browser; N
+frames added while publishing stay for a new series."; the next frame added
+replaces **Published** with the form. With no frames the page says "No frames
+yet" and names the shortcut and the menus.
+
+The published file is the person's, not the service's interface: its title,
+"N frames · DATE", then each frame under "Frame N" or "N. Caption" with the
+title and address (13, muted), the picture with a hairline border, radius 8,
+and a recorded press as a 28 px ring in `--dot-red`.

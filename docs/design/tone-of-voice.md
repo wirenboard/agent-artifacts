@@ -102,6 +102,7 @@ image", "“Send”", "on the page".
 | Workspace notes and outcome | "Review notes update pending.", "Review finished. The outcome is pending.", "Read review notes" |
 | Dialogs | "Share", "Settings", "What should we call you?" |
 | Project page header | "3 files · kept until deleted" |
+| Extension series | "Series · 3 frames" in the popup; "3 frames · 1.3 MB · kept in this browser until published" under "Series" in its tab |
 | Project row's dot (title, `aria-label`) | "Needs you" (the file needs you) |
 | Viewer header | "12.3 KB · expires Nov 24, 2026 at 10:00 UTC+03:00" (device time zone) |
 | Invite deadline | "This invite works once, until Nov 24, 2026 at 10:00 UTC+03:00." (device time zone) |
@@ -128,7 +129,8 @@ screen.
 
 Say what is missing and give a next step when there is one. Use "No comments
 yet", "Use Add comment to start.", "Nobody has commented yet."
-or "No files yet".
+or "No files yet". The extension's series tab says "No frames yet" and names
+the shortcut and the menus that add one.
 For a spot on the file use "Tap a spot to comment." or "Click a spot to
 comment." according to the pointer, not the screen width.
 
@@ -148,6 +150,8 @@ previous state. The table shows feedback already in the product:
 | Account project deleted | Deleted 1 project, 10 files · Product launch + Undo |
 | New draft dropped with text in it | Draft discarded + Undo |
 | Accept all | Accepted 2, approved 1 + Undo |
+| Frame removed from a series | Frame 2 removed + Undo |
+| Series cleared | Series cleared · 3 frames + Undo |
 | Finish review | Review sent to the agent / Review published |
 | Long press on the floating ≡ | Commenting on / Commenting off |
 | Copy in Share | Link copied. (in the dialog) |
@@ -184,6 +188,12 @@ What happened, then what to do; a full stop after each sentence.
 | New file did not load after a terminal refusal | Could not load the new file. Try again. |
 | Temporary failure opening an update | Continue showing the file while the viewer retries silently. |
 | Copy failed | Could not copy: select the link above and copy it. |
+| Series not published | Could not publish the series. Check the connection and try again. + Retry (also for a 5xx); Could not publish the series. Wait a minute and try again. + Retry (429) |
+| Series refused | Could not publish the series. + This agent's space is full: delete some of its files and try again. / The server is out of space. Ask its administrator. / This agent cannot publish now. Choose another agent. / The project is no longer available. Choose another project. / Try again. (no Retry) |
+| Series moved to another server meanwhile | Could not publish the series. The extension was connected to another server meanwhile. Check the choices and try again. |
+| Series over the file limit | Over the 25.0 MB limit for one file: remove frames to publish. (the size line); The series is 26.1 MB, over the 25.0 MB limit for one file. Remove frames and try again. (the file once built); The series is over the server's limit for one file. Remove frames and try again. (413) |
+| Undo over 100 frames | A series holds at most 100 frames: 1 frame not brought back. |
+| Series frame not taken | A series holds at most 100 frames. / Could not capture this page. Open a normal web page and try again. |
 | Expired link (page) | This link has expired or never existed. |
 | Used invite (page) | This invite was used, has expired or never existed. Ask for a new one. |
 | Name taken (page) | This name is already taken. Ask for a new invite. |
@@ -200,6 +210,7 @@ Name validation uses only known responses internally to reopen name entry.
 | drafts | 1 draft / 2 drafts |
 | replies | 1 reply / 2 replies |
 | files | 1 file / 2 files |
+| frames | 1 frame / 2 frames; "Series · N frames" in the popup |
 | need you | "N need you" for every N |
 | in progress | "N in progress" |
 | list position | "N of M" |
