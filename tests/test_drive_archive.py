@@ -103,7 +103,7 @@ def test_archive_native_report_and_exact_old_bytes_recover_offline(report_env, t
     before = transport.calls.copy()
     for item, expected in ((first, b"old bytes"), (second, b"new bytes")):
         dest = tmp_path / (version(item) + ".txt")
-        args = ["extract-version", "--archive", str(folder), "--version", version(item), "--output", str(dest)]
+        args = ["extract-version", "--archive", str(folder), f"--version={version(item)}", "--output", str(dest)]
         assert main(args) == 0 and dest.read_bytes() == expected and main(args) == 1
         assert stat.S_IMODE(dest.stat().st_mode) == 0o600
     with ZipFile(folder / "report.docx") as document:

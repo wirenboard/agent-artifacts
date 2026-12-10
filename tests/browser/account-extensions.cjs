@@ -1,7 +1,7 @@
 // Disposable HTTPS loopback fixture only (agent-connect-fixture.py): FIXTURE_JSON, CHROME,
 // NODE_PATH; optional SHOTS directory and WIDTHS (default 320,1280). Start the fixture with and
 // without AA_EXTENSION_URL=https://get.example/ext and set EXTENSION_URL to the same value (or leave
-// it unset) to check both states of the link and of the hidden section.
+// it unset) to check both states of Set up the extension and of the hidden section.
 // Google is simulated; no real account is used.
 // Plays the extension: sign-in at /oauth/authorize with its Chrome redirect address (the
 // request to that address is answered here), the code exchange, then /account.
@@ -95,19 +95,29 @@ async function connect(ctx, p, label, scale) {
         const getLink = p.getByRole('link', {name: 'Get the extension', exact: true});
         const section = p.locator('section[aria-labelledby="account-extensions"]');
         await section.getByRole('heading', {name: 'Extensions', exact: true}).waitFor();
+        const setup = p.locator('#extension-setup');
         if (link) {
+          // Set up the extension follows the list, folded while an extension is connected.
+          assert.equal(await setup.evaluate(d => d.open), false, 'folded with an extension connected');
+          assert(await setup.evaluate(el => el.getBoundingClientRect().top > el.closest('section').querySelector('ul > li').getBoundingClientRect().bottom), 'the steps follow the list');
+          await setup.locator('summary').focus(); // by keyboard: a mouse click would drop the focus ring checked below
+          await p.keyboard.press('Enter');
+          assert.equal(await setup.evaluate(d => d.open), true, 'Enter on the summary opens the steps');
           assert.equal(await getLink.getAttribute('href'), link);
           assert.equal(await getLink.getAttribute('target'), '_blank');
           assert.match(await getLink.getAttribute('rel'), /noopener/);
-          assert(await getLink.evaluate(el => el.getBoundingClientRect().top > el.closest('section').querySelector('li').getBoundingClientRect().bottom), 'the link follows the list');
-        } else assert.equal(await getLink.count(), 0);
+          assert.equal(await p.locator('#extension-server').inputValue(), base.host);
+          await p.getByRole('button', {name: 'Copy server', exact: true}).waitFor();
+          await setup.locator('summary').focus();
+          await p.keyboard.press('Enter'); // folded again for the row checks and the screenshot
+        } else assert.equal(await setup.count(), 0);
         assert.match(await section.locator('.account-item').innerText(), /^Agent Artifacts for Chrome\s+Connected /);
         const order = await p.evaluate(() => [...document.querySelectorAll('h2.sec')].map(h => h.textContent.trim()));
         assert(order.indexOf('Agent keys') + 1 === order.indexOf('Extensions'), order.join());
         await shot(p, `account-${label}`);
         const disconnect = p.getByRole('button', {name: 'Disconnect Agent Artifacts for Chrome', exact: true});
         await rowButton(disconnect, scale);
-        const rowBox = await section.locator('li').evaluate(el => {
+        const rowBox = await section.locator('ul > li').evaluate(el => {
           const r = el.getBoundingClientRect(), b = el.querySelector('button').getBoundingClientRect();
           return b.right <= r.right + 1 && innerWidth >= document.documentElement.scrollWidth;
         });
@@ -125,7 +135,8 @@ async function connect(ctx, p, label, scale) {
         });
         assert(Math.abs(place.center - place.width / 2) < 2 && place.bottom <= place.heading, JSON.stringify(place));
         if (link) {
-          assert.equal(await section.locator('p.empty').innerText(), 'No extensions connected. Get the extension');
+          assert.equal(await section.locator('p.empty').innerText(), 'No extensions connected.');
+          assert.equal(await setup.evaluate(d => d.open), true, 'open with no extension connected');
           assert.equal(await getLink.getAttribute('href'), link);
         } else assert.equal(await section.count(), 0);
         assert.equal(await p.getByRole('button', {name: /^Disconnect/}).count(), 0);

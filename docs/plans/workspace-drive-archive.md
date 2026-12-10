@@ -54,9 +54,12 @@ into a new protected local file:
 python -m agent_artifacts.drive_archive verify \
   --archive /private/archive/artifact-copy --backup /private/snapshot/meta.sqlite
 python -m agent_artifacts.drive_archive extract-version \
-  --archive /private/archive/artifact-copy --version EXACT_VERSION_ID \
+  --archive /private/archive/artifact-copy --version=EXACT_VERSION_ID \
   --output /private/restore/recovered.bin
 ```
+
+Write `--version=ID` with `=`: a version ID may start with `-`, and
+`--version -abc` reads it as another option.
 
 `verify` without `--backup` checks the manifest and files but not their match
 to a SQLite copy. Compare a known digest when doing a restore drill. Open

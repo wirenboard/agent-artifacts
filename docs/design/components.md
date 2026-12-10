@@ -586,10 +586,17 @@ Chrome" (or "Firefox") in 16 px text, "Connected Dec 2, 15:05" muted under it
 and **Disconnect** at the right, read as "Disconnect Agent Artifacts for
 Chrome". It acts at once, without a confirmation, and the top-centred toast
 (without Undo, 2.6 s) says "Extension disconnected." With none, the section
-shows "No extensions connected." The link **Get the extension** (the page's
-plain link, opening in a new tab) follows the list or that line when the
-installation sets `AA_EXTENSION_URL`; with neither keys nor the setting the
-section is not shown.
+shows "No extensions connected." When the installation sets
+`AA_EXTENSION_URL`, **Set up the extension** follows the list or that line: a
+fold like **Add an agent**, open while no extension is connected and folded
+otherwise. Inside, an ordered list of three steps in the 16 px text, not rows
+(no hairline, no row height): **Get the extension** (the page's plain link,
+opening in a new tab) "for Chrome or Firefox", with how to install it in a
+muted 13 px caption; "Open it from the browser toolbar, enter this server and
+press Connect." over the Share dialog's link row (a read-only 40 px field with
+this server, **Copy** at the right, its check mark after a copy), read as
+"Copy server"; "Sign in if asked and press Connect extension."
+With neither keys nor the setting the section is not shown.
 
 Confirm **Revoke key** because the old credential cannot be restored. After
 revocation offer **Issue new key** without changing the files or projects.

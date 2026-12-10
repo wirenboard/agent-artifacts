@@ -196,10 +196,12 @@ def test_account_lists_extensions_and_disconnect_revokes_at_once(tmp_path, monke
         google_login(browser, "subject", "/account")
         empty = browser.get("/account")
         assert "Extensions" not in empty.text and "Get the extension" not in empty.text  # nothing to act on
+        assert "Set up the extension" not in empty.text
         key = connect_extension(browser, helper, CHROME).json()["access_token"]
         firefox = connect_extension(browser, helper, FIREFOX).json()["access_token"]
         page = browser.get("/account")
         assert "Agent Artifacts for Chrome" in page.text and "Agent Artifacts for Firefox" in page.text
+        assert "Set up the extension" not in page.text and "Get the extension" not in page.text  # no AA_EXTENSION_URL
         assert page.text.index("Agent keys") < page.text.index("Extensions") < page.text.index("Devices")
         assert "No extensions connected" not in page.text and key not in page.text
         assert re.search(r"Connected <time datetime=\"[^\"]+\" data-version-time>", page.text)
@@ -243,10 +245,18 @@ def test_extension_link_shows_with_and_without_keys(tmp_path, monkeypatch):
     with TestClient(app, base_url=BASE) as browser, TestClient(app, base_url=BASE) as helper:
         google_login(browser, "subject", "/account")
         page = browser.get("/account")
-        assert "No extensions connected. " + LINK in page.text
+        assert "No extensions connected." in page.text
+        # The setup steps: open while none is connected, the link, and this server to enter in the extension.
+        assert '<details class="account-details" id="extension-setup" open>' in page.text
+        assert page.text.index("No extensions connected.") < page.text.index(LINK)
+        server = BASE.removeprefix("https://")
+        field = 'id="extension-server" type="text" readonly autocomplete="off" spellcheck="false"'
+        assert f'{field} aria-label="Server" value="{server}"' in page.text
+        assert 'data-copy="extension-server" aria-label="Copy server"' in page.text
         connect_extension(browser, helper, CHROME)
         page = browser.get("/account")
         assert "Agent Artifacts for Chrome" in page.text and "No extensions connected" not in page.text
+        assert '<details class="account-details" id="extension-setup">' in page.text  # folded once one is connected
         assert page.text.index("</ul>", page.text.index("account-extensions")) < page.text.index(LINK)
 
 

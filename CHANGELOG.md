@@ -1,5 +1,36 @@
 # Changelog
 
+## [0.8.2] - 2026-12-10
+
+- The extension's **Connect** works again in Chrome before 120: 0.8.1 checked
+  the address with a call those versions lack. A `*` in the server's host is
+  now refused with the same note instead of failing silently.
+- `drive_archive extract-version` takes the version as `--version=ID`, since
+  an ID may start with `-`.
+
+## [0.8.1] - 2026-12-10
+
+- The extension's **Connect** refuses an address it cannot use, such as
+  `host:abc`, with the same note as any other bad address instead of doing
+  nothing, and takes the scheme in any case.
+- The server in **Set up the extension** is the public URL's host whatever
+  the case of its scheme.
+- The agent skill says a screenshot belongs to the agent chosen in the
+  extension, so another agent's CLI cannot see it, and adds the publish step
+  and a direct link to the release page.
+
+## [0.8.0] - 2026-12-10
+
+- With `AA_EXTENSION_URL` set, **Extensions** in the account shows **Set up
+  the extension**: the download link with how to install it in Chrome and
+  Firefox, this server with **Copy** to enter in the extension, and the
+  sign-in. It is open while no extension is connected and folded after.
+- The extension's **Connect** sends the address its field shows: after
+  **Disconnect** or an interrupted attempt it no longer asks to type the
+  server again. The extension has its own icon, and Firefox asks for access
+  to all sites on the first **Full page**.
+- The agent skill explains how people set up the extension.
+
 ## [0.7.0] - 2026-12-08
 
 - A browser extension for Chrome and Firefox publishes a screenshot of the
