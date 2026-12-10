@@ -7,6 +7,6 @@
   "action": {"default_title": "Publish screenshot", "default_popup": "popup.html",
              "default_icon": {"16": "icons/icon-16.png", "32": "icons/icon-32.png"}},
   "background": {"service_worker": "background.js"},
-  "permissions": ["activeTab", "storage", "identity"],
+  "permissions": ["activeTab", "storage", "identity", "scripting"],
   "optional_host_permissions": ["https://*/*", "http://localhost/*", "http://127.0.0.1/*"]
 }

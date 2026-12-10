@@ -65,13 +65,14 @@ Each slice is a separate reviewed pull request.
 4. **The extension.** Done in #206.
    - A new `extension/` folder: one Manifest V3 source for both browsers, with a
      background worker for sign-in and the popup from the wireframes.
-   - Permissions: `activeTab`, `storage`, `identity`, plus host access to the
+   - Permissions: `activeTab`, `storage`, `identity`, `scripting` (reads the
+     account page's server tag, see `contract.md`), plus host access to the
      configured server, asked when the address changes (optional host
-     permissions, requested on Connect or Save). The Firefox package also has
-     `scripting`, which measures the page for Full page, and optional access
+     permissions, requested on Connect or Save). In Firefox `scripting` also
+     measures the page for Full page, and the package has optional access
      to all sites (`<all_urls>`), asked on the first Full page: Firefox gives
-     `tabs.captureTab` only with it. Chrome has no Full page and asks for
-     neither. Firefox needs 140 or later (the
+     `tabs.captureTab` only with it. Chrome has no Full page and no access
+     to all sites. Firefox needs 140 or later (the
      data-collection declaration AMO requires).
    - A server without accounts is recognised by `GET /oauth/authorize` without
      parameters: `404` there, `400` on a server with accounts.

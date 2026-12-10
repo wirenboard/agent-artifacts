@@ -258,8 +258,9 @@ that first signed it, so the fork's build needs IDs of its own, and the server m
 2. Set the repository variables: `EXTENSION_FIREFOX_ID`, an add-on ID such as
    `screenshots@example.org`; `EXTENSION_CHROME_KEY`, the public key that fixes the Chrome ID,
    from `openssl genrsa 2048 | openssl rsa -pubout -outform DER | openssl base64 -A` (an unpacked
-   extension needs only the public key); and `EXTENSION_SERVER`, your server's origin, which the
-   popup then shows on first run so people only press **Connect**.
+   extension needs only the public key); and, if you like, `EXTENSION_SERVER`, your server's origin, which the
+   popup then shows on first run. Without it the popup fills in the server when opened on
+   the account page; with it, the address is in the published package.
 3. `python3 extension/build.py` with the same values (`--firefox-id`, `--chrome-key`, `--server`,
    or the variables above) prints the build's two IDs: set them as `AA_EXTENSION_IDS` on the
    server, and `AA_EXTENSION_URL` to the fork's latest release.

@@ -6,7 +6,9 @@
     browser's zoom. -#}
 <meta name="viewport" content="width=device-width, initial-scale=1, {% if (viewer or history_view) and kind.pin %}maximum-scale=1, user-scalable=no, {% endif %}interactive-widget=resizes-content">
 <title>{{ title }}</title>
-{% if viewer or project or history_view %}<link rel="stylesheet" href="{{ static['pin.css'] }}">
+{# The account page names this server for the browser extension, which fills it in when opened here. -#}
+{% if account_dashboard and origin %}<meta name="agent-artifacts-server" content="{{ origin }}">
+{% endif %}{% if viewer or project or history_view %}<link rel="stylesheet" href="{{ static['pin.css'] }}">
 {% endif %}
 <link rel="stylesheet" href="{{ static['site.css'] }}">
 <script src="{{ static['theme.js'] }}"></script>

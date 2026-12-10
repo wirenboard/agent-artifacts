@@ -128,9 +128,10 @@ same steps show this server's address with **Copy**, for **Connect** below.
   Developer mode and press **Load unpacked**.
 - Firefox 140 or later: open the signed `.xpi` from the same release.
 
-**Connect.** Open the extension, type the server address (`https://` is added
-if you leave it out) and press **Connect**; an extension built for your server
-shows its address already. Allow access to the server when the
+**Connect.** Open the extension from the toolbar on your account page: before
+it has a server, it fills in this server's address. On another page, type the
+address (`https://` is added if you leave it out); an extension built for your
+server shows its address already. Press **Connect** and allow access to the server when the
 browser asks. In the window that opens, sign in if asked and press **Connect
 extension** on **Connect the extension?**.
 

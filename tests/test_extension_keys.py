@@ -257,6 +257,13 @@ def test_extension_link_shows_with_and_without_keys(tmp_path, monkeypatch):
         field = 'id="extension-server" type="text" readonly autocomplete="off" spellcheck="false"'
         assert f'{field} aria-label="Server" value="{server}"' in page.text
         assert 'data-copy="extension-server" aria-label="Copy server"' in page.text
+        # The extension opened on this page fills in this server from the meta tag; other pages carry none.
+        assert f'<meta name="agent-artifacts-server" content="{BASE}">' in page.text
+        assert "it fills in this server" in page.text
+        assert "agent-artifacts-server" not in browser.get("/account/agents/connect").text
+        with TestClient(app, base_url=BASE) as stranger:
+            sign_in = stranger.get("/")
+            assert "Sign in" in sign_in.text and "agent-artifacts-server" not in sign_in.text
         connect_extension(browser, helper, CHROME)
         page = browser.get("/account")
         assert "Agent Artifacts for Chrome" in page.text and "No extensions connected" not in page.text

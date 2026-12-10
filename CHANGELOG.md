@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.9.1] - 2026-12-10
+
+- Opened from the toolbar on the account page before it has a server, the
+  browser extension fills in that server, so a build of your own no longer
+  needs `--server` and its package names no server. The account page names its
+  origin in a meta tag; the popup takes it only from the https tab it was
+  opened on and only for that tab's own origin, and a build's server comes
+  first. The Chrome package now has the `scripting` permission too, which shows
+  no install warning.
+
 ## [0.9.0] - 2026-12-10
 
 - A fork can ship the browser extension as its own build. `extension/build.py`

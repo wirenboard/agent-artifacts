@@ -7,7 +7,8 @@ popup looks like the service. The Firefox folder is what `web-ext sign` signs in
 
 A build of your own, signed with your own addons.mozilla.org account, needs its own IDs:
 --firefox-id is the add-on ID, --chrome-key the base64 public key that fixes the Chrome ID.
---server fills in the popup's server field on first run, so people only press Connect. Each
+--server fills in the popup's server field on first run, so people only press Connect;
+without it the popup fills in the server of an account page it is opened on. Each
 option also comes from EXTENSION_SERVER, EXTENSION_FIREFOX_ID and EXTENSION_CHROME_KEY. The IDs
 of the build are printed: the server lists them in AA_EXTENSION_IDS.
 """
@@ -74,9 +75,8 @@ def manifest(browser: str, version: str, firefox_id: str, chrome_key: str) -> di
     if browser == "chrome":
         data["key"] = chrome_key
     else:
-        # Firefox runs the background as an event page and needs scripting to measure a page.
+        # Firefox runs the background as an event page.
         data["background"] = {"scripts": ["background.js"]}
-        data["permissions"] = [*data["permissions"], "scripting"]
         # tabs.captureTab needs access to all sites in Firefox; asked on the first Full page.
         data["optional_host_permissions"] = [*data["optional_host_permissions"], "<all_urls>"]
         data["browser_specific_settings"] = {
