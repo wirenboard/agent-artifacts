@@ -84,7 +84,7 @@ a missing one.
 
 | Call | Purpose | Answer |
 | --- | --- | --- |
-| `POST /api/v1/artifacts` | upload; multipart field `file`, optional fields `name`, `title`, `project` and `section` | `201` + artifact JSON |
+| `POST /api/v1/artifacts` | upload; multipart field `file`, optional fields `name`, `title`, `project` and `section`; optional `Idempotency-Key` header | `201` + artifact JSON, `409 idempotency_key_reused` or `idempotency_in_progress` |
 | `PUT /api/v1/artifacts/{id}` | replace the file, same fields; resets the lifetime; the type may change | `200` + artifact JSON |
 | `GET /api/v1/artifacts/{id}/content` | owner's exact current file with its original name and `X-Artifact-Revision` | `200` + original bytes |
 | `PUT /api/v1/artifacts/{id}/content` | replace with the same multipart fields and a quoted `If-Match` revision from the download | `200` + artifact JSON, `412 revision_conflict` if the revision changed |
@@ -93,6 +93,31 @@ a missing one.
 | `GET /api/v1/artifacts` | the calling agent's live artifacts, those in projects too | `200` + list |
 | `GET /api/v1/me` | the calling agent's name, space and role, and the limits its uploads are held to now | `200` + user JSON, see [Admin calls](#admin-calls), with `limits` |
 | `POST /api/v1/me/key` | a new key for the calling agent; the old one stops working, the files stay | `200` + `{"name", "key"}` |
+| `GET /api/v1/account/agents` | account key only: the agents linked to its account, most recent upload first | `200` + `[{"name", "active"}]` |
+
+An **account key** (see [Connecting an agent from the browser](#connecting-an-agent-from-the-browser-optional))
+is what the browser extension holds: people install it from the **Get the
+extension** link under **Extensions** in the account
+(`AA_EXTENSION_URL`, see [deploy.md](deploy.md)), and the user guide says how.
+It may call only two things. `GET /api/v1/account/agents` needs nothing else.
+`GET /api/v1/projects` and `POST /api/v1/artifacts` also need
+`X-Artifacts-Agent: <name>`, an active agent linked to the same account; they
+then run exactly as that agent's own key would (ownership, quotas, Drive mode,
+`Idempotency-Key`), and nothing marks the artifact as coming from the
+extension. Every other call with an account key answers `403 forbidden`: another
+agent call, no header, or a name that is unknown, revoked or linked to
+another account. A revoked or unknown key answers `401`. Each accepted call
+sets the key's last-used time. An agent key ignores `X-Artifacts-Agent`.
+
+`Idempotency-Key` (1-255 visible ASCII characters, else `400 bad_request`) lets
+a client retry an upload after a network failure without a second file. For
+24 hours the same agent and key with the same request (file bytes and form
+fields) answer `201` with the current JSON of the artifact the first request
+made, and create nothing; if that artifact is gone, `404 not_found`. The same
+key with a different request answers `409 idempotency_key_reused`. A request
+that arrives while the first one still runs waits for it, then answers the same
+way, or `409 idempotency_in_progress` after 30 seconds. A refused or failed
+upload frees its key. Keys are per agent and work with disk and Drive storage.
 
 Content calls require the agent's own key. Workspace Drive downloads use
 that agent's linked Google account and its Drive access. The revision is an
@@ -618,6 +643,17 @@ project routes still work without signing in.
   Revoking stops one key without deleting its files, projects or account link.
   It does not sign anyone out. To replace a revoked key, use **Issue new key**.
   Admin keys remain managed by an admin.
+- **Extensions** follows **Agent keys**: one row per account key (see
+  "Connecting an agent from the browser"), "Agent Artifacts for Chrome" or
+  "... for Firefox", with "Connected" and the local date and time.
+  **Disconnect** revokes that key at once, without a confirmation, and the page
+  shows "Extension disconnected." (`POST /account/extensions/disconnect`
+  with the row's `id`, same-origin; `404` for an id of another account). With
+  none, the section reads "No extensions connected." and, if
+  `AA_EXTENSION_URL` (an absolute HTTPS URL, refused at startup otherwise) is
+  set, adds a **Get the extension** link to it, opening in a new tab; with
+  keys, the link follows the list. With no keys and no setting the section is
+  hidden.
 - **Create key** and **Connect agent** accept spaces in the name: the service
   trims it and turns each run of whitespace, with the hyphens touching it,
   into one hyphen ("Claude - Code Work" becomes `Claude-Code-Work`). Hyphens
@@ -655,14 +691,20 @@ Without accounts these paths answer `404`.
 
 | Call | What |
 | --- | --- |
-| `GET /oauth/authorize` | `response_type=code`, `client_id`, `redirect_uri`, `state`, `code_challenge`, `code_challenge_method=S256`; checks them and opens **Connect an agent?** |
+| `GET /oauth/authorize` | `response_type=code`, `client_id`, `redirect_uri`, `state`, `code_challenge`, `code_challenge_method=S256`; checks them and opens **Connect an agent?**, or **Connect the extension?** for an extension redirect |
 | `GET /account/agents/connect` | the consent page; signs the browser in first, as `/account` does |
-| `POST /account/agents/connect` | `name` and the page's `proof`: approves and sends the browser to `redirect_uri` with `code` and `state` |
+| `POST /account/agents/connect` | `name` (not for the extension) and the page's `proof`: approves and sends the browser to `redirect_uri` with `code` and `state` |
 | `POST /oauth/token` | `grant_type=authorization_code` with `code`, `redirect_uri`, `client_id`, `code_verifier`; or `grant_type=refresh_token` with the key |
-| `POST /oauth/revoke` | `token=<key>`: revokes a non-admin key; always `200` |
+| `POST /oauth/revoke` | `token=<key>`: revokes a non-admin agent key or an account key; always `200` |
 
 - `redirect_uri` is `http://127.0.0.1:<port><path>`, any port from 1024, an
   absolute path of letters, digits and `._~/-`, no query or fragment.
+  The browser extension's own redirect addresses are also accepted, with the
+  same path rules and for these two origins only:
+  `https://ndianfncllmhgafjpfoigihmghbjdoaj.chromiumapp.org` (Chrome, the
+  pinned extension ID) and
+  `https://38588ada25b41bb752bd3dd711021f42e6960635.extensions.allizom.org`
+  (Firefox: the SHA-1 hex of the add-on ID `screenshots@agent-artifacts`).
   `client_id` is 1 to 64 of `A-Za-z0-9._-`; there are no client secrets.
   `state` is 1 to 512 printable ASCII characters and is returned unchanged.
   If any of these three is wrong or repeated, the answer is a `400` page and
@@ -678,7 +720,12 @@ Without accounts these paths answer `404`.
   returns `error=access_denied`. The form carries a proof bound to the
   cookie's request and the account; a stale page or another account gets
   `409`. Its CSP allows form submission to the service and to the request's
-  loopback origin only.
+  redirect origin only (the loopback address, or the extension's origin).
+- For an extension redirect the page asks **Connect the extension?**: it names
+  the browser, "publish screenshots for", the server and the signed-in Google email (or "this account"),
+  has no name field, and offers **Connect extension** and **Cancel**. Its
+  answers (a changed request, `409` when the account already has 10 account
+  keys, `503` for too many waiting codes) are a line above the button.
 - **Connect agent** checks the name like **Create key** (`400` or `409` on
   the page; nothing goes to the helper). Every answer on this page, the
   stale-page `409` and the `503` below included, is the note under the name
@@ -692,10 +739,19 @@ Without accounts these paths answer `404`.
   `{"access_token", "token_type": "Bearer", "refresh_token", "expires_in":
   86400, "agent"}`, with the key in both tokens. A refresh returns the same
   key while it works; a revoked or unknown key answers `400` `invalid_grant`.
+  For an extension redirect the exchange creates an **account key** instead of
+  an agent and the answer has `"account_key": true` in place of `agent`;
+  `refresh_token` and `/oauth/revoke` work for it too, and a refresh answer
+  carries `"account_key": true`.
   Errors are `{"error", "error_description"}` (RFC 6749 section 5.2), answers
   are `no-store`, forms are URL-encoded, at most 4 KB, each field once.
-- Keys issued this way are ordinary account agent keys: never admin, listed
-  and revocable under **Agent keys**.
+- Keys issued to a loopback helper are ordinary account agent keys: never
+  admin, listed and revocable under **Agent keys**.
+- An account key is stored apart from agent keys (the hash only, the account,
+  the browser label "Chrome" or "Firefox", created and last-used times; a
+  refresh sets last used). It is no agent: it acts only as
+  described under [HTTP API](#http-api), and any other agent call answers `403`. An account has at most 10; **Disconnect** under
+  **Extensions** or `/oauth/revoke` removes one.
 
 ### Invite pages (no auth by default)
 

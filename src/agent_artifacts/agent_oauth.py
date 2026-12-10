@@ -26,7 +26,7 @@ import secrets
 import threading
 from collections.abc import Callable
 from dataclasses import dataclass
-from urllib.parse import parse_qsl, urlencode
+from urllib.parse import parse_qsl, urlencode, urlparse
 
 from starlette.concurrency import run_in_threadpool
 from starlette.requests import Request
@@ -35,7 +35,7 @@ from starlette.routing import Route
 
 from . import pages
 from .account_pages import AccountPages, Principal
-from .accounts import AccountFull, AgentNameUnavailable
+from .accounts import MAX_ACCOUNT_KEYS, AccountFull, AgentNameUnavailable
 from .credentials import browser_agent_name
 from .store import NAME_RE, Store
 
@@ -52,7 +52,17 @@ MAX_CODES_PER_ACCOUNT = 5
 _TOKEN_FORM_LIMIT = 4096
 
 _CLIENT_ID = re.compile(r"[A-Za-z0-9._-]{1,64}")
-_LOOPBACK = re.compile(r"http://127\.0\.0\.1:([0-9]{4,5})(/[A-Za-z0-9._~/-]{0,200})")
+_PATH = r"/[A-Za-z0-9._~/-]{0,200}"
+_LOOPBACK = re.compile(rf"(http://127\.0\.0\.1:([0-9]{{4,5}}))({_PATH})")
+_EXTENSION = re.compile(rf"(https://[a-z0-9.]{{1,80}})({_PATH})")
+# The extension's own redirect origins, for its pinned IDs only (Firefox derives
+# its host from the add-on ID), and the browser label of each.
+EXTENSIONS = {
+    "https://ndianfncllmhgafjpfoigihmghbjdoaj.chromiumapp.org": "Chrome",
+    "https://"
+    + hashlib.sha1(b"screenshots@agent-artifacts", usedforsecurity=False).hexdigest()
+    + ".extensions.allizom.org": "Firefox",
+}
 _STATE = re.compile(r"[\x21-\x7e]{1,512}")
 _CHALLENGE = re.compile(r"[A-Za-z0-9_-]{43}")  # base64url SHA-256, no padding
 _VERIFIER = re.compile(r"[A-Za-z0-9._~-]{43,128}")  # RFC 7636 section 4.1
@@ -63,12 +73,15 @@ INVALID_LINK = "This sign-in link is not valid. Start again from your agent."
 EXPIRED = "This connection request has expired. Start again from your agent."
 
 
-def loopback_redirect(value: str | None) -> tuple[str, int] | None:
-    """(redirect URI, port) for a loopback IPv4 redirect URI, else None."""
-    match = _LOOPBACK.fullmatch(value) if value else None
-    if not match or not 1024 <= int(match[1]) <= 65535 or match[1].startswith("0"):
+def redirect_target(value: str | None) -> tuple[str, str | None] | None:
+    """(origin, browser) of an accepted redirect URI, else None. The browser is
+    "Chrome" or "Firefox" for the extension and None for a loopback helper."""
+    if not value:
         return None
-    return match[0], int(match[1])
+    if match := _LOOPBACK.fullmatch(value):
+        return (match[1], None) if 1024 <= int(match[2]) <= 65535 and not match[2].startswith("0") else None
+    match = _EXTENSION.fullmatch(value)
+    return (match[1], EXTENSIONS[match[1]]) if match and match[1] in EXTENSIONS else None
 
 
 def _s256(verifier: str) -> str:
@@ -90,10 +103,14 @@ class AuthorizationRequest:
     expires_at: float
 
     @property
-    def port(self) -> int:
-        found = loopback_redirect(self.redirect_uri)
+    def target(self) -> tuple[str, str | None]:
+        found = redirect_target(self.redirect_uri)
         assert found
-        return found[1]
+        return found
+
+    @property
+    def browser(self) -> str | None:
+        return self.target[1]
 
     def encode(self) -> str:
         raw = json.dumps(
@@ -133,7 +150,7 @@ class AuthorizationRequest:
                 )
             )
             and _CLIENT_ID.fullmatch(request.client_id)
-            and loopback_redirect(request.redirect_uri)
+            and redirect_target(request.redirect_uri)
             and _STATE.fullmatch(request.state)
             and _CHALLENGE.fullmatch(request.challenge)
             and re.fullmatch(r"[A-Za-z0-9_-]{43}", request.nonce)
@@ -154,6 +171,7 @@ class Grant:
     redirect_uri: str
     challenge: str
     expires_at: float
+    browser: str | None = None  # an account key for this browser's extension, not an agent
 
 
 class Codes:
@@ -243,7 +261,7 @@ class AgentOAuth:
         if not (
             client_id
             and _CLIENT_ID.fullmatch(client_id)
-            and loopback_redirect(redirect)
+            and redirect_target(redirect)
             and state
             and _STATE.fullmatch(state)
         ):
@@ -297,11 +315,14 @@ class AgentOAuth:
     ) -> Response:
         """The consent page; a notice is the note under the name field, and
         name_invalid marks the name it shows as refused."""
-        if name is None:
+        origin, browser = pending.target
+        if name is None and not browser:
             name = await run_in_threadpool(self.store.accounts.suggested_agent_name)
         return pages.agent_connect_page(
             status,
-            loopback=f"http://127.0.0.1:{pending.port}",
+            origin=origin,
+            browser=browser,
+            server=urlparse(self.accounts.origin).netloc,
             name=name,
             notice=notice,
             name_invalid=name_invalid,
@@ -322,6 +343,8 @@ class AgentOAuth:
             return pages.message(410, EXPIRED)
         if request.method in ("GET", "HEAD"):
             return await self._consent_page(principal, pending)
+        if pending.browser:
+            return await self._approve_extension(request, principal, pending)
         values = await self.accounts.form(request, {"name", "proof"}) or {}
         name = browser_agent_name(values.get("name", ""))
         if not hmac.compare_digest(values.get("proof", ""), pending.proof(principal.account_id)):
@@ -356,6 +379,22 @@ class AgentOAuth:
                 status=409,
                 notice="This account already has the maximum number of agents.",
             )
+        return await self._issue_code(principal, pending, name)
+
+    async def _approve_extension(
+        self, request: Request, principal: Principal, pending: AuthorizationRequest
+    ) -> Response:
+        values = await self.accounts.form(request, {"proof"}) or {}
+        notice = None
+        if not hmac.compare_digest(values.get("proof", ""), pending.proof(principal.account_id)):
+            notice = "This request changed. Check it again."
+        elif len(await run_in_threadpool(self.store.accounts.account_keys, principal.account_id)) >= MAX_ACCOUNT_KEYS:
+            notice = "This account already has the maximum number of extensions."
+        if notice:
+            return await self._consent_page(principal, pending, status=409, notice=notice)
+        return await self._issue_code(principal, pending, "")
+
+    async def _issue_code(self, principal: Principal, pending: AuthorizationRequest, name: str) -> Response:
         code = self.codes.issue(
             Grant(
                 principal.account_id,
@@ -364,13 +403,14 @@ class AgentOAuth:
                 pending.redirect_uri,
                 pending.challenge,
                 self.store.clock() + CODE_TTL,
+                pending.browser,
             )
         )
         if code is None:
             return await self._consent_page(
                 principal,
                 pending,
-                name=name,
+                name=name or None,
                 status=503,
                 notice="Too many connections are waiting. Try again in a minute.",
             )
@@ -394,18 +434,16 @@ class AgentOAuth:
         if grant_type == "refresh_token":
             key = form.get("refresh_token", "")
             name = await run_in_threadpool(self.store.agent_for_key, key) if 0 < len(key) <= 512 else None
-            if name is None:
+            who = {"agent": name} if name else {}
+            if not who and 0 < len(key) <= 512 and await run_in_threadpool(self.store.accounts.use_account_key, key):
+                who = {"account_key": True}
+            if not who:
                 return _oauth_error(
                     "invalid_grant",
-                    "the key was revoked or does not exist; connect the agent again",
+                    "the key was revoked or does not exist; connect again",
                 )
             return JSONResponse(
-                {
-                    "access_token": key,
-                    "token_type": "Bearer",
-                    "expires_in": TOKEN_EXPIRES_IN,
-                    "agent": name,
-                },
+                {"access_token": key, "token_type": "Bearer", "expires_in": TOKEN_EXPIRES_IN, **who},
                 headers=_HEADERS,
             )
         return _oauth_error("unsupported_grant_type", "use authorization_code or refresh_token")
@@ -422,20 +460,20 @@ class AgentOAuth:
             or not hmac.compare_digest(_s256(verifier), grant.challenge)
         ):
             return _oauth_error("invalid_grant", "the code is invalid, expired or already used")
+        accounts = self.store.accounts
         try:
-            key = await run_in_threadpool(self.store.accounts.create_consented_agent, grant.account_id, grant.name)
+            if grant.browser:
+                key = await run_in_threadpool(accounts.create_account_key, grant.account_id, grant.browser)
+                who = {"account_key": True}
+            else:
+                key = await run_in_threadpool(accounts.create_consented_agent, grant.account_id, grant.name)
+                who = {"agent": grant.name}
         except AgentNameUnavailable:
             return _oauth_error("invalid_grant", "the agent name is no longer available; connect again")
         except AccountFull:
-            return _oauth_error("invalid_grant", "the account already has the maximum number of agents")
+            return _oauth_error("invalid_grant", "the account already has the maximum number of keys")
         return JSONResponse(
-            {
-                "access_token": key,
-                "token_type": "Bearer",
-                "refresh_token": key,
-                "expires_in": TOKEN_EXPIRES_IN,
-                "agent": grant.name,
-            },
+            {"access_token": key, "token_type": "Bearer", "refresh_token": key, "expires_in": TOKEN_EXPIRES_IN, **who},
             headers=_HEADERS,
         )
 

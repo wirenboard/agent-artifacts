@@ -2,6 +2,16 @@
 {% from "account-agent-name.html" import agent_name_field %}
 {% block body %}
 <main class="join account-page">
+  {% if browser %}
+  <h1>Connect the extension?</h1>
+  <p>The Agent Artifacts extension in {{ browser }} asks to publish screenshots for {% if email %}<strong>{{ email }}</strong>{% else %}this account{% endif %} on {{ server }}. You choose the agent each time you publish. Connect it only if you started this from the extension just now.</p>
+  {% if notice %}<p role="status">{{ notice }}</p>{% endif %}
+  <form method="post" action="/account/agents/connect" class="account-form">
+    <input type="hidden" name="proof" value="{{ proof }}">
+    <button type="submit" class="btn pri">Connect extension</button>
+  </form>
+  <p>The extension gets its own key, not an agent’s key. You can disconnect it under Extensions in your account.</p>
+  {% else %}
   <h1>Connect an agent?</h1>
   <p>An agent on your computer asks for its own key to {% if email %}<strong>{{ email }}</strong>{% else %}this account{% endif %}. Connect it only if you started this from your agent just now.</p>
   <form method="post" action="/account/agents/connect" class="account-form">
@@ -11,6 +21,7 @@
     <button type="submit" class="btn pri">Connect agent</button>
   </form>
   <p>The key goes to the agent directly and is not shown here. You can revoke it under Agent keys in your account.</p>
+  {% endif %}
   <p><a href="{{ cancel }}">Cancel</a></p>
 </main>
 {% endblock %}

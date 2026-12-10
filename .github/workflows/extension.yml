@@ -1,0 +1,38 @@
+name: Extension
+
+# A release tag builds the browser extension and attaches both packages to the tag's
+# GitHub release. The Firefox package is signed by addons.mozilla.org (unlisted); a failed
+# signing fails the job and nothing unsigned is attached.
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - run: python3 extension/build.py
+      - name: The tag matches the version
+        run: |
+          version=$(ls extension/dist/agent-artifacts-chrome-*.zip | sed -E 's/.*chrome-(.*)\.zip/\1/')
+          test "$GITHUB_REF_NAME" = "v$version"
+      - name: Sign the Firefox package
+        env:
+          AMO_JWT_ISSUER: ${{ secrets.AMO_JWT_ISSUER }}
+          AMO_JWT_SECRET: ${{ secrets.AMO_JWT_SECRET }}
+        run: |
+          npx --yes web-ext@10.9.0 sign --channel unlisted --source-dir extension/dist/firefox \
+            --artifacts-dir extension/dist/signed --api-key "$AMO_JWT_ISSUER" --api-secret "$AMO_JWT_SECRET"
+          version=${GITHUB_REF_NAME#v}
+          mv extension/dist/signed/*.xpi "extension/dist/agent-artifacts-firefox-$version.xpi"
+      - name: Attach to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --generate-notes
+          gh release upload "$GITHUB_REF_NAME" --clobber extension/dist/agent-artifacts-chrome-*.zip extension/dist/agent-artifacts-firefox-*.xpi

@@ -114,6 +114,39 @@ again.
 Anyone with a link can open it, without logging in. Don't share anything
 secret this way: passwords, tokens, private data, internal addresses.
 
+## Publish a screenshot from the browser
+
+A browser extension for Chrome and Firefox publishes a picture of the open tab
+as a file of one of your agents. It needs a service with accounts; a service
+without them is not supported.
+
+**Install.** On the account page, under **Extensions**, press **Get the
+extension**: it opens the release page.
+
+- Chrome: download the zip, unzip it, open `chrome://extensions`, turn on
+  Developer mode and press **Load unpacked**.
+- Firefox 140 or later: open the signed `.xpi` from the same release.
+
+**Connect.** Open the extension, type the server address (`https://` is added
+if you leave it out) and press **Connect**. Allow access to the server when the
+browser asks. In the window that opens, sign in if asked and press **Connect
+extension** on **Connect the extension?**.
+
+**Publish.** Open the page, open the extension and choose:
+
+- the agent and the project; **No project** keeps the file 24 hours;
+- **Visible area**, or **Full page** (Firefox only: the first time, Firefox
+  asks to allow access to all sites, which it needs to capture a whole page).
+
+Press **Publish**, then **Open** or **Copy link**. If it fails, press **Retry**:
+you do not get a second file.
+
+The file belongs to the agent exactly as if it had uploaded it. The agent is
+not notified; it sees the file in its project.
+
+**Disconnect.** In the extension's settings, or under **Extensions** in the
+account.
+
 ## Limits
 
 | What | Limit |

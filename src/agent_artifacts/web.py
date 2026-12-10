@@ -43,7 +43,7 @@ from . import kinds, pages
 from .account_pages import AccountPages
 from .admin import admin_routes
 from .agent_oauth import AgentOAuth
-from .api import ApiError, error, iso, json_body, on_api_error, require_agent, user_json
+from .api import ApiError, bearer, error, iso, json_body, on_api_error, require_account, require_agent, user_json
 from .comments import _workspace_author, comment_routes, one_line
 from .config import Config, normal_host
 from .credentials import hash_key
@@ -241,6 +241,7 @@ def create_app(
         *,
         use_drive: bool,
         if_revision: str | None = None,
+        idempotency_key: str | None = None,
     ) -> Response:
         if use_drive and config.drive_read_only:
             return error(503, "drive_read_only", "Google Drive writes are paused.")
@@ -255,6 +256,7 @@ def create_app(
             form = await request.form(max_files=1, max_fields=MAX_FORM_FIELDS, max_part_size=4096)
         except Exception:  # starlette raises several types for a malformed body
             return error(400, "bad_request", "expected multipart/form-data")
+        claimed = None
         try:
             upload = form.get("file")
             if not isinstance(upload, UploadFile):
@@ -277,14 +279,33 @@ def create_app(
             if kind.name in ("md", "txt") and size > kinds.MAX_TEXT_BYTES:
                 return error(413, "too_large", "Markdown and text are limited to 2 MB; use .zip")
             await upload.seek(0)
+            if idempotency_key is not None:
+                key_hash = hash_key(idempotency_key)
+                fingerprint = await run_in_threadpool(
+                    _fingerprint, upload.file, [upload.filename, name_field, title_field, project_field, section_field]
+                )
+                for _ in range(300):  # another request with this key may still be running
+                    seen = await run_in_threadpool(store.claim_upload_key, agent, key_hash, fingerprint)
+                    if seen is None:
+                        claimed = key_hash
+                        break
+                    if seen[0] != fingerprint:
+                        return error(409, "idempotency_key_reused", "this Idempotency-Key was used for another request")
+                    if seen[1] is not None:  # the first request is done: answer as it did
+                        first = await run_in_threadpool(store.get, seen[1], owner=agent)
+                        if first is None:
+                            return error(404, "not_found", "no such artifact")
+                        return JSONResponse(as_json(first), status_code=201)
+                    await asyncio.sleep(0.1)
+                else:
+                    return error(409, "idempotency_in_progress", "the first request with this key is still running")
             try:
                 put = store.put
                 if use_drive:
                     if delegated is None:
                         put = functools.partial(store.put_drive, drive)
                     else:
-                        supplied_key = request.headers["authorization"].partition(" ")[2].strip()
-                        put = functools.partial(put_delegated, credential_hash=hash_key(supplied_key))
+                        put = functools.partial(put_delegated, credential_hash=store.agent_key_hash(agent))
                 artifact = await _stored(
                     put,
                     upload.file,
@@ -335,7 +356,12 @@ def create_app(
                 return error(412, "revision_conflict", "The published revision changed. Download it before replacing.")
             except (DriveConflict, DriveArtifactError):
                 return error(409, "storage_conflict", "storage write cannot be published")
+            if claimed:
+                await run_in_threadpool(store.finish_upload_key, agent, claimed, artifact and artifact.id)
+                claimed = None
         finally:
+            if claimed:  # refused or failed: the same key may try again
+                await run_in_threadpool(store.finish_upload_key, agent, claimed, None)
             await form.close()
         if artifact is None:
             return error(404, "not_found", "no such artifact")
@@ -344,12 +370,21 @@ def create_app(
     async def collection(request: Request) -> Response:
         agent = require_agent(store, request)
         if request.method == "POST":
+            idempotency_key = request.headers.get("idempotency-key")
+            if idempotency_key is not None and not re.fullmatch(r"[\x21-\x7e]{1,255}", idempotency_key):
+                return error(400, "bad_request", "Idempotency-Key must be 1-255 visible ASCII characters")
             if config.workspace is not None and drive is None and delegated is None:
                 try:
                     await run_in_threadpool(destination_store.check, None)
                 except DriveDestinationError:
                     return error(503, "storage_unavailable", "storage configuration is out of date")
-            return await save(request, agent, None, use_drive=drive is not None or delegated is not None)
+            return await save(
+                request,
+                agent,
+                None,
+                use_drive=drive is not None or delegated is not None,
+                idempotency_key=idempotency_key,
+            )
         found = await run_in_threadpool(store.list, agent)  # counts comments too
         return JSONResponse([as_json(a) for a in found])
 
@@ -367,6 +402,14 @@ def create_app(
             "types": kinds.extensions(),
         }
         return JSONResponse(body)
+
+    async def account_agents(request: Request) -> Response:
+        account = require_account(store, request)
+        await run_in_threadpool(store.accounts.use_account_key, bearer(request))
+        used = {i.name: i.last_upload_at or 0 for i in await run_in_threadpool(store.agent_infos)}
+        agents = await run_in_threadpool(store.accounts.linked_agents, account)
+        agents.sort(key=lambda a: (-used.get(a.name, 0), a.name))
+        return JSONResponse([{"name": a.name, "active": a.active} for a in agents])
 
     async def new_key(request: Request) -> Response:
         agent = require_agent(store, request)
@@ -1011,6 +1054,7 @@ def create_app(
             Route("/health", health),
             Route("/api/v1/me", me),
             Route("/api/v1/me/key", new_key, methods=["POST"]),
+            Route("/api/v1/account/agents", account_agents),
             Route("/api/v1/artifacts", collection, methods=["GET", "POST"]),
             Route("/api/v1/artifacts/{id:artifact_id}", item, methods=["PUT", "PATCH", "DELETE"]),
             Route("/api/v1/artifacts/{id:artifact_id}/content", agent_content, methods=["GET", "PUT"]),
@@ -1077,6 +1121,15 @@ def _project_id(v: object) -> str:
     if not re.fullmatch(ID_RE, v):
         raise ApiError(404, "not_found", "no such project")
     return v
+
+
+def _fingerprint(file: BinaryIO, fields: list) -> str:
+    """What makes two uploads the same request: the file bytes and the form fields."""
+    digest = hashlib.sha256(json.dumps(fields).encode() + b"\0")
+    while chunk := file.read(1 << 20):
+        digest.update(chunk)
+    file.seek(0)
+    return digest.hexdigest()
 
 
 async def _stored(func, *args, **kwargs):  # noqa: ANN001, ANN002, ANN003, ANN201
