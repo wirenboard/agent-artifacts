@@ -173,25 +173,28 @@ test('comment attention follows Need you rather than draft or total counts', () 
   }
 });
 
-test('discussion shows a confirmed result without changing draft and review actions', () => {
-  for (const desktop of [false, true]) for (const review of [0, 1]) for (const hasResult of [false, true]) {
+test('discussion shows a confirmed result and, once drafts are known, its review step, with no whole-file draft', () => {
+  for (const desktop of [false, true]) for (const review of [0, 1]) for (const hasResult of [false, true])
+  for (const draftsLoaded of [false, true]) {
     const draft = { draft: true };
-    const context = { S: { loaded: false, mode: true }, sheet: { dataset: { count: '1' } },
+    const context = { S: { loaded: false, mode: true, draftsLoaded }, sheet: { dataset: { count: '1' } },
       fields: { general: { value: '' } },
       reviewResultNote: () => hasResult ? 'Review closed. Read the summary' : null,
       desk: { matches: desktop }, stored: true, titled: text => text, addComment: {}, reviewCount: () => review,
       items: () => review ? [draft] : [], groups: () => review ? [{ id: 'drafts', title: 'Drafts', items: [draft] }] : [],
-      FOLDED: new Set(), row: () => 'draft row', status: () => '', finishBar: () => 'Finish review',
+      FOLDED: new Set(), row: () => 'draft row', status: () => '', finishBar: () => 'Finish review', finishPending: () => false,
       el: (_, __, text) => text === undefined ? { append(x) { this.child = x; } } : text,
       button: text => text };
     vm.createContext(context);
     vm.runInContext(part('  const views =', '  function toWhom()') + '\nthis.list = views.list;', context);
     const [content, footer] = context.list();
     assert.equal(content[0], 'Loading comments…');
-    assert.ok(content.some(node => node && node.child === '+ About the whole file'));
+    // What is about the whole file goes in the general comment, in the review step.
+    assert.ok(!content.some(node => /whole file/i.test(String(node && (node.child ?? node)))));
     assert.equal(content.includes('draft row'), !!review);
     assert.equal(content.includes('Review closed. Read the summary'), hasResult);
-    assert.equal(footer.includes('Finish review'), !!review);
+    // Without drafts the step holds the general comment alone, but not before the drafts are known.
+    assert.equal(footer.includes('Finish review'), !!review || draftsLoaded);
   }
 });
 
@@ -229,4 +232,43 @@ test('Workspace picking works without the anonymous name dialog', () => {
   assert.equal(vm.runInNewContext(expression, { historyOpen: () => false, S: { mode: true }, dialog: null }), true);
   assert.equal(vm.runInNewContext(expression, { historyOpen: () => false, S: { mode: false }, dialog: null }), false);
   assert.equal(vm.runInNewContext(expression, { historyOpen: () => false, S: { mode: true }, dialog: { hidden: false } }), false);
+});
+
+test('without drafts the review step opens as the general comment, and a pinless file goes straight there', () => {
+  const opened = [];
+  const context = { S: {}, fields: { general: { value: '' } }, reopening: false,
+    canFinishReview: () => false, openFinish: view => opened.push(view), reviewActions: (first, second) => [first, second],
+    button: (text, _, cls) => ({ text, cls, dataset: {}, setAttribute() {} }),
+    historyOpen: () => false, finishPending: () => false, desk: { matches: false }, pinType: '', page: { off: false },
+    keeps: () => false, canPin: () => true, render() {}, stopPlacement() {}, DEFAULT_POS: {} };
+  vm.createContext(context);
+  vm.runInContext(part('  function finishBar(', '  function reviewResultNote()') + part('  function setMode(', '\n  }\n') + '\n  }\nthis.finishBar = finishBar; this.setMode = setMode;', context);
+  const [, none] = context.finishBar(0);
+  assert.deepEqual([none.text, none.cls, none.dataset.reviewTrigger], ['General comment…', 'btn', 'finish']);
+  const [, some] = context.finishBar(2);
+  assert.deepEqual([some.text, some.cls], ['Review drafts · 2', 'btn pri']);
+  context.setMode(true);
+  assert.deepEqual(opened, ['finish']);
+  assert.notEqual(context.S.mode, true);
+  // A page whose pin script is blocked takes no pins either.
+  context.pinType = 'element'; context.page.off = true;
+  context.setMode(true);
+  assert.deepEqual(opened, ['finish', 'finish']);
+  // Content with pins turns placement on.
+  context.page.off = false;
+  context.setMode(true);
+  assert.equal(opened.length, 2);
+  assert.equal(context.S.mode, true);
+});
+
+test('a review is not sent before the drafts it would publish are known', () => {
+  const context = { S: { loaded: true, draftsLoaded: false }, sending: false, finishPending: () => false,
+    canFinishReview: () => true, reviewCount: () => 0, fields: { general: { value: 'Overall fine' } } };
+  vm.createContext(context);
+  vm.runInContext(part('  const sendBlocked', '  function submitLabel') + '\nthis.sendBlocked = sendBlocked;', context);
+  assert.equal(context.sendBlocked(false), true);
+  context.S.draftsLoaded = true;
+  assert.equal(context.sendBlocked(false), false);
+  context.fields.general.value = ' ';
+  assert.equal(context.sendBlocked(false), true);
 });

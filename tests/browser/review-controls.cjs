@@ -29,7 +29,7 @@ async function dismissTip(page) {
       await p.keyboard.press('Escape'); assert(await pane.isVisible()); assert(!(await placing(p)));
       await p.keyboard.press('Shift+c'); assert(!(await pane.isVisible()));
       await p.keyboard.press('c'); assert(await pane.isVisible()); assert(await placing(p));
-      await p.getByRole('button', { name: '+ About the whole file', exact: true }).click();
+      await p.locator('#image').click({ position: { x: 12, y: 12 } }); // away from the pins
       const draft = p.getByRole('textbox', { name: 'Comment', exact: true });
       await draft.fill('Keep this draft');
       await p.keyboard.press('f'); assert(!(await float.isVisible()));

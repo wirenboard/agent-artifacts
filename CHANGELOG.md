@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.9.2] - 2026-12-10
+
+- What is about the whole file now goes only in the general comment of the
+  review step: "+ About the whole file" and drafts without a spot are gone.
+  Without drafts the list offers **General comment…** once the drafts have
+  loaded, and **Add comment** opens that step directly on content that takes
+  no pins (PDF, SVG, archives, or a page whose pin script is blocked). Nothing
+  is sent before the drafts have loaded. Earlier comments about the whole file
+  still show and publish.
+- On a phone, stopping placement while a comment or draft is open keeps
+  **Add comment** in that comment's title until the person leaves it.
+
 ## [0.9.1] - 2026-12-10
 
 - Opened from the toolbar on the account page before it has a server, the

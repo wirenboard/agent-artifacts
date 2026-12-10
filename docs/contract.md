@@ -860,8 +860,9 @@ submission, the viewer asks for a name once
 ("No name" leaves it `anonymous`). While comment mode is on, a tap
 on the content places a draft pin where a pin is possible (a link or a button
 under it does not fire) and opens the sheet with a field and **Add**. Add
-keeps the draft on the server; the mode stays on for the next spot. "+ About
-the whole file" at the end of the list adds a draft without a pin. Drafts
+keeps the draft on the server; the mode stays on for the next spot. A draft
+always has a spot: what is about the whole file goes in the general comment
+when the review is sent. Drafts
 and all pins show with comment mode off too, so the page can be used (another
 screen of an app) and the pins come back with their elements. A pin whose
 element is on the page but not shown reads "on another screen"; one whose
@@ -938,7 +939,7 @@ person's yes with no decision or reply of theirs: the agent's answers
 (`done`, `wrote`, `asked`) and colleagues' comments awaiting approval. Then
 the person's new drafts and one row for each comment
 decided or replied to, a field for a general comment
-(optional, about the whole file), a choice **Send to agent** (the default) or
+(optional, about the whole file: the viewer has no other way to write one), a choice **Send to agent** (the default) or
 **Only publish**, and **Back** / **Send comments** or **Publish comments**.
 When feedback is sent to the agent, its affected comments wait for work
 (`agent` `waiting`); publishing alone requests no edits. Either action
@@ -948,8 +949,14 @@ drafts were made, the general comment last. If they do not all fit under the
 limit, none is published. A draft whose anchor no longer fits the file's
 type after a replace is published as a comment about the whole file.
 
-For Workspace Drive reviews, the general comment goes on **Review drafts**,
-including when there are zero drafts. The pending action reads **Sending…**,
+With zero drafts, once the person's drafts have loaded, the list offers
+**General comment…** instead of **Review drafts** (an owner who can reopen a
+finished Workspace review sees **Reopen review** there instead): it opens the
+same screen, titled **General comment**, for that comment alone. Nothing is
+sent before the drafts have loaded, since sending publishes all of them. On
+content that takes no pins (PDF, SVG, archives, or a page whose pin script is
+blocked) **Add comment** opens that screen directly, and **Back** returns to
+**Add comment**. The pending action reads **Sending…**,
 **Publishing…**, or **Finishing…**. A failed submission keeps the input
 available for retry.
 
@@ -1020,7 +1027,7 @@ Pins and cards show texts and names as text nodes, never as HTML.
 | --- | --- |
 | HTML, Markdown, text | on an element of the page, see below |
 | PNG, JPEG, GIF, WebP | on a point of the image |
-| PDF, SVG, archives | none, the comment is about the whole file |
+| PDF, SVG, archives | none: the general comment, about the whole file |
 
 **Public calls.** They answer JSON only, with `Cache-Control: no-store`.
 

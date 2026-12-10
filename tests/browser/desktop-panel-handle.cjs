@@ -73,7 +73,7 @@ async function startDrag(page, handle) {
       assert(!(await placing(page)));
 
       await page.getByRole('button',{name:'Add comment',exact:true}).click();
-      await page.getByRole('button', {name:'+ About the whole file', exact:true}).click();
+      await page.locator('#image').click({ position: { x: 12, y: 12 } }); // away from the pins
       const draft = page.getByRole('textbox', {name:'Comment',exact:true});
       await draft.fill('Keep this draft while folded');
       await handle.click();

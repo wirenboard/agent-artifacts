@@ -61,6 +61,8 @@ async function intact(action, sheet) {
         };
         if (touch) { await shot('strip'); await strip.tap(); }
         await intact(stop, panel);
+        // Placing offers spots only: what is about the whole file goes in the general comment.
+        assert.equal(await panel.getByRole('button', { name: '+ About the whole file', exact: true }).count(), 0);
         await shot('list');
 
         await press(panel.getByRole('button', {name:/Check the placement control/}));
@@ -69,12 +71,15 @@ async function intact(action, sheet) {
         await mode(false);
         assert(await panel.getByText('Check the placement control.', { exact: true }).isVisible());
         assert(await panel.isVisible());
-        if (!touch) assert(await focus(panel.locator('.nav .lbl')));
+        // Stopped in the comment, the same button stays in its title as Add comment, keeping the focus.
+        const again = panel.locator('.nav').getByRole('button', { name: 'Add comment', exact: true });
+        assert(await again.isVisible(), 'Add comment stays in the comment after stopping');
+        if (!touch) assert(await focus(again));
         if (touch) await panel.locator('.nav .lbl').tap();
         else await panel.getByRole('button', {name:'‹ All',exact:true}).click();
         await press(start);
-        if (touch) await strip.tap();
-        await press(panel.getByRole('button', { name: '+ About the whole file', exact: true }));
+        const spot = p.frameLocator('#frame').locator('body *').first();
+        await (touch ? spot.tap() : spot.click());
         const field = panel.getByRole('textbox', { name: 'Comment', exact: true });
         await field.fill('Unsent text');
         await intact(stop, panel);

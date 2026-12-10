@@ -96,8 +96,8 @@ image", "“Send”", "on the page".
 | List title | "Loading comments…" / "Comments" in Workspace; "Comments · N" or "No comments yet" on the public viewer |
 | Groups | "Need you · N", "Your drafts · N", "In progress · N", "Discussion · N", "Closed · N" |
 | Item navigation | "‹ All", "2 of 7 · on the image"; "Others" over the rest |
-| Compose | "New draft", "New draft · about the whole file" |
-| Review drafts | "Review drafts · N", "Not decided yet · N", "In this review" |
+| Compose | "New draft" |
+| Review drafts | "Review drafts · N" (or "General comment" without drafts), "Not decided yet · N", "In this review"; "General comment…" opens it from the list without drafts |
 | Final Workspace round | "Finish review…", "Finish review", "No new edit request is sent.", "Reopen review" |
 | Workspace notes and outcome | "Review notes update pending.", "Review finished. The outcome is pending.", "Read review notes" |
 | Dialogs | "Share", "Settings", "What should we call you?" |
@@ -127,8 +127,8 @@ screen.
 ### Empty states
 
 Say what is missing and give a next step when there is one. Use "No comments
-yet", "Use Add comment to start.", "Nobody has commented yet.",
-"No files yet", or "No drafts: you can publish a general comment only."
+yet", "Use Add comment to start.", "Nobody has commented yet."
+or "No files yet".
 For a spot on the file use "Tap a spot to comment." or "Click a spot to
 comment." according to the pointer, not the screen width.
 
@@ -142,7 +142,6 @@ previous state. The table shows feedback already in the product:
 
 | Action | Toast |
 | --- | --- |
-| Draft about the whole file added | Added about the whole file |
 | Draft edited | Saved |
 | Draft deleted | Draft deleted + Undo |
 | Account file deleted | Deleted 1 file · Launch notes + Undo |

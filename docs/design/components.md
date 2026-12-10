@@ -163,7 +163,7 @@ retry in the background without a toast.
 | Kind | Class | Look | Used for |
 | --- | --- | --- | --- |
 | Primary | `.btn.pri` | Plain button size; `--pri` with `--on-color`, weight 600 | Finish review, Accept, Save, Done, Copy link |
-| Plain | `.btn` | `--surface` (in dialogs `--field`), 14, h 32, radius 10, padding 0 12 | Back, Edit, Delete, Cancel, Reject, No name, + About the whole file |
+| Plain | `.btn` | `--surface` (in dialogs `--field`), 14, h 32, radius 10, padding 0 12 | Back, Edit, Delete, Cancel, Reject, No name, General comment… |
 | Big | `.btn.big` | h 36, padding 0 16 | Finish review in the Finish review view |
 | Pill | `.all-pill` | `--blue` on `--tint`, 13/600, h 28, radius 14 | "✓ All · N" in the Need you title |
 | Link | `.all-link`, `.undo`, `.drop-foot a` | `--blue`, no fill | "Accept all · N", Undo on a decision, "Project page ›" |
@@ -217,20 +217,23 @@ On a phone every title line ends with the fold button (⌄).
 | View | Holds | Footer (phone) |
 | --- | --- | --- |
 | strip | one line, see below | — |
-| list | title "Comments · N" (or "No comments yet"), groups, "+ About the whole file" in comment mode outside Workspace reviews; Workspace review notes status and verified link | Finish review… where eligible; Review drafts · N with drafts |
-| item | navigation, one comment as a chat or one draft, then "Others" with the rest when pulled to full | reply field where available; Finish review… where eligible; Review drafts · N with drafts |
-| compose | caption "New draft" (or "New draft · about the whole file"), field with send | the field itself, so it stays above the keyboard |
-| draft preview | title "Review drafts · N", Not decided yet, In this review, general comment field | Send to agent / Only publish, Back, Send comments / Publish comments |
+| list | title "Comments · N" (or "No comments yet"), groups; Workspace review notes status and verified link | Finish review… where eligible; Review drafts · N with drafts, General comment… without |
+| item | navigation, one comment as a chat or one draft, then "Others" with the rest when pulled to full | reply field where available; Finish review… where eligible; Review drafts · N with drafts, General comment… without in Workspace reviews |
+| compose | caption "New draft", field with send | the field itself, so it stays above the keyboard |
+| draft preview | title "Review drafts · N" ("General comment" without drafts), Not decided yet, In this review, general comment field | Send to agent / Only publish, Back, Send comments / Publish comments |
 | finish | title "Finish review", open comments, drafts to publish, optional final note | Back, Finish review |
 
 **Add comment** sits next to the list title. It is primary if there are no
 drafts. During placement the same button says **Stop adding comments** and
 uses the plain sheet-button style; the keyboard hint changes from `C` to
 `Esc` on a computer with a fine pointer. It is also available in the title
-area of a selected comment or new draft while placing pins. The title and
-actions can wrap. Stopping leaves the input and the panel in place.
+area of a selected comment or new draft while placing pins; stopped there, it
+stays in that comment's title as **Add comment** until the person leaves the
+comment. The title and actions can wrap. Stopping leaves the input and the panel in place.
 With drafts, **Review drafts** is the primary action at the bottom right of
-the list or thread on both layouts. **Discard** in a new draft offers Undo.
+the list or thread on both layouts; without, once the drafts have loaded, the
+list has a plain **General comment…** there (**Reopen review** when that is
+the owner's next step). **Discard** in a new draft offers Undo.
 
 ### Desktop panel handle
 
@@ -337,9 +340,10 @@ selection, and text.
 ### Compose
 
 On a narrow screen the 16 px field is a pill (radius 20) with the round send
-arrow inside. For Workspace reviews, write about the whole file on the
-review screen. **Review drafts** is available with zero drafts for a note
-by itself. In the open sheet it grows up to 15% of the available viewport
+arrow inside. A draft always has a spot. What is about the whole file goes in
+the one general comment on the review screen: without drafts the list's
+**General comment…** opens it for a note by itself, and on a file that takes
+no pins (PDF, SVG, archives) **Add comment** opens it directly. In the open sheet it grows up to 15% of the available viewport
 height, but is at least 40 px before Text scaling. With a hardware keyboard,
 Enter sends and Shift+Enter inserts a newline; on touch, Enter inserts a newline
 and the arrow sends.
@@ -360,10 +364,9 @@ field disables send. Focus matches the [plain field](#text-fields).
 
 | Part | Look |
 | --- | --- |
-| Title | "Review drafts · N"; link to the exact reviewed version when available |
+| Title | "Review drafts · N", or "General comment" without drafts; link to the exact reviewed version when available |
 | Not decided yet · N | section title with the "Accept all · N" link at the right when two or more; rows of what waits for a yes |
 | In this review | section title (only after Not decided yet); new drafts with where they are, then decided and replied comments, accepted last |
-| Empty | "No drafts: you can publish a general comment only." |
 | General comment | field, min h 60, placeholder "General comment"; on a narrow screen, growing the focused field preserves the reading position and keeps a newly wrapped line at the end in view |
 | Footer | Send to agent / Only publish; Back and primary Send comments / Publish comments, disabled with nothing to send |
 
@@ -451,7 +454,6 @@ scrolled into view. At the bottom right "Project page ›" (16/600, `--blue`,
 | --- | --- |
 | Strip, no comments | "No comments yet", or in comment mode the pointer-specific tap/click hint |
 | List, no comments | title "No comments yet"; "Tap a spot to comment." for touch or "Click a spot to comment." for mouse (comment mode), "Nobody has commented yet." (comment mode, no spot possible), "Use Add comment to start." (mode off) |
-| Finish review, no drafts | "No drafts: you can publish a general comment only." |
 | Project, no files | "No files yet" |
 | Archive in the viewer | "Archive: download it to see the contents." |
 | No storage | "This browser keeps nothing: your drafts last only while this page is open." |

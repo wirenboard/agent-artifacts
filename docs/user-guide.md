@@ -104,10 +104,13 @@ again.
   project page listing the files by section; they stay until deleted, and
   the files can link to each other. A dot on a file's line means something
   there needs you: a comment to decide on, or your review not finished.
-- Comments: press the bubble, tap a spot, write and press **Add**. When
-  done, **Finish review** sends the comments to the agent; then tell it
-  "look at the comments". It fixes the file at the same link and answers
-  each one; you accept the work or reply for another round.
+- Comments: press the bubble and **Add comment**, tap a spot, write and
+  press **Add**. What is about the whole file goes in the general comment
+  of **Review drafts** (with no drafts, **General comment…**; on a PDF or
+  an archive, **Add comment** opens it). **Send comments** there sends them
+  to the agent; then tell it "look at the comments". It fixes the file at
+  the same link and answers each one; you accept the work or reply for
+  another round.
 - "Delete that link now."
 - "How much space do I have?"
 

@@ -134,7 +134,7 @@ html:has(> body > .stage.zooms) { touch-action: pan-x pan-y; }
 .sbody > .ttl.handle { padding-bottom: 4px; }
 .sbody > .head { display: flex; align-items: center; gap: 4px; padding-bottom: 4px; }
 .sbody > .head .ttl { flex: 1; min-width: 0; margin: 0; }
-.handle:has(.add-comment.stop-adding) { flex-wrap: wrap; }
+.handle:has(.add-comment.stop-adding), .handle:has(> .placement-actions) { flex-wrap: wrap; }
 .sbody > .head:has(> .add-comment.stop-adding) .ttl { flex-basis: 7em; }
 .placement-actions { display: flex; flex: 0 0 100%; justify-content: flex-end; padding: 2px 0; }
 .chev.fold { margin-right: -6px; }
@@ -225,7 +225,6 @@ body:has(.stage[data-history]) :is(.banner, .fan-item[data-act="comment"]) { dis
 .st b { font-weight: 600; }
 .st b.fin { color: var(--green); } .st b.ask { color: var(--red); } .st b.work { color: var(--purple); }
 .st b.mine { color: var(--blue); }
-.addwhole { margin: 10px 0 2px; }
 .foot2 { display: flex; gap: 8px; justify-content: flex-end; align-items: center; }
 .note { margin: 8px 0 0; color: var(--muted); font-size: 13px; }
 #compose-key-hint > span { display: inline-block; }
