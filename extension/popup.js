@@ -234,7 +234,9 @@ app.addEventListener("submit", e => {
   let value = (e.target.querySelector("#" + id)?.value ?? "").trim(); // what the field shows, typed or not
   if (value && !/^[a-z][a-z0-9+.-]*:\/\//i.test(value)) value = "https://" + value; // an address typed without the scheme
   const allowed = /^https:\/\/[^\s/]+\S*$/i.test(value) || /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/|$)/i.test(value);
-  if (!allowed || !URL.canParse(value)) { // canParse: an address like host:abc would stop connect() silently
+  const name = (() => { try { return new URL(value).hostname; } catch { return ""; } })();
+  // A host that both the URL parser and a match pattern take: host:abc or a * in it would stop connect() silently.
+  if (!allowed || !/^(\[[0-9a-f:.]+\]|[\w-]+(\.[\w-]+)*)$/.test(name)) {
     S.note = "Enter the server address, like art.example.org."; return render("#" + id);
   }
   if (e.target.dataset.form === "connect") return connect(value);

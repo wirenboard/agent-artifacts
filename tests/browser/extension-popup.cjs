@@ -170,10 +170,12 @@ async function tabOrder(p) {
       assert.equal(await p.locator('#server-note').innerText(), 'Enter the server address, like art.example.org.');
       assert.equal(await p.locator('#server').getAttribute('aria-invalid'), 'true');
       await shoot(p, 'first-run-error', label);
-      const bad = await popup(); // not an address at all: the same note, nothing sent
-      await bad.getByLabel('Server', {exact: true}).fill('art.example:abc');
-      await bad.keyboard.press('Enter');
-      assert.equal(await bad.locator('#server-note').innerText(), 'Enter the server address, like art.example.org.');
+      const bad = await popup(); // not a usable address: the same note, nothing sent
+      for (const value of ['art.example:abc', '*.example.org', 'https://a*b.example.org']) {
+        await bad.getByLabel('Server', {exact: true}).fill(value);
+        await bad.keyboard.press('Enter');
+        assert.equal(await bad.locator('#server-note').innerText(), 'Enter the server address, like art.example.org.', value);
+      }
       await bad.close();
       const typed = await popup();
       await typed.getByLabel('Server', {exact: true}).fill('example.org');

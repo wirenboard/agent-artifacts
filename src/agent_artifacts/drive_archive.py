@@ -396,7 +396,7 @@ def main(argv: list[str] | None = None) -> int:
     verify.add_argument("--backup", type=Path)
     recover = commands.add_parser("extract-version", help="recover exact bytes offline to a new file")
     recover.add_argument("--archive", required=True, type=Path)
-    recover.add_argument("--version", required=True)
+    recover.add_argument("--version", required=True, help="write --version=ID: an ID may start with -")
     recover.add_argument("--output", required=True, type=Path)
     args = parser.parse_args(argv)
     try:

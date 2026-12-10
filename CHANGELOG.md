@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.8.2] - 2026-12-10
+
+- The extension's **Connect** works again in Chrome before 120: 0.8.1 checked
+  the address with a call those versions lack. A `*` in the server's host is
+  now refused with the same note instead of failing silently.
+- `drive_archive extract-version` takes the version as `--version=ID`, since
+  an ID may start with `-`.
+
 ## [0.8.1] - 2026-12-10
 
 - The extension's **Connect** refuses an address it cannot use, such as
