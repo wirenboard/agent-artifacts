@@ -24,8 +24,8 @@ import json
 import re
 import secrets
 import threading
-from collections.abc import Callable
-from dataclasses import dataclass
+from collections.abc import Callable, Iterable, Mapping
+from dataclasses import dataclass, field
 from urllib.parse import parse_qsl, urlencode, urlparse
 
 from starlette.concurrency import run_in_threadpool
@@ -36,6 +36,7 @@ from starlette.routing import Route
 from . import pages
 from .account_pages import AccountPages, Principal
 from .accounts import MAX_ACCOUNT_KEYS, AccountFull, AgentNameUnavailable
+from .config import CHROME_ID
 from .credentials import browser_agent_name
 from .store import NAME_RE, Store
 
@@ -55,14 +56,23 @@ _CLIENT_ID = re.compile(r"[A-Za-z0-9._-]{1,64}")
 _PATH = r"/[A-Za-z0-9._~/-]{0,200}"
 _LOOPBACK = re.compile(rf"(http://127\.0\.0\.1:([0-9]{{4,5}}))({_PATH})")
 _EXTENSION = re.compile(rf"(https://[a-z0-9.]{{1,80}})({_PATH})")
-# The extension's own redirect origins, for its pinned IDs only (Firefox derives
-# its host from the add-on ID), and the browser label of each.
-EXTENSIONS = {
-    "https://ndianfncllmhgafjpfoigihmghbjdoaj.chromiumapp.org": "Chrome",
-    "https://"
-    + hashlib.sha1(b"screenshots@agent-artifacts", usedforsecurity=False).hexdigest()
-    + ".extensions.allizom.org": "Firefox",
-}
+
+
+def extension_origins(ids: Iterable[str]) -> dict[str, str]:
+    """The redirect origin of each extension ID with its browser label: a Chrome ID
+    is the host itself, Firefox derives the host from the SHA-1 of the add-on ID."""
+    origins = {}
+    for extension_id in ids:
+        if CHROME_ID.fullmatch(extension_id):
+            origins[f"https://{extension_id}.chromiumapp.org"] = "Chrome"
+        else:
+            digest = hashlib.sha1(extension_id.encode(), usedforsecurity=False).hexdigest()
+            origins[f"https://{digest}.extensions.allizom.org"] = "Firefox"
+    return origins
+
+
+# The extension's own redirect origins for its pinned IDs; AA_EXTENSION_IDS adds a build of your own.
+EXTENSIONS = extension_origins(("ndianfncllmhgafjpfoigihmghbjdoaj", "screenshots@agent-artifacts"))
 _STATE = re.compile(r"[\x21-\x7e]{1,512}")
 _CHALLENGE = re.compile(r"[A-Za-z0-9_-]{43}")  # base64url SHA-256, no padding
 _VERIFIER = re.compile(r"[A-Za-z0-9._~-]{43,128}")  # RFC 7636 section 4.1
@@ -73,15 +83,15 @@ INVALID_LINK = "This sign-in link is not valid. Start again from your agent."
 EXPIRED = "This connection request has expired. Start again from your agent."
 
 
-def redirect_target(value: str | None) -> tuple[str, str | None] | None:
+def redirect_target(value: str | None, extensions: Mapping[str, str] = EXTENSIONS) -> tuple[str, str | None] | None:
     """(origin, browser) of an accepted redirect URI, else None. The browser is
-    "Chrome" or "Firefox" for the extension and None for a loopback helper."""
+    "Chrome" or "Firefox" for an extension in ``extensions`` and None for a loopback helper."""
     if not value:
         return None
     if match := _LOOPBACK.fullmatch(value):
         return (match[1], None) if 1024 <= int(match[2]) <= 65535 and not match[2].startswith("0") else None
     match = _EXTENSION.fullmatch(value)
-    return (match[1], EXTENSIONS[match[1]]) if match and match[1] in EXTENSIONS else None
+    return (match[1], extensions[match[1]]) if match and match[1] in extensions else None
 
 
 def _s256(verifier: str) -> str:
@@ -101,10 +111,12 @@ class AuthorizationRequest:
     challenge: str
     nonce: str
     expires_at: float
+    # The extension origins this server accepts; never part of the cookie.
+    extensions: Mapping[str, str] = field(default_factory=lambda: EXTENSIONS, kw_only=True, compare=False, repr=False)
 
     @property
     def target(self) -> tuple[str, str | None]:
-        found = redirect_target(self.redirect_uri)
+        found = redirect_target(self.redirect_uri, self.extensions)
         assert found
         return found
 
@@ -127,13 +139,15 @@ class AuthorizationRequest:
         return base64.urlsafe_b64encode(raw).rstrip(b"=").decode("ascii")
 
     @classmethod
-    def decode(cls, value: str | None, now: float) -> AuthorizationRequest | None:
+    def decode(
+        cls, value: str | None, now: float, extensions: Mapping[str, str] = EXTENSIONS
+    ) -> AuthorizationRequest | None:
         """The request from the browser's cookie; None when missing, damaged or expired."""
         if not value or len(value) > 3000:
             return None
         try:
             fields = json.loads(base64.urlsafe_b64decode(value + "=" * (-len(value) % 4)))
-            request = cls(*fields)
+            request = cls(*fields, extensions=extensions)
         except (ValueError, TypeError, binascii.Error):
             return None
         valid = (
@@ -150,7 +164,7 @@ class AuthorizationRequest:
                 )
             )
             and _CLIENT_ID.fullmatch(request.client_id)
-            and redirect_target(request.redirect_uri)
+            and redirect_target(request.redirect_uri, extensions)
             and _STATE.fullmatch(request.state)
             and _CHALLENGE.fullmatch(request.challenge)
             and re.fullmatch(r"[A-Za-z0-9_-]{43}", request.nonce)
@@ -234,8 +248,9 @@ async def _token_form(request: Request) -> dict[str, str] | None:
 
 
 class AgentOAuth:
-    def __init__(self, store: Store, accounts: AccountPages) -> None:
+    def __init__(self, store: Store, accounts: AccountPages, extension_ids: Iterable[str] = ()) -> None:
         self.store, self.accounts = store, accounts
+        self.extensions = {**EXTENSIONS, **extension_origins(extension_ids)}
         self.codes = Codes(store.clock)
 
     def routes(self) -> list[Route]:
@@ -261,7 +276,7 @@ class AgentOAuth:
         if not (
             client_id
             and _CLIENT_ID.fullmatch(client_id)
-            and redirect_target(redirect)
+            and redirect_target(redirect, self.extensions)
             and state
             and _STATE.fullmatch(state)
         ):
@@ -287,6 +302,7 @@ class AgentOAuth:
             challenge,
             secrets.token_urlsafe(32),
             self.store.clock() + REQUEST_TTL,
+            extensions=self.extensions,
         )
         response = RedirectResponse(CONNECT_PATH, status_code=303, headers=_PAGE_HEADERS)
         response.set_cookie(
@@ -301,7 +317,7 @@ class AgentOAuth:
         return response
 
     def _pending(self, request: Request) -> AuthorizationRequest | None:
-        return AuthorizationRequest.decode(request.cookies.get(REQUEST_COOKIE), self.store.clock())
+        return AuthorizationRequest.decode(request.cookies.get(REQUEST_COOKIE), self.store.clock(), self.extensions)
 
     async def _consent_page(
         self,

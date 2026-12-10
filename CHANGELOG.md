@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.9.0] - 2026-12-10
+
+- A fork can ship the browser extension as its own build. `extension/build.py`
+  takes `--firefox-id`, `--chrome-key` and `--server` (or `EXTENSION_FIREFOX_ID`,
+  `EXTENSION_CHROME_KEY` and `EXTENSION_SERVER`, which the release workflow reads
+  from repository variables); a build with a server shows it in the popup on
+  first run, so people only press **Connect**.
+- `AA_EXTENSION_IDS` lists the IDs of such a build, which may then sign in
+  besides the pinned ones; an invalid ID stops the start. `docs/deploy.md`
+  walks a fork through it.
+
 ## [0.8.2] - 2026-12-10
 
 - The extension's **Connect** works again in Chrome before 120: 0.8.1 checked

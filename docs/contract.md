@@ -710,6 +710,9 @@ Without accounts these paths answer `404`.
   pinned extension ID) and
   `https://38588ada25b41bb752bd3dd711021f42e6960635.extensions.allizom.org`
   (Firefox: the SHA-1 hex of the add-on ID `screenshots@agent-artifacts`).
+  `AA_EXTENSION_IDS` adds the origins of a build of your own in the same way:
+  `https://<id>.chromiumapp.org` for a Chrome ID and
+  `https://<SHA-1 hex of the add-on ID>.extensions.allizom.org` for Firefox.
   `client_id` is 1 to 64 of `A-Za-z0-9._-`; there are no client secrets.
   `state` is 1 to 512 printable ASCII characters and is returned unchanged.
   If any of these three is wrong or repeated, the answer is a `400` page and

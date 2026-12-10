@@ -16,7 +16,12 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      # A fork's build of its own: its IDs and server come from repository variables (docs/deploy.md).
       - run: python3 extension/build.py
+        env:
+          EXTENSION_SERVER: ${{ vars.EXTENSION_SERVER }}
+          EXTENSION_FIREFOX_ID: ${{ vars.EXTENSION_FIREFOX_ID }}
+          EXTENSION_CHROME_KEY: ${{ vars.EXTENSION_CHROME_KEY }}
       - name: The tag matches the version
         run: |
           version=$(ls extension/dist/agent-artifacts-chrome-*.zip | sed -E 's/.*chrome-(.*)\.zip/\1/')

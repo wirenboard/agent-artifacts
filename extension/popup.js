@@ -2,6 +2,7 @@
 // accepted wireframes and the product's site.css classes.
 const api = globalThis.browser ?? chrome;
 const store = api.storage.local;
+const PRESET_SERVER = ""; // build.py --server puts a server here: the field shows it until one is saved
 const FULL = !!api.runtime.getBrowserInfo; // Firefox only: Chrome has no whole-page capture without debugging access
 const S = { view: "loading", mode: "visible", agents: [], projects: [], idem: crypto.randomUUID(), busy: false };
 const app = document.getElementById("app");
@@ -247,5 +248,6 @@ app.addEventListener("submit", e => {
 
 (async () => {
   Object.assign(S, await store.get(["server", "key", "refresh"]));
+  S.server ??= PRESET_SERVER || undefined;
   S.key ? openCapture() : go("first");
 })();
