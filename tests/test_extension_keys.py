@@ -317,6 +317,9 @@ def test_account_key_lists_agents_and_acts_as_a_linked_agent(tmp_path, monkeypat
         assert listed.json() == [{"name": "mine", "active": True}, {"name": "other-mine", "active": True}]
 
         assert helper.get("/api/v1/projects", headers=act).json() == []
+        me = helper.get("/api/v1/me", headers=act)
+        assert me.status_code == 200 and me.json()["name"] == "mine"
+        assert me.json()["limits"]["max_file_bytes"] > 0
         up = post_file(helper, act, b"hello")
         assert up.status_code == 201
         own = {"Authorization": f"Bearer {keys['mine']}"}
@@ -351,8 +354,9 @@ def test_account_key_refusals_are_403_and_revoked_is_401(tmp_path, monkeypatch):
         refused(post_file(helper, auth, b"x"))
         for name in ("stranger", "nobody", ""):
             refused(helper.get("/api/v1/projects", headers={**auth, "X-Artifacts-Agent": name}))
+            refused(helper.get("/api/v1/me", headers={**auth, "X-Artifacts-Agent": name}))
         refused(helper.get("/api/v1/artifacts", headers=act))
-        refused(helper.get("/api/v1/me", headers=act))
+        refused(helper.get("/api/v1/me", headers=auth))  # /me without the header
         refused(helper.post("/api/v1/me/key", headers=act))
         refused(helper.post("/api/v1/projects", headers=act, json={"title": "P"}))
         refused(helper.delete("/api/v1/artifacts/" + "a" * 22, headers=act))

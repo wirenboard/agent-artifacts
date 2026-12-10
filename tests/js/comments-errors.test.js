@@ -5,7 +5,7 @@ const vm = require('node:vm');
 const source = fs.readFileSync(require('node:path').join(__dirname, '../../src/agent_artifacts/static/comments.js'), 'utf8');
 const section = source.slice(source.indexOf('  class ApiError'), source.indexOf('  // --- Items'));
 function setup(fetch) {
-  const c = { fetch, artifact: 'fixture', asAuthor: {}, sheet: { dataset: {} } };
+  const c = { fetch, artifact: 'fixture', asAuthor: {}, sheet: { dataset: {} }, setTimeout, clearTimeout, loadNotice() {} };
   vm.createContext(c); vm.runInContext(section, c); return c;
 }
 const response = (status, data) => ({ status, ok: status >= 200 && status < 300, headers: {}, json: async () => { if (data instanceof Error) throw data; return data; } });
@@ -52,7 +52,7 @@ function reviewAction(context) {
 }
 
 test('load, save and review handlers use local action copy, retaining inputs until success', () => {
-  assert.match(source, /errorCopy\(e, "Could not load comments\."\)/);
+  assert.match(source, /errorCopy\(failed, "Could not load comments\."\)/);
   assert.match(source, /errorCopy\(e, "Could not save the draft\."\)/);
   assert.match(source, /errorCopy\(e, closing \? "Could not finish the review\." : "Could not publish comments\."/);
   assert.doesNotMatch(source, /toast\([^\n]*e\.message/);
@@ -78,19 +78,86 @@ test('draft failure preserves input and re-enables retry; name refusal retains c
   assert.equal(c.name, 'Verified');
 });
 
-test('load failure shows safe copy and a later load recovers', async () => {
+// Fake timers: load() waits through them, so the clock jumps to each wake-up.
+function clocked(c) {
+  let now = 0; const timers = new Set();
+  c.Date = { now: () => now };
+  c.setTimeout = (fn, ms) => { const t = { fn, at: now + ms }; timers.add(t); return t; };
+  c.clearTimeout = (t) => timers.delete(t);
+  // Runs every timer due in the next `ms`, letting the promises between them settle.
+  c.advance = async (ms) => {
+    const until = now + ms;
+    for (;;) {
+      await new Promise((done) => setImmediate(done));
+      const due = [...timers].filter((t) => t.at <= until).sort((a, b) => a.at - b.at)[0];
+      if (!due) { now = Math.max(now, until); return; }
+      timers.delete(due); now = due.at; due.fn();
+    }
+  };
+  return c;
+}
+
+function loading(fetch) {
+  const c = clocked(setup(fetch));
+  const notices = [], states = [];
+  Object.assign(c, { generation: 0, S: {}, noteFile() {}, render: () => { c.renders++; }, renders: 0,
+    toast: (text, opts) => notices.push([text, opts]), loadNotice: (state) => states.push(state) });
+  return { c, notices, states };
+}
+
+const fine = (url) => ({ ...response(200, url.endsWith('/comments') ? [{ n: 1 }] : [{ id: 'saved' }]), headers: { get: () => null } });
+
+test('a refused load shows safe copy at once and a later load recovers', async () => {
   let failing = true;
-  const c = setup(async (url) => url.endsWith('/comments') && failing
-    ? response(500, { message: 'SECRET' })
-    : { ...response(200, url.endsWith('/comments') ? [{ n: 1 }] : [{ id: 'saved' }]), headers: { get: () => null } });
-  Object.assign(c, { generation: 0, S: {}, noteFile() {}, toast: (text) => notices.push(text), render: () => renders++ });
-  const notices = []; let renders = 0;
-  await c.load();
-  assert.equal(notices[0], 'Could not load comments. Try again.');
-  assert.equal(renders, 0);
+  const { c, notices, states } = loading(async (url) => url.endsWith('/comments') && failing
+    ? response(404, { message: 'SECRET' }) : fine(url));
+  const done = c.load(); await c.advance(0); await done;
+  assert.equal(notices[0][0], 'Could not load comments. It may no longer be available. Refresh and try again.');
+  assert.equal(notices[0][1].error, true); assert.deepEqual(states, [null]);
+  assert.equal(c.renders, 0);
   failing = false;
-  await c.load();
-  assert.equal(c.S.comments[0].n, 1); assert.equal(c.S.drafts[0].id, 'saved'); assert.equal(renders, 1);
+  const again = c.load(); await c.advance(0); await again;
+  assert.equal(c.S.comments[0].n, 1); assert.equal(c.S.drafts[0].id, 'saved'); assert.equal(c.renders, 1);
+});
+
+test('a server that fails for a moment is asked again quietly', async () => {
+  let fails = 2;
+  const { c, notices, states } = loading(async (url) => url.endsWith('/comments') && fails-- > 0
+    ? response(502, new Error('proxy page')) : fine(url));
+  const done = c.load(); await c.advance(20000); await done;
+  assert.deepEqual(notices, []);
+  assert.deepEqual(states, ['waiting', null]);
+  assert.equal(c.S.comments[0].n, 1); assert.equal(c.renders, 1);
+});
+
+test('past the patience the toast says it takes a while, without an error', async () => {
+  const { c, notices, states } = loading(async () => { throw new Error('offline'); });
+  const done = c.load(); await c.advance(60000); await done;
+  assert.deepEqual(notices, []);
+  assert.deepEqual(states, ['waiting', 'slow']);
+  assert.equal(c.renders, 0);
+});
+
+test('a request that hangs past the patience offers Retry, and its late answer still lands', async () => {
+  let answer;
+  const { c, notices, states } = loading((url) => url.endsWith('/comments')
+    ? new Promise((resolve) => { answer = () => resolve(fine(url)); }) : fine(url));
+  const done = c.load(); await c.advance(10000);
+  assert.deepEqual(states, ['waiting', 'slow']);
+  answer(); await c.advance(10000); await done;
+  assert.deepEqual(states, ['waiting', 'slow', null]); assert.deepEqual(notices, []);
+  assert.equal(c.S.comments[0].n, 1);
+});
+
+test('a load overtaken by a change leaves the toast to the newer load', async () => {
+  const { c, states } = loading(async () => { throw new Error('offline'); });
+  const first = c.load(); await c.advance(1500);
+  c.generation++; // a change: its own load() follows
+  await c.advance(20000); await first;
+  assert.deepEqual(states, ['waiting', null]);
+  const second = c.load(); await c.advance(1500);
+  const third = c.load(); await c.advance(60000); await second; await third;
+  assert.deepEqual(states, ['waiting', null, 'waiting', 'waiting', 'slow']);
 });
 
 test('comment polling asks about the displayed version without adopting head', async () => {
@@ -406,4 +473,111 @@ test('Finish review reuses its own submission ID, preserves the regular note and
   assert.equal(c.S.submissions.finish.id, 'ordinary');
   assert.deepEqual(requests[0].submission, { id: requests[0].submission.id, version, close: true });
   assert.match(requests[0].submission.id, /^[A-Za-z0-9_-]{22}$/);
+});
+
+// The real toast with a fake DOM: what a load's notices do to other messages.
+function toastSection() {
+  const part = (a, b) => source.slice(source.indexOf(a), source.indexOf(b, source.indexOf(a)));
+  const classes = (...on) => { const set = new Set(on); return {
+    add: (...c) => c.forEach((x) => set.add(x)), remove: (...c) => c.forEach((x) => set.delete(x)),
+    toggle: (c, v) => (v ? set.add(c) : set.delete(c)), contains: (c) => set.has(c) }; };
+  const handlers = {};
+  const node = () => ({ classList: classes(), dataset: {}, style: {}, hidden: true, textContent: '',
+    addEventListener: (type, fn) => { handlers[type] = fn; } });
+  const c = { toastBox: node(), toastText: node(), toastUndo: node(), sessionLink: node(),
+    document: { addEventListener() {} }, desk: { matches: true }, sessionChanged: false, UNDO_MS: 5000,
+    loads: [], load: (opts) => c.loads.push(opts) };
+  clocked(c);
+  vm.createContext(c);
+  vm.runInContext(part('  let undoAction = null;', '  const FOLDED'), c);
+  c.press = () => handlers.click();
+  return c;
+}
+
+test('a load notice never covers another message, and Retry hands Undo back', () => {
+  const c = toastSection();
+  c.toast('Review closed', { undo: () => {} });
+  c.loadNotice('waiting');
+  assert.equal(c.toastText.textContent, 'Review closed'); assert.equal(c.toastUndo.textContent, 'Undo');
+  c.loadNotice('slow'); // waits for the Undo to go
+  assert.equal(c.toastText.textContent, 'Review closed');
+  c.hideToast();
+  assert.equal(c.toastText.textContent, 'Comments are taking a while to load.');
+  assert.equal(c.toastUndo.textContent, 'Retry'); assert.equal(c.toastUndo.hidden, false);
+  c.press();
+  assert.equal(JSON.stringify(c.loads), '[{"shown":true}]');
+  assert.equal(c.toastBox.classList.contains('on'), false);
+  c.toast('Draft deleted', { undo: () => {} });
+  assert.equal(c.toastUndo.textContent, 'Undo');
+  c.loadNotice(null); // not its message
+  assert.equal(c.toastBox.classList.contains('on'), true);
+});
+
+test('the spinner is the load notice’s own and goes with it', () => {
+  const c = toastSection();
+  c.loadNotice('waiting');
+  assert.equal(c.toastText.textContent, 'Loading comments…');
+  assert.equal(c.toastBox.classList.contains('waiting'), true); assert.equal(c.toastUndo.hidden, true);
+  c.loadNotice(null);
+  assert.equal(c.toastBox.classList.contains('on'), false); assert.equal(c.toastBox.classList.contains('waiting'), false);
+  c.loadNotice('slow'); c.loadNotice('slow');
+  assert.equal(c.toastUndo.textContent, 'Retry');
+  c.toast('Saved');
+  assert.equal(c.toastBox.classList.contains('waiting'), false); assert.equal(c.toastUndo.hidden, true);
+});
+
+test('a hung load overtaken by a change still offers Retry', async () => {
+  let answer;
+  const { c, states } = loading((url) => url.endsWith('/comments')
+    ? new Promise((resolve) => { answer = () => resolve(fine(url)); }) : fine(url));
+  const done = c.load(); await c.advance(1500);
+  c.generation++; // a change with no load of its own
+  await c.advance(9000);
+  assert.deepEqual(states, ['waiting', 'slow']);
+  answer(); await c.advance(10); await done;
+  assert.deepEqual(states, ['waiting', 'slow', null]);
+});
+
+test('a reload of shown comments waits without a spinner, a Retry with one', async () => {
+  const { c, states } = loading(async () => { throw new Error('offline'); });
+  c.S.loaded = true;
+  const quiet = c.load(); await c.advance(60000); await quiet;
+  assert.deepEqual(states, ['slow']);
+  const again = c.load({ shown: true }); await c.advance(60000); await again;
+  assert.deepEqual(states, ['slow', 'waiting', 'slow']);
+});
+
+test('Undo under a waiting Retry runs first, then Retry shows', () => {
+  const c = toastSection();
+  let undone = 0;
+  c.toast('Draft deleted', { undo: () => { undone++; } });
+  c.loadNotice('slow');
+  c.press();
+  assert.equal(undone, 1);
+  assert.equal(c.toastText.textContent, 'Comments are taking a while to load.');
+});
+
+test('a new load drops an older load’s waiting Retry', async () => {
+  const { c, states } = loading(async () => { throw new Error('offline'); });
+  c.slowWaiting = true;
+  const done = c.load(); await c.advance(0);
+  assert.equal(c.slowWaiting, false);
+  await c.advance(60000); await done;
+});
+
+test('a poll that gets an answer loads the comments a load gave up on', async () => {
+  const part = (a, b) => source.slice(source.indexOf(a), source.indexOf(b, source.indexOf(a)));
+  let loads = 0, renders = 0;
+  const c = { document: { visibilityState: 'visible', activeElement: null }, S: { loaded: false, comments: [] },
+    pollStopped: false, sending: false, fields: {}, generation: 0, pollSeq: 0,
+    loadBusy: false, slowWaiting: false, toastBox: { dataset: { owner: 'load' } },
+    fetchComments: async () => ({ comments: [{ n: 1 }], reviewState: null }), applyReviewState: () => false,
+    load: () => { loads++; }, render: () => { renders++; }, historyOpen: () => false };
+  vm.createContext(c);
+  vm.runInContext(part('  async function poll()', '  setInterval(poll'), c);
+  await c.poll();
+  assert.equal(loads, 1); assert.equal(renders, 0);
+  c.toastBox.dataset.owner = ''; c.loadBusy = false;
+  await c.poll();
+  assert.equal(loads, 1); assert.equal(renders, 1);
 });

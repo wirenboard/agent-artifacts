@@ -12,6 +12,7 @@ test('completed poll does not acknowledge; explicit visible open redraws strip a
   const context = { document: { visibilityState: 'visible', activeElement: null },
     S: { comments: [], sel: 'c1', view: 'item', pos: 'm', edit: null, compose: null, order: ['c1'] },
     pollStopped: false, sending: false, fields: { reply: { value: '' } }, generation: 0, pollSeq: 0,
+    loadBusy: false, slowWaiting: false, toastBox: { dataset: {} },
     fetchComments: async () => ({ comments: [c], reviewState: null }), applyReviewState: () => false,
     items: () => [{ key: 'c1' }], itemOf: () => ({ c }),
     markSeen: () => { unread = 0; marked++; }, ordered: () => [{ key: 'c1' }],
@@ -203,11 +204,12 @@ test('report readiness alone redraws the existing discussion and only then links
   const context = { S: { loaded: true, comments: [], reviewState: 'pending' },
     document: { visibilityState: 'visible', activeElement: null }, fields: {},
     pollStopped: false, sending: false, generation: 0, pollSeq: 0, finishPending: () => false,
+    loadBusy: false, slowWaiting: false, toastBox: { dataset: {} },
     fetchComments: async () => ({ comments: [], reviewState: 'ready:example-id' }),
     render: () => rendered.push(context.reviewResultNote()),
     el: (tag, cls, text) => ({ tag, text, append(node) { this.link = node; } }) };
   vm.createContext(context);
-  vm.runInContext(part('  function applyReviewState(', '  async function load()'), context);
+  vm.runInContext(part('  function applyReviewState(', '  async function load('), context);
   vm.runInContext(part('  function reviewResultNote()', '  // --- Pins'), context);
   context.historyOpen = () => false;
   vm.runInContext(part('  async function poll()', '  setInterval(poll'), context);

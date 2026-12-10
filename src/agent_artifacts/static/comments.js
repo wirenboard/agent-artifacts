@@ -226,16 +226,60 @@
     return true;
   }
 
-  async function load() {
+  // A slow or briefly failing server is not the person's doing: load() asks
+  // again quietly for up to LOAD_PATIENCE_MS (Drive-backed files can take a
+  // while). After a second of the first load (or of a Retry) the toast spins
+  // with "Loading comments…"; past the patience it says they are taking a
+  // while, with Retry. Only a refusal (404, a limit, a changed sign-in) is an
+  // error. The notices are the latest load's, even when a change overtook it.
+  const LOAD_NOTICE_MS = 1000;
+  const LOAD_PATIENCE_MS = 10000;
+  const passing = (e) => e.status === 0 || e.status === 408 || e.status >= 500;
+  let loading = 0;
+  let loadBusy = false;
+
+  async function load({ shown = false } = {}) {
     const mine = ++generation;
+    loading = mine;
+    loadBusy = true;
+    slowWaiting = false; // an older load's Retry: this one decides
+    const started = Date.now();
+    const current = () => mine === generation;
+    const latest = () => mine === loading;
+    const spin = setTimeout(() => {
+      if (latest() && (shown || !S.loaded)) loadNotice("waiting");
+    }, LOAD_NOTICE_MS);
+    const slow = setTimeout(() => { if (latest()) loadNotice("slow"); }, LOAD_PATIENCE_MS);
     let found;
-    try {
-      found = await Promise.all([fetchComments(), call("GET", "/drafts")]);
-    } catch (e) {
-      if (mine === generation) toast(errorCopy(e, "Could not load comments."), { error: true, ms: 8000 });
+    let failed = null;
+    for (let wait = 1000; ; wait = Math.min(wait * 2, 4000)) {
+      try {
+        found = await Promise.all([fetchComments(), call("GET", "/drafts")]);
+        break;
+      } catch (e) {
+        failed = e;
+        if (!current() || !passing(e) || Date.now() - started + wait >= LOAD_PATIENCE_MS) break;
+        await new Promise((done) => setTimeout(done, wait));
+        if (!current()) break;
+        failed = null;
+      }
+    }
+    clearTimeout(spin);
+    clearTimeout(slow);
+    if (latest()) loadBusy = false;
+    if (!current()) { // something newer has landed meanwhile
+      if (latest()) loadNotice(null);
       return;
     }
-    if (mine !== generation) return; // something newer has landed meanwhile
+    if (failed) {
+      if (passing(failed)) loadNotice("slow");
+      else {
+        loadNotice(null);
+        toast(errorCopy(failed, "Could not load comments."), { error: true, ms: 8000 });
+      }
+      return;
+    }
+    loadNotice(null);
     const [data, drafts] = found;
     const { comments, reviewState } = data;
     applyReviewState(reviewState);
@@ -463,10 +507,12 @@
 
   // --- Toast -------------------------------------------------------------------
   // One for the page: the viewer's menu (viewer.js) shows its messages here
-  // too. With `undo` it has an Undo button.
+  // too. With `undo` it has a button, Undo unless `label` says otherwise;
+  // `ms: 0` keeps it until something replaces it; `waiting` spins.
   let undoAction = null;
   let toastTimer = null;
-  function toast(message, { undo = null, ms = undo ? UNDO_MS : 2600, error = false } = {}) {
+  function toast(message, { undo = null, ms = undo ? UNDO_MS : 2600, error = false, label = "Undo",
+    waiting = false, owner = "" } = {}) {
     if (sessionChanged) {
       showSessionNotice();
       return;
@@ -474,11 +520,35 @@
     clearTimeout(toastTimer);
     toastText.textContent = message;
     toastBox.classList.toggle("error", error);
+    toastBox.classList.toggle("waiting", waiting);
+    toastBox.dataset.owner = owner;
     undoAction = undo;
+    toastUndo.textContent = label;
     toastUndo.hidden = !undo;
     toastBox.classList.add("on");
     dockToast();
-    toastTimer = setTimeout(hideToast, ms);
+    toastTimer = ms ? setTimeout(hideToast, ms) : null;
+  }
+
+  // The toast of a load that takes long (see load()): spinning while it
+  // waits, then "taking a while" with Retry; gone once the load lands. It
+  // never covers another message: the spinner is then left out, and Retry
+  // waits until that message has gone.
+  let slowWaiting = false;
+  function loadNotice(state) {
+    const ours = toastBox.dataset.owner === "load";
+    const other = toastBox.classList.contains("on") && !ours;
+    if (!state) {
+      slowWaiting = false;
+      if (ours) hideToast();
+    } else if (state === "waiting") {
+      if (!other) toast("Loading comments…", { ms: 0, waiting: true, owner: "load" });
+    } else if (other) {
+      slowWaiting = true;
+    } else if (!(ours && undoAction)) { // not again: the live region would read it twice
+      toast("Comments are taking a while to load.",
+        { undo: () => load({ shown: true }), label: "Retry", ms: 0, owner: "load" });
+    }
   }
 
   function showSessionNotice() {
@@ -494,7 +564,7 @@
     undoAction = null;
     toastUndo.hidden = true;
     sessionLink.hidden = false;
-    toastBox.classList.remove("error");
+    toastBox.classList.remove("error", "waiting");
     toastBox.classList.add("on", "session-notice");
     dockToast();
   }
@@ -509,15 +579,24 @@
   function hideToast() {
     if (sessionChanged) return;
     clearTimeout(toastTimer);
-    toastBox.classList.remove("on");
+    toastBox.classList.remove("on", "waiting");
+    toastBox.dataset.owner = "";
     undoAction = null;
     toastUndo.hidden = true;
+    if (slowWaiting) {
+      slowWaiting = false;
+      loadNotice("slow");
+    }
   }
 
   toastUndo.addEventListener("click", () => {
     const action = undoAction;
+    // A Retry waiting behind this message comes after its action, not before.
+    const deferred = slowWaiting;
+    slowWaiting = false;
     hideToast();
     if (action) action();
+    if (deferred) loadNotice("slow");
   });
 
   document.addEventListener("aa:toast", (e) => {
@@ -2516,6 +2595,11 @@
       return;
     }
     if (mine !== generation || seq !== pollSeq || !Array.isArray(data?.comments)) return;
+    // The server answers again: a load that gave up loads now, drafts too.
+    if (!loadBusy && (slowWaiting || toastBox.dataset.owner === "load")) {
+      load();
+      return;
+    }
     const stateChanged = applyReviewState(data.reviewState);
     const progressChanged = (data.finishProgress || data.reopenId || S.finishRequest || S.reopenId)
       && applyFinishProgress(data);

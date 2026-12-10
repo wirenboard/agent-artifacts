@@ -128,7 +128,17 @@ In the desktop viewer it sits at the bottom left, beside the panel.
 | info | as above | 2.6 s (2.5 s from the menu and the project page) |
 | with Undo | **Undo** at the right, 600, `--blue` lightened (60% with white) | at least 5 s |
 | error | `--red-fill` background; Undo is white when offered | Most feedback errors: 8 s; menu and project: 10 s; refused name: 6 s |
+| waiting | as info, with a spinner like the busy review button's before the text | from 1 s into the first comments load (or a Retry) until it lands |
+| slow | as info, with **Retry** in the Undo place | from 10 s into a comments load, or when its retries run out, until it lands or Retry |
 | Workspace session | orange text on `--ink`, with an underlined **Sign in** or **Reload page** action | until navigation |
+
+A slow or briefly failing server is not shown as an error: the viewer asks
+again quietly (network failure, 408, 5xx) for up to 10 s, which a file kept
+in Google Drive may need. Only a refusal (404, a limit, a changed sign-in)
+is a red error. Reloading comments already shown waits without the spinner.
+Neither state covers another message: the spinner is left out, and **Retry**
+waits until that message has gone. When a later poll gets an answer, the
+comments load and the slow toast goes.
 
 The session notice reuses the toast action's visible size, touch target and
 keyboard focus. When the current form has unsent text, the action opens a

@@ -170,7 +170,8 @@ What happened, then what to do; a full stop after each sentence.
 | Comment limit | Could not finish the review. This file cannot hold more comments. Remove a new comment and try again. |
 | Reply limit | Could not finish the review. This comment cannot hold more replies. Remove a reply and try again. |
 | Other failure | Could not save the draft. Try again. |
-| Comments did not load | Could not load comments. + a local next step |
+| Comments slow to load | Loading comments… (spinning, after 1 s), then Comments are taking a while to load. + Retry (after 10 s) |
+| Comments refused | Could not load comments. + a local next step |
 | Accept all failed | Nothing accepted. + a local next step |
 | Undo of Accept all failed | Not undone. + a local next step |
 | Draft delete failed | Could not delete the draft. + a local next step |
