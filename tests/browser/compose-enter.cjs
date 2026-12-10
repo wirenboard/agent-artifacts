@@ -45,10 +45,8 @@ assert.match(fixture.id, /^[\w-]{22}$/);
       }
       const add = p.getByRole('button',{name:'Add comment',exact:true});
       await add.click();
-      if (width < 900 && await p.locator('#comments').getAttribute('data-pos') === 'strip') {
-        await p.locator('#sheet-strip').click();
-      }
-      await p.getByRole('button',{name:'+ About the whole file',exact:true}).click();
+      // A draft starts at a spot on the page.
+      await p.frameLocator('#frame').locator('body *').first().click();
       const field = p.getByRole('textbox',{name:'Comment',exact:true});
       await field.waitFor();
       assert.equal(await field.getAttribute('placeholder'),'Comment');

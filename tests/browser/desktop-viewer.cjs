@@ -13,7 +13,8 @@ const fixture = JSON.parse(fs.readFileSync(process.env.FIXTURE_JSON));
     await page.locator('#comments-toggle').click();
     await page.getByRole('button', { name: 'Add comment', exact:true }).click();
     await page.getByText('Click a spot to comment.').first().waitFor();
-    await page.getByRole('button', { name: /whole file/i }).click();
+    // A draft starts at a spot: near the top left of the page.
+    await page.frameLocator('#frame').locator('body').click({ position: { x: 40, y: 20 } });
     const field = page.getByRole('textbox', { name: 'Comment', exact: true });
     await field.fill('one\ntwo\nthree\nfour\nfive\nsix\nseven');
     await field.press('Shift+Enter');

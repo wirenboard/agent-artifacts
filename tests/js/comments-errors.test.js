@@ -141,7 +141,7 @@ test('finish failure retains saved draft and text, enables retry, then publishes
     }
     return { ...response(200, url.endsWith('/drafts') && failing ? [saved] : []), headers: { get: () => null } };
   });
-  Object.assign(c, { generation: 0, S: { toAgent: false, comments: [], drafts: [saved], submissions: {} },
+  Object.assign(c, { generation: 0, S: { toAgent: false, comments: [], drafts: [saved], submissions: {}, draftsLoaded: true },
     reviewFrom: null,
     fields: { general: { value: 'typed text' } }, sending: false, deciding: false, name: 'Tester',
     finishButton: { disabled: false, isConnected: true }, flushDeletes: async () => true,
@@ -167,7 +167,7 @@ test('stale Workspace review sends the page marker, preserves text and never ret
     return response(409, { error: 'workspace_session_changed' });
   });
   Object.assign(c, { asAuthor: { 'X-Workspace-Session': 'page-marker' },
-    S: { toAgent: false, comments: [], drafts: [] }, fields: { general: { value: 'unsent review' } },
+    S: { toAgent: false, comments: [], drafts: [], draftsLoaded: true }, fields: { general: { value: 'unsent review' } },
     sending: false, deciding: false, name: 'Alice', finishButton: { disabled: false, isConnected: true },
     flushDeletes: async () => true, reviewCount: () => 0, liveDrafts: () => [], load: () => {},
     toast: text => notices.push(text), nameRefused: () => false });

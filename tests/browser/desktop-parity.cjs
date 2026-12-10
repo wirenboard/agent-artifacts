@@ -98,7 +98,7 @@ const dotVisible = locator => locator.evaluate(e => getComputedStyle(e, '::after
    await p.locator('#comments-toggle.needs-attention').waitFor();
    await p.locator('#comments-toggle').click();
    await p.getByRole('button',{name:'Add comment',exact:true}).click();
-   await p.getByRole('button',{name:'+ About the whole file',exact:true}).click();
+   await p.locator('#image').click({ position: { x: 12, y: 12 } }); // away from the pins
    const field=p.getByRole('textbox',{name:'Comment',exact:true}); await field.fill('Retained desktop compose');
    await p.locator('#comments-toggle').click(); assert(!(await p.locator('#comments').isVisible()));
    await p.keyboard.press('Escape'); await p.locator('#comments-toggle').click();

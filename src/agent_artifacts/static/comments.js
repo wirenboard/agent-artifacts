@@ -244,6 +244,8 @@
     S.loaded = true;
     // Pending deletes and edits go by id, so they hold across this.
     S.drafts = drafts;
+    // Only now is "no drafts" known: a poll brings comments, not drafts.
+    S.draftsLoaded = true;
     // An item that is no longer there leaves the view.
     if (S.sel && !items().some((i) => i.key === S.sel)) unselect();
     render();
@@ -587,7 +589,8 @@
     addLabel.textContent = S.mode ? "Stop adding comments" : "Add comment";
     addKey.textContent = S.mode ? "Esc" : "C";
     addComment.classList.toggle("stop-adding", S.mode);
-    addComment.classList.toggle("pri", !S.reviewState && !S.mode && reviewCount() === 0);
+    // Primary only on the list: in a comment its own actions come first.
+    addComment.classList.toggle("pri", S.view === "list" && !S.reviewState && !S.mode && reviewCount() === 0);
     if (desktopComposeKeys()) fields.compose.setAttribute("aria-describedby", "compose-key-hint");
     else fields.compose.removeAttribute("aria-describedby");
 
@@ -753,13 +756,9 @@
         } else out.push(el("p", "sec", head));
         for (const it of g.items) out.push(row(it, status(it)));
       }
-      if (S.mode && !S.reviewState) {
-        const add = el("div", "addwhole");
-        add.append(button("+ About the whole file", () => composeWhole()));
-        out.push(add);
-      }
       if (!stored && (S.mode || drafts)) out.push(el("p", "note", "This browser keeps nothing: your drafts last only while this page is open."));
-      const actions = S.reviewState || review || fields.general.value.trim();
+      // Once the drafts are known the review step is here: without any it holds the general comment alone.
+      const actions = S.draftsLoaded || S.reviewState || review || fields.general.value.trim();
       return [out, actions && !finishPending() ? [finishBar(review)] : []];
     },
 
@@ -783,7 +782,8 @@
       next.setAttribute("aria-label", "Next");
       nav.append(prev, next);
       if (!desk.matches || !S.mode) nav.append(foldButton());
-      if (S.mode && !fullDraftEditor) nav.append(placementAction());
+      // Stopped here, the button stays as Add comment until the person leaves this item.
+      if ((S.mode || S.keepAdd) && !fullDraftEditor) nav.append(placementAction());
 
       const out = [nav, ...(it.draft ? [draftMsg(it)] : thread(it))];
       // Only full height includes the other items.
@@ -811,7 +811,7 @@
     compose() {
       const c = S.compose;
       const head = el("div", "head handle");
-      head.append(el("p", "cap ttl", c.anchor ? "New draft" : "New draft · about the whole file"),
+      head.append(el("p", "cap ttl", "New draft"),
         button("Discard", () => {
           if (savingDraft) { toast("Still saving. Try again."); return; }
           c.retained = true;
@@ -849,7 +849,7 @@
         ? i.c.agent === "asked" || model.proposalCanApprove(i.c)
         : ["done", "wrote", "asked"].includes(i.c.agent) || i.pend));
       const accepting = (i) => (decisionOn(i.c.n) || {}).kind === "accept";
-      const out = [titled(`Review drafts · ${count}`), ...reviewVersion()];
+      const out = [titled(count ? `Review drafts · ${count}` : "General comment"), ...reviewVersion()];
       if (undecided.length) {
         const sec = el("div", "sec-row");
         sec.append(el("p", "sec", `Not decided yet · ${undecided.length}`));
@@ -859,7 +859,6 @@
         for (const it of undecided) out.push(row(it, status(it)));
         out.push(el("p", "sec", "In this review"));
       }
-      if (!count) out.push(el("p", "empty", "No drafts: you can publish a general comment only."));
       for (const it of drafts) out.push(row(it, where(it)));
       for (const it of touched.filter((i) => !accepting(i))) out.push(row(it, status(it)));
       for (const it of touched.filter(accepting)) out.push(row(it, status(it)));
@@ -896,8 +895,9 @@
   const sendLabel = () => S.toAgent ? "Send comments" : "Publish comments";
   const finishPending = () => S.finishRequest?.state === "pending";
   const canFinishReview = () => !finishPending() && !S.reopenId && S.reviewState?.split(":", 1)[0] === "closable";
+  // Sending publishes every draft of this browser on the server: not before the person has seen them.
   const sendBlocked = (closing) => sending || finishPending() || (closing ? !canFinishReview() || !S.loaded
-    : !reviewCount() && !fields.general.value.trim());
+    : !S.draftsLoaded || (!reviewCount() && !fields.general.value.trim()));
 
   function submitLabel(closing) {
     if (closing) return sending ? "Finishing…" : "Finish review";
@@ -1130,10 +1130,9 @@
       reopen.setAttribute("aria-busy", String(reopening));
       return reviewActions(null, reopen);
     }
-    const preview = S.reviewState || count || fields.general.value.trim()
-      ? button(count ? `Review drafts · ${count}` : "Review drafts",
-        () => openFinish("finish"), count ? "btn pri" : "btn") : null;
-    if (preview) preview.dataset.reviewTrigger = "finish";
+    const preview = button(count ? `Review drafts · ${count}` : "General comment…",
+      () => openFinish("finish"), count ? "btn pri" : "btn");
+    preview.dataset.reviewTrigger = "finish";
     const close = canFinishReview()
       ? button("Finish review…", () => openFinish("close")) : null;
     if (close) close.dataset.reviewTrigger = "close";
@@ -1264,6 +1263,7 @@
   const DEFAULT_POS = { list: "m", item: "m", compose: "m", finish: "m", close: "m" };
 
   function go(view, pos) {
+    S.keepAdd = false;
     S.view = view;
     if (!desk.matches) S.pos = pos || DEFAULT_POS[view];
     if (view !== "item") S.edit = null;
@@ -1441,19 +1441,23 @@
 
   function setMode(on) {
     if (historyOpen() || on === S.mode || (on && finishPending())) return;
-    if (on && !pinType && S.reviewState) {
+    // Content that takes no pins (a pinless file, or a page whose pin script is blocked)
+    // takes only the general comment, in the review step.
+    if (on && (!pinType || page.off)) {
       if (desk.matches) foldPanel(false);
-      openFinish("finish");
+      openFinish("finish", "add");
       return;
     }
     if (on) {
       S.mode = true;
+      S.keepAdd = false;
       const writing = S.compose || keeps();
       if (!writing) { S.view = "list"; S.edit = null; }
       if (desk.matches) foldPanel(false);
       else S.pos = writing || !canPin() ? "m" : "strip";
     } else {
       stopPlacement();
+      S.keepAdd = S.view === "item";
       if (!desk.matches && S.pos === "strip") S.pos = DEFAULT_POS[S.view];
     }
     render();
@@ -1546,38 +1550,19 @@
   function place(anchor) {
     if (historyOpen() || !S.mode) return;
     if (sheet.dataset.version && !pinVersion) return; // The previous file may still be visible during Show.
-    if (S.compose && S.compose.anchor) {
+    if (S.compose) {
       // Moving the spot keeps what is typed.
       S.compose.anchor = anchor;
       S.compose.version = pinVersion;
       if (S.view !== "compose" || S.pos === "strip") go("compose", "m");
       else drawPins();
     } else {
-      if (S.compose && fields.compose.value && (S.compose.retained || document.body.classList.contains("full"))) {
-        go("compose", "m");
-        toast("Save or discard the draft first");
-        return;
-      }
-      if (S.compose) dropCompose(true);
       S.compose = { anchor, version: pinVersion };
       S.sel = null;
       go("compose", "m");
     }
     fields.compose.focus({ preventScroll: true });
     revealSoon("new");
-  }
-
-  function composeWhole() {
-    if (S.compose && fields.compose.value && (S.compose.retained || document.body.classList.contains("full"))) {
-      go("compose", "m");
-      fields.compose.focus({ preventScroll: true });
-      return;
-    }
-    if (S.compose) dropCompose(true);
-    S.compose = { anchor: null };
-    S.sel = null;
-    go("compose", "m");
-    fields.compose.focus({ preventScroll: true });
   }
 
   // Drops the new draft; typed text comes back with Undo unless `quiet`.
@@ -1640,7 +1625,6 @@
       strip.classList.remove("pulse");
       void strip.offsetWidth;
       strip.classList.add("pulse");
-      if (!c.anchor) toast("Added about the whole file");
       return true;
     } catch (e) {
       if (!nameRefused(e)) toast(errorCopy(e, "Could not save the draft."), { error: true, ms: 8000 });
@@ -1998,7 +1982,7 @@
     const { from, pos, trigger } = reviewFrom || { from: "list", pos: "m", trigger: "finish" };
     reviewFrom = null;
     go(from, pos);
-    const origin = trigger === "strip" ? strip.querySelector("button")
+    const origin = trigger === "strip" ? strip.querySelector("button") : trigger === "add" ? addComment
       : foot.querySelector(`[data-review-trigger="${trigger}"]`);
     (origin || body.querySelector(".handle button") || toggle).focus({ preventScroll: true });
   }
@@ -2303,7 +2287,7 @@
     resizeFrame = requestAnimationFrame(() => {
       fitPins();
       dockToast();
-      if (S.compose && S.compose.anchor) reveal("new");
+      if (S.compose) reveal("new");
       else if (S.view === "item" && S.sel) {
         reveal(S.sel);
         if (document.activeElement === fields.reply) toChatEnd();

@@ -42,7 +42,6 @@ Some marks are characters in the label, not icons.
 | ≡ | list pin of a person's comment about the whole file |
 | ✓ ✕ | **✓ Accept**, **✕ Reject**, their statuses, and **✓ All · N** |
 | ↩ | "↩ Your reply" status, avatar of an unsent reply |
-| + | "+ About the whole file" |
 | · | separator in titles, counts and status lines |
 | … | menu items that open a dialog (Share…, Settings…), field placeholders |
 | “ ” | quoting an element's text or a screen's name |

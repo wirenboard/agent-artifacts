@@ -56,17 +56,15 @@ async function exercise(browser, width, colorScheme, size, mode) {
     const field = page.getByRole('textbox', {name: review ? 'General comment, optional' : 'Comment', exact: true});
     if (review) {
       await page.locator('#sheet-strip .strip-text').tap();
-      await page.getByRole('button', {name: /^Review drafts/}).tap();
+      // Without drafts the review step opens as the general comment.
+      await page.getByRole('button', {name: 'General comment…', exact: true}).tap();
       await field.fill('Keep this comment');
       fault = 'unsigned';
       await page.getByRole('button', {name: 'Send comments', exact: true}).tap();
     } else if (hasInput) {
       await page.locator('#sheet-strip .strip-text').tap();
       await page.getByRole('button', {name: 'Add comment', exact: true}).tap();
-      if (await page.locator('#comments').getAttribute('data-pos') === 'strip') {
-        await page.locator('#sheet-strip .strip-text').tap();
-      }
-      await page.getByRole('button', {name: '+ About the whole file', exact: true}).tap();
+      await page.frameLocator('#frame').locator('#spot').tap();
       await field.fill('Keep this comment');
       fault = 'unsigned';
       await page.locator('#sheet-foot .send').tap();

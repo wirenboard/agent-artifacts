@@ -162,7 +162,7 @@ function same(a, b) {
         });
         assert((await addInHeader.boundingBox()).x - textRight >= 4);
         assert.equal(await preview.count(), 0);
-        const emptyReview = foot.getByRole('button', {name: 'Review drafts', exact: true});
+        const emptyReview = foot.getByRole('button', {name: 'General comment…', exact: true});
         await emptyReview.click();
         await checkReviewField(general);
         await general.fill('A note can be sent without pins.');

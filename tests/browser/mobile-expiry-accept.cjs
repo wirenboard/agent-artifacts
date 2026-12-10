@@ -52,8 +52,7 @@ const base = process.env.BASE_URL;
       await page.locator(narrow ? '#strip-text' : '#comments-toggle').click();
       if (variant === 'link') {
         await page.getByRole('button', { name: 'Add comment', exact: true }).click();
-        if (narrow) await page.locator('#strip-text').click();
-        await page.getByRole('button', { name: '+ About the whole file' }).click();
+        await page.frameLocator('#frame').locator('body *').first().click();
         await page.locator('.sheet textarea').fill('A draft for finish review');
         await page.locator('.send').click();
         await page.getByRole('button', { name: /Review drafts/ }).first().click();

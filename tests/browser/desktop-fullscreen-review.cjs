@@ -9,6 +9,8 @@ async function pin(p) {
  // This fixture's anchor is (.75, .3) on #preview; hit the pin itself.
  await p.mouse.click(box.x+box.width*.75+15,box.y+box.height*.3-15);
 }
+// A new draft on #preview, away from the fixture's pin at (.75, .3).
+async function spot(p,x=20) { await p.frameLocator('main iframe').locator('#preview').click({position:{x,y:20}}); }
 async function makePage(browser,id=process.env.ARTIFACT_ID) {
  const p=await browser.newPage({viewport:{width:1366,height:800}});
  await p.addInitScript(()=>{if(window===window.top){localStorage.setItem('agent-artifacts:author-key','aaaaaaaaaaaaaaaaaaaaaa');localStorage.setItem('agent-artifacts:name','Alex');}});
@@ -25,7 +27,7 @@ const start = p => p.getByRole('button',{name:'Add comment',exact:true}).click()
    console.log(`retention ${kind} ${transition}`);
    const p=await makePage(browser); await list(p);
    let field;
-   if(kind==='compose') { await start(p); await p.getByRole('button',{name:'+ About the whole file',exact:true}).click(); field=p.getByRole('textbox',{name:'Comment',exact:true}); }
+   if(kind==='compose') { await start(p); await spot(p); field=p.getByRole('textbox',{name:'Comment',exact:true}); }
    if(kind==='reply') { await p.getByText('Can we show the timezone?',{exact:true}).click(); field=p.getByRole('textbox',{name:'Reply to the agent'}); }
    if(kind==='edit') { await p.getByText('Keep the full timestamp in CSV.',{exact:false}).first().click(); await p.getByRole('button',{name:'Edit',exact:true}).click(); field=p.locator('#comments textarea:visible'); }
    const text=`Retained ${kind} ${transition}`; await field.fill(text); const handle=await field.elementHandle(); await full(p);
@@ -55,28 +57,27 @@ const start = p => p.getByRole('button',{name:'Add comment',exact:true}).click()
   }
   {
    const p=await makePage(browser); await list(p); await full(p); await menu(p,'comment');
-   await p.getByRole('button',{name:'+ About the whole file',exact:true}).click(); const field=p.getByRole('textbox',{name:'Comment',exact:true});
+   await spot(p); const field=p.getByRole('textbox',{name:'Comment',exact:true});
    await field.fill('Old retained text'); await p.getByRole('button',{name:'Discard',exact:true}).click();
-   await p.getByRole('button',{name:'+ About the whole file',exact:true}).click(); await field.fill('Newer text');
+   await spot(p,60); await field.fill('Newer text');
    await p.getByRole('button',{name:'Undo',exact:true}).click(); assert.equal(await field.inputValue(),'Newer text');
    await p.getByText('Save or discard your changes first').waitFor(); assert(await p.getByRole('button',{name:'Undo',exact:true}).isVisible()); await p.close();
   }
-  // Empty pinless content supports placement and restores typed work after closing the panel.
+  // Empty pinless content takes the general comment, kept after closing the panel.
   {
    const p=await makePage(browser,process.env.EMPTY_ID); assert(!(await p.locator('#comments').isVisible()));
    await full(p); assert(!(await p.locator('#comments').isVisible())); await menu(p,'comment'); assert(await p.locator('#comments').isVisible());
-   await menu(p,'comment'); await menu(p,'exit'); assert(!(await p.locator('#comments').isVisible()));
-   await full(p); await menu(p,'comment'); assert(await p.locator('#comments').isVisible());
-   await p.getByRole('button',{name:'+ About the whole file',exact:true}).click(); const field=p.getByRole('textbox',{name:'Comment',exact:true});
-   await field.fill('Retained pinless compose'); await menu(p,'comment'); await menu(p,'exit');
-   assert(!(await p.locator('#comments').isVisible())); await p.locator('#comments-toggle').click(); assert.equal(await field.inputValue(),'Retained pinless compose');
+   assert(!(await placing(p))); const field=p.getByRole('textbox',{name:'General comment, optional',exact:true});
+   await field.fill('Retained pinless comment'); await menu(p,'comment'); assert(await p.locator('#comments').isVisible());
+   await menu(p,'exit'); assert(!(await p.locator('#comments').isVisible()));
+   await p.locator('#comments-toggle').click(); assert.equal(await field.inputValue(),'Retained pinless comment');
    await p.locator('#comments-toggle').click(); await p.setViewportSize({width:899,height:800}); await p.locator('#sheet-strip').click();
-   assert(await field.isVisible()); assert.equal(await field.inputValue(),'Retained pinless compose'); await p.close();
+   assert(await field.isVisible()); assert.equal(await field.inputValue(),'Retained pinless comment'); await p.close();
   }
   // Only Show's fetch is changed; clean kind change navigates, dirty changes stay.
   for(const kind of ['compose','reply','edit','clean']) {
    console.log(`kind-change Show ${kind}`); const p=await makePage(browser); await list(p);
-   if(kind==='compose') {await start(p); await p.getByRole('button',{name:'+ About the whole file',exact:true}).click(); await p.getByRole('textbox',{name:'Comment',exact:true}).fill('Unsaved compose');}
+   if(kind==='compose') {await start(p); await spot(p); await p.getByRole('textbox',{name:'Comment',exact:true}).fill('Unsaved compose');}
    if(kind==='reply') {await p.getByText('Can we show the timezone?',{exact:true}).click(); await p.getByRole('textbox',{name:'Reply to the agent'}).fill('Unsaved reply');}
    if(kind==='edit') {await p.getByText('Keep the full timestamp in CSV.',{exact:false}).first().click(); await p.getByRole('button',{name:'Edit',exact:true}).click(); await p.locator('#comments textarea:visible').fill('Unsaved edit');}
    await full(p);
@@ -97,8 +98,7 @@ const start = p => p.getByRole('button',{name:'Add comment',exact:true}).click()
   // A pinless archive has no replaceable content; its Show guard also keeps work.
   {
    const p=await makePage(browser,process.env.EMPTY_ID); await full(p); await menu(p,'comment');
-   await p.getByRole('button',{name:'+ About the whole file',exact:true}).click();
-   const field=p.getByRole('textbox',{name:'Comment',exact:true}); await field.fill('Archive work');
+   const field=p.getByRole('textbox',{name:'General comment, optional',exact:true}); await field.fill('Archive work');
    await menu(p,'comment'); await p.locator('.banner').evaluate(el=>{el.hidden=false;});
    await p.getByRole('button',{name:'Show',exact:true}).click();
    await p.getByText('Save or discard your changes before showing the new file').waitFor();
@@ -106,8 +106,8 @@ const start = p => p.getByRole('button',{name:'Add comment',exact:true}).click()
   }
   // A long desktop composer fits the short viewport and scrolls internally.
   {
-   const p=await makePage(browser,process.env.EMPTY_ID); await p.setViewportSize({width:1000,height:400});
-   await p.locator('#comments-toggle').click(); await start(p); await p.getByRole('button',{name:'+ About the whole file',exact:true}).click();
+   const p=await makePage(browser); await p.setViewportSize({width:1000,height:400});
+   await p.locator('#comments-toggle').click(); await start(p); await spot(p);
    const field=p.getByRole('textbox',{name:'Comment',exact:true});
    await field.fill(Array.from({length:40},(_,i)=>`Line ${i+1}`).join('\n'));
    const metrics=await field.evaluate(e=>({scroll:e.scrollHeight,client:e.clientHeight,bottom:e.getBoundingClientRect().bottom,resize:getComputedStyle(e).resize}));
