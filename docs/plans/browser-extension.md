@@ -60,7 +60,8 @@ Each slice is a separate reviewed pull request.
    - An account key alone answers only `GET /api/v1/account/agents`, the
      account's agent names, last used first.
    - With `X-Artifacts-Agent: <name>` naming an agent linked to the same account,
-     it may call `GET /api/v1/projects` and `POST /api/v1/artifacts` as that agent.
+     it may call `GET /api/v1/projects` and `POST /api/v1/artifacts` as that agent
+     (later `GET /api/v1/me` too, for the agent's limits; see the contract).
    - Every other call, or an agent outside the account, answers `403`.
 4. **The extension.** Done in #206.
    - A new `extension/` folder: one Manifest V3 source for both browsers, with a

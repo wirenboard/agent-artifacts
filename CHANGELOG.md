@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.9.3] - 2026-12-10
+
+- A slow or briefly failing server no longer shows as an error when the viewer
+  loads comments. A network failure, 408 or 5xx is asked again quietly for up
+  to 10 s, which a file kept in Google Drive may need. After a second of the
+  first load the toast spins with **Loading comments…**; past 10 s it says
+  **Comments are taking a while to load.** with **Retry**. The notices never
+  cover another message. Only a refusal (404, a limit, a changed sign-in) is
+  still a red error.
+- An account key acting as a linked agent may call `GET /api/v1/me`, for that
+  agent's quota and upload limits: the browser extension needs them for
+  screenshot series (planned in `docs/plans/screenshot-series.md`).
+
 ## [0.9.2] - 2026-12-10
 
 - What is about the whole file now goes only in the general comment of the

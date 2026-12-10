@@ -32,7 +32,8 @@ async def on_api_error(request: Request, e: Exception) -> JSONResponse:
 
 
 # What an account key may call, acting as a linked agent named in X-Artifacts-Agent.
-ACTING_CALLS = {("GET", "/api/v1/projects"), ("POST", "/api/v1/artifacts")}
+# /me gives the extension that agent's quota and upload limits.
+ACTING_CALLS = {("GET", "/api/v1/me"), ("GET", "/api/v1/projects"), ("POST", "/api/v1/artifacts")}
 
 
 def bearer(request: Request) -> str:

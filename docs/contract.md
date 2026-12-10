@@ -100,13 +100,14 @@ is what the browser extension holds: people install it from the **Get the
 extension** link in **Set up the extension** under **Extensions** in the
 account (`AA_EXTENSION_URL`, see [deploy.md](deploy.md)), and the user guide
 says how.
-It may call only two things. `GET /api/v1/account/agents` needs nothing else.
+It may call only these. `GET /api/v1/account/agents` needs nothing else.
+`GET /api/v1/me` (the same JSON as for that agent's own key, with `limits`),
 `GET /api/v1/projects` and `POST /api/v1/artifacts` also need
 `X-Artifacts-Agent: <name>`, an active agent linked to the same account; they
 then run exactly as that agent's own key would (ownership, quotas, Drive mode,
 `Idempotency-Key`), and nothing marks the artifact as coming from the
-extension. Every other call with an account key answers `403 forbidden`: another
-agent call, no header, or a name that is unknown, revoked or linked to
+extension. Every other call with an account key answers `403 forbidden`:
+another agent call, no header, or a name that is unknown, revoked or linked to
 another account. A revoked or unknown key answers `401`. Each accepted call
 sets the key's last-used time. An agent key ignores `X-Artifacts-Agent`.
 
