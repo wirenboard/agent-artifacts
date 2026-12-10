@@ -97,8 +97,9 @@ a missing one.
 
 An **account key** (see [Connecting an agent from the browser](#connecting-an-agent-from-the-browser-optional))
 is what the browser extension holds: people install it from the **Get the
-extension** link under **Extensions** in the account
-(`AA_EXTENSION_URL`, see [deploy.md](deploy.md)), and the user guide says how.
+extension** link in **Set up the extension** under **Extensions** in the
+account (`AA_EXTENSION_URL`, see [deploy.md](deploy.md)), and the user guide
+says how.
 It may call only two things. `GET /api/v1/account/agents` needs nothing else.
 `GET /api/v1/projects` and `POST /api/v1/artifacts` also need
 `X-Artifacts-Agent: <name>`, an active agent linked to the same account; they
@@ -655,8 +656,8 @@ project routes still work without signing in.
   folded otherwise. Its three numbered steps are a **Get the extension** link
   to the setting, opening in a new tab, with how to install it in Chrome and
   Firefox; this server in a read-only field with **Copy** (the host of
-  `AA_PUBLIC_URL`, or the whole origin when it is not `https`), to enter in the
-  extension before **Connect**; and signing in to press **Connect extension**.
+  `AA_PUBLIC_URL`), to enter in the extension before **Connect**; and signing
+  in to press **Connect extension**.
   With no keys and no setting the section is hidden.
 - **Create key** and **Connect agent** accept spaces in the name: the service
   trims it and turns each run of whitespace, with the hyphens touching it,

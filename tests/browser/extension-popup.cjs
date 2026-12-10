@@ -170,6 +170,11 @@ async function tabOrder(p) {
       assert.equal(await p.locator('#server-note').innerText(), 'Enter the server address, like art.example.org.');
       assert.equal(await p.locator('#server').getAttribute('aria-invalid'), 'true');
       await shoot(p, 'first-run-error', label);
+      const bad = await popup(); // not an address at all: the same note, nothing sent
+      await bad.getByLabel('Server', {exact: true}).fill('art.example:abc');
+      await bad.keyboard.press('Enter');
+      assert.equal(await bad.locator('#server-note').innerText(), 'Enter the server address, like art.example.org.');
+      await bad.close();
       const typed = await popup();
       await typed.getByLabel('Server', {exact: true}).fill('example.org');
       await typed.keyboard.press('Enter');
@@ -178,7 +183,7 @@ async function tabOrder(p) {
 
       // A server without accounts answers 404 at /oauth/authorize.
       await ctx.route(at('/oauth/authorize'), route => route.request().url() === at('/oauth/authorize') ? route.fulfill({status: 404, body: 'not found'}) : route.continue());
-      await p.getByLabel('Server', {exact: true}).fill(base.origin);
+      await p.getByLabel('Server', {exact: true}).fill(base.origin.replace('https://', 'HTTPS://')); // the scheme in any case
       await p.keyboard.press('Enter');
       await p.getByRole('heading', {name: 'This server has no accounts', exact: true}).waitFor();
       await shoot(p, 'no-accounts', label);

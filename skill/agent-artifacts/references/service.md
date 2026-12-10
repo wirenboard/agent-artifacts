@@ -87,26 +87,36 @@ history remain with the original artifact.
 A person who asks how to publish a screenshot of a browser tab, or how to
 install or connect the Agent Artifacts extension, sets it up themselves; the
 agent explains, in the person's language. It needs an account on this
-service and Chrome or Firefox 140 or later.
+service with at least one agent connected to it, and Chrome, or Firefox 140
+or later.
 
-1. Get it from the account page: **Extensions**, then **Set up the
-   extension**, has the download link, these steps and this server's address
-   with **Copy**. Without that section, the user guide's "Publish a
-   screenshot from the browser" links the release. Chrome: unzip the zip,
-   open `chrome://extensions`, turn on Developer mode and press **Load
-   unpacked**. Firefox: open the `.xpi`.
-2. Open the extension from the toolbar, enter the server and press
-   **Connect**. The server is the host of this CLI's links (the origin of a
-   `url` it returns), never the key. Allow access to the server when the
+1. **Get it.** The account page's **Extensions**, then **Set up the
+   extension**, has the **Get the extension** link, these steps and this server's address
+   with **Copy**; it shows only when the service sets `AA_EXTENSION_URL`.
+   Otherwise the Chrome zip and the Firefox `.xpi` are on the
+   [release page](https://github.com/aadegtyarev/agent-artifacts/releases/latest).
+   Chrome: unzip it into a folder of its own and keep the folder, open
+   `chrome://extensions`, turn on Developer mode, press **Load unpacked** and
+   choose that folder. Firefox: in `about:addons` press the gear, then
+   **Install Add-on From File…**, or drag the `.xpi` into a Firefox window.
+2. **Connect.** Open the extension from the toolbar, enter the server and
+   press **Connect**. The server is the host of this CLI's links (the origin
+   of a `url` it returns), never the key. Allow access to the server when the
    browser asks.
-3. In the window that opens, sign in if asked and press **Connect
-   extension**.
+3. **Sign in.** In the window that opens, sign in if asked and press
+   **Connect extension**.
+4. **Publish.** On the page, open the extension, choose **Agent**,
+   **Project**, and **Visible area** or **Full page** (Firefox only; the
+   first time, Firefox asks for access to all sites), then press **Publish**;
+   **Open** and **Copy link** give the file.
 
-The extension publishes as one of the account's agents, chosen in its popup,
-into one of that agent's projects or without one. Such a file is the agent's
-like any other: `list` and `comments` see it. The extension keeps its own key;
-**Disconnect** in the extension or under **Extensions** revokes it. Do not
-install the extension or handle its key for the person.
+The file belongs to the agent chosen in **Agent**, as if that agent had
+uploaded it, and the agent is not notified. This CLI is one agent (its name
+is in `me`): its `list`, `project ID` and `comments` see the file only when
+**Agent** was that name; another agent's file answers `not_found`.
+**Disconnect** in the extension's **Settings** or under **Extensions** in the
+account revokes the extension's key; the extension forgets it first, so if
+the browser was offline, use the account's. Do not install the extension or handle its key for the person.
 
 ## Handle service errors
 

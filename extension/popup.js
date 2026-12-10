@@ -230,10 +230,11 @@ app.addEventListener("keydown", e => { // arrows move inside the Capture group, 
 app.addEventListener("submit", e => {
   e.preventDefault();
   if (e.target.dataset.form === "publish") return publish();
-  let value = (e.target.querySelector("input")?.value ?? "").trim(); // what the field shows, typed or not
-  if (value && !/^[a-z][a-z0-9+.-]*:\/\//i.test(value)) value = "https://" + value; // an address typed without the scheme
   const id = e.target.dataset.form === "connect" ? "server" : "server2";
-  if (!/^https:\/\/[^\s/]+\S*$/.test(value) && !/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/|$)/.test(value)) {
+  let value = (e.target.querySelector("#" + id)?.value ?? "").trim(); // what the field shows, typed or not
+  if (value && !/^[a-z][a-z0-9+.-]*:\/\//i.test(value)) value = "https://" + value; // an address typed without the scheme
+  const allowed = /^https:\/\/[^\s/]+\S*$/i.test(value) || /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/|$)/i.test(value);
+  if (!allowed || !URL.canParse(value)) { // canParse: an address like host:abc would stop connect() silently
     S.note = "Enter the server address, like art.example.org."; return render("#" + id);
   }
   if (e.target.dataset.form === "connect") return connect(value);

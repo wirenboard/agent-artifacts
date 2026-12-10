@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.8.1] - 2026-12-10
+
+- The extension's **Connect** refuses an address it cannot use, such as
+  `host:abc`, with the same note as any other bad address instead of doing
+  nothing, and takes the scheme in any case.
+- The server in **Set up the extension** is the public URL's host whatever
+  the case of its scheme.
+- The agent skill says a screenshot belongs to the agent chosen in the
+  extension, so another agent's CLI cannot see it, and adds the publish step
+  and a direct link to the release page.
+
 ## [0.8.0] - 2026-12-10
 
 - With `AA_EXTENSION_URL` set, **Extensions** in the account shows **Set up

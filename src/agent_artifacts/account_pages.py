@@ -6,7 +6,7 @@ import ipaddress
 import re
 from collections import defaultdict
 from dataclasses import dataclass
-from urllib.parse import parse_qsl
+from urllib.parse import parse_qsl, urlsplit
 
 from starlette.concurrency import run_in_threadpool
 from starlette.requests import Request
@@ -349,8 +349,8 @@ class AccountPages:
             notice=notice,
             toast=toast,
             extension_url=self.extension_url,
-            # What the extension's Server field takes: the host, or the whole origin when it is not https.
-            extension_server=self.origin.removeprefix("https://"),
+            # What the extension's Server field takes: the host (accounts need an https public URL).
+            extension_server=urlsplit(self.origin).netloc,
             email=principal.google.email if principal.google else None,
             setup_mode=setup_mode,
             claim_preview=claim_preview,
