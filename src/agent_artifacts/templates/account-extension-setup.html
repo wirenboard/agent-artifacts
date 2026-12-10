@@ -1,0 +1,15 @@
+{% import "icons.html" as icon %}
+{#- How to get the extension and connect it to this server: open while none is connected. -#}
+<details class="account-details" id="extension-setup"{% if not extensions %} open{% endif %}>
+  <summary>Set up the extension{{ icon.chevron() }}</summary>
+  <ol class="account-steps">
+    <li><a href="{{ extension_url }}" target="_blank" rel="noopener">Get the extension</a> for Chrome or Firefox.
+      <p class="cap">Chrome: unzip it, open chrome://extensions, turn on Developer mode and press Load unpacked. Firefox 140 or later: open the .xpi file.</p></li>
+    <li>Open it from the browser toolbar, enter this server and press Connect.
+      <div class="account-form linkrow">
+        <input id="extension-server" type="text" readonly autocomplete="off" spellcheck="false" aria-label="Server" value="{{ extension_server }}">
+        <button type="button" class="btn" data-copy="extension-server" aria-label="Copy server"><span>Copy</span>{{ icon.check() }}</button>
+      </div></li>
+    <li>Sign in if asked and press Connect extension.</li>
+  </ol>
+</details>

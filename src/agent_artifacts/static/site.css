@@ -785,6 +785,13 @@ body.commenting .fan-item[data-act="comment"] .fan-sq { color: var(--on-color); 
 .account-details[open] > summary .pchev { transform: none; }
 .account-details > summary:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; border-radius: 6px; }
 .account-setup { margin-top: 4px; }
+/* Set up the extension: numbered steps, not rows; the server in the Share dialog's link row. */
+.account-access .account-steps > li { display: list-item; min-height: 0; padding: 0; box-shadow: none; }
+.account-steps { margin: 4px 0 0; padding-inline-start: 1.35em; }
+.account-steps > li + li { margin-top: 10px; }
+.account-steps .cap { margin: 4px 0 0; }
+.account-steps .linkrow { margin-top: 6px; }
+.account-steps .linkrow input { margin: 0; max-width: none; }
 .account-setup-modes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 6px; margin: 10px 0; }
 .account-setup-modes .btn { min-height: 36px; height: auto; padding: 5px 6px; white-space: normal; font-weight: 600; }

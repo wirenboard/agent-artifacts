@@ -120,8 +120,9 @@ A browser extension for Chrome and Firefox publishes a picture of the open tab
 as a file of one of your agents. It needs a service with accounts; a service
 without them is not supported.
 
-**Install.** On the account page, under **Extensions**, press **Get the
-extension**: it opens the release page.
+**Install.** On the account page, under **Extensions**, open **Set up the
+extension** and press **Get the extension**: it opens the release page. The
+same steps show this server's address with **Copy**, for **Connect** below.
 
 - Chrome: download the zip, unzip it, open `chrome://extensions`, turn on
   Developer mode and press **Load unpacked**.

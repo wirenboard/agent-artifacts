@@ -349,6 +349,8 @@ class AccountPages:
             notice=notice,
             toast=toast,
             extension_url=self.extension_url,
+            # What the extension's Server field takes: the host, or the whole origin when it is not https.
+            extension_server=self.origin.removeprefix("https://"),
             email=principal.google.email if principal.google else None,
             setup_mode=setup_mode,
             claim_preview=claim_preview,

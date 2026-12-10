@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.8.0] - 2026-12-10
+
+- With `AA_EXTENSION_URL` set, **Extensions** in the account shows **Set up
+  the extension**: the download link with how to install it in Chrome and
+  Firefox, this server with **Copy** to enter in the extension, and the
+  sign-in. It is open while no extension is connected and folded after.
+- The extension's **Connect** sends the address its field shows: after
+  **Disconnect** or an interrupted attempt it no longer asks to type the
+  server again. The extension has its own icon, and Firefox asks for access
+  to all sites on the first **Full page**.
+- The agent skill explains how people set up the extension.
+
 ## [0.7.0] - 2026-12-08
 
 - A browser extension for Chrome and Firefox publishes a screenshot of the

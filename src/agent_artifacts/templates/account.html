@@ -99,8 +99,9 @@
         </form>
       </li>
       {% endfor %}
-    </ul>{% if extension_url %}<p><a href="{{ extension_url }}" target="_blank" rel="noopener">Get the extension</a></p>{% endif %}
-    {% else %}<p class="empty">No extensions connected. <a href="{{ extension_url }}" target="_blank" rel="noopener">Get the extension</a></p>{% endif %}
+    </ul>
+    {% else %}<p class="empty">No extensions connected.</p>{% endif %}
+    {% if extension_url %}{% include "account-extension-setup.html" %}{% endif %}
   </section>{% endif %}
   {% include "account-devices-panel.html" %}
   </div>

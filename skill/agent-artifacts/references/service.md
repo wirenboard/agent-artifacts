@@ -82,6 +82,32 @@ Files with captured review evidence or a review Doc stay in projects.
 For an unresolved move, retry the identical `set` so discussion and Doc
 history remain with the original artifact.
 
+## Browser extension
+
+A person who asks how to publish a screenshot of a browser tab, or how to
+install or connect the Agent Artifacts extension, sets it up themselves; the
+agent explains, in the person's language. It needs an account on this
+service and Chrome or Firefox 140 or later.
+
+1. Get it from the account page: **Extensions**, then **Set up the
+   extension**, has the download link, these steps and this server's address
+   with **Copy**. Without that section, the user guide's "Publish a
+   screenshot from the browser" links the release. Chrome: unzip the zip,
+   open `chrome://extensions`, turn on Developer mode and press **Load
+   unpacked**. Firefox: open the `.xpi`.
+2. Open the extension from the toolbar, enter the server and press
+   **Connect**. The server is the host of this CLI's links (the origin of a
+   `url` it returns), never the key. Allow access to the server when the
+   browser asks.
+3. In the window that opens, sign in if asked and press **Connect
+   extension**.
+
+The extension publishes as one of the account's agents, chosen in its popup,
+into one of that agent's projects or without one. Such a file is the agent's
+like any other: `list` and `comments` see it. The extension keeps its own key;
+**Disconnect** in the extension or under **Extensions** revokes it. Do not
+install the extension or handle its key for the person.
+
 ## Handle service errors
 
 A CLI usage error exits 2. A service error exits 1 with an error payload.

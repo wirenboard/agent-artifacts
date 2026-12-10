@@ -1,6 +1,6 @@
 ---
 name: agent-artifacts
-description: Create, share, and revise reviewable files through Agent Artifacts, including reports, presentations, interface mockups, documents, spreadsheets, and images. Use for requests to share or update an artifact, act on its comments, subscribe to review events, record a Workspace review, or update the Agent Artifacts service.
+description: Create, share, and revise reviewable files through Agent Artifacts, including reports, presentations, interface mockups, documents, spreadsheets, and images. Use for requests to share or update an artifact, act on its comments, subscribe to review events, record a Workspace review, set up the browser extension that publishes tab screenshots, or update the Agent Artifacts service.
 ---
 
 # Agent Artifacts
@@ -12,7 +12,9 @@ Read [formats and verification](references/formats.md) for structure and
 format-specific checks, including the interface workflow. Use the
 [review checklist](references/review.md#feedback-checklist) for feedback or
 notifications. See [service operations](references/service.md) for setup,
-access, projects, and download commands.
+access, projects, and download commands, and for setting up the
+[browser extension](references/service.md#browser-extension) that publishes
+screenshots of a tab.
 
 ## Create and share
 
