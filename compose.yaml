@@ -8,6 +8,7 @@ services:
     environment:
       AA_PUBLIC_URL: ${AA_PUBLIC_URL:?set AA_PUBLIC_URL, e.g. https://art.example.org}
       AA_RAW_URL: ${AA_RAW_URL:-}
+      AA_EXTENSION_URL: ${AA_EXTENSION_URL:-}
       AA_ACCOUNTS: ${AA_ACCOUNTS:-0}
       AA_DRIVE_FOLDER_ID: ${AA_DRIVE_FOLDER_ID:-}
       AA_DRIVE_FOLDER_KIND: ${AA_DRIVE_FOLDER_KIND:-shared-drive}

@@ -46,10 +46,14 @@ class Config:
     drive: DriveFolderConfig | None = None
     drive_read_only: bool = False
     review_docs: bool = False
+    # Where people get the browser extension; "" hides the link.
+    extension_url: str = ""
 
     def __post_init__(self) -> None:
         if self.accounts:
             check_https_origin(self.public_url, "AA_PUBLIC_URL", "with accounts enabled")
+        if self.extension_url:
+            check_extension_url(self.extension_url)
         if self.drive is not None and (self.workspace is None or not self.accounts):
             raise ValueError("Drive storage requires Workspace sign-in and accounts")
         if self.drive_read_only and self.drive is None:
@@ -85,6 +89,7 @@ class Config:
             drive=drive,
             drive_read_only=read_only == "1",
             review_docs=review_docs == "1",
+            extension_url=check_extension_url(env.get("AA_EXTENSION_URL", "").strip()),
             ttl_seconds=int(float(env.get("AA_TTL_HOURS", "48")) * 3600),
             max_file_bytes=int(float(env.get("AA_MAX_FILE_MB", "25")) * MB),
             max_total_bytes=int(float(env.get("AA_MAX_TOTAL_MB", "2048")) * MB),
@@ -146,6 +151,14 @@ def check_public_url(url: str, name: str = "AA_PUBLIC_URL") -> str:
             "put the service behind a TLS reverse proxy and use https://"
         )
     return url.rstrip("/")
+
+
+def check_extension_url(url: str) -> str:
+    """``url`` when it is empty or an absolute HTTPS URL, else raise."""
+    parts = urlsplit(url)
+    if url and (parts.scheme != "https" or not parts.hostname or parts.username or not url.isprintable() or " " in url):
+        raise ValueError(f"AA_EXTENSION_URL must be an absolute HTTPS URL: {url!r}")
+    return url
 
 
 def check_raw_url(url: str, public_url: str) -> str:

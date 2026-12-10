@@ -238,13 +238,19 @@ docker compose exec app agent-artifacts agent remove ci-bot   # also deletes its
 | --- | --- | --- |
 | `AA_PUBLIC_URL` | required by `compose.yaml` | base of the links handed out |
 | `AA_RAW_URL` | empty | [the raw origin](#the-raw-origin-optional) for "Open separately"; empty hides that menu item |
+| `AA_EXTENSION_URL` | empty | absolute HTTPS URL where people get the browser extension; shown as **Get the extension** under Extensions in the account; with no extension connected and this empty, that section is hidden |
 | `AA_TTL_HOURS` | `48` | lifetime of a file after its last upload; files in a project have none |
 | `AA_MAX_FILE_MB` | `25` | size limit of one file |
 | `AA_MAX_TOTAL_MB` | `2048` | size limit of all stored files |
 | `AA_USER_QUOTA_MB` | `500` | size limit of one key's live files |
 | `AA_PORT` | `8090` | host port on `127.0.0.1` |
 
-`compose.yaml` passes `AA_PUBLIC_URL` and `AA_RAW_URL` into the container.
+Point `AA_EXTENSION_URL` at `https://github.com/aadegtyarev/agent-artifacts/releases/latest`, or at the
+latest release of your fork. `.github/workflows/extension.yml` builds the Chrome zip and the Firefox
+`.xpi` on a release tag; a fork needs the `AMO_JWT_ISSUER` and `AMO_JWT_SECRET` secrets to sign the
+Firefox package.
+
+`compose.yaml` passes `AA_PUBLIC_URL`, `AA_RAW_URL` and `AA_EXTENSION_URL` into the container.
 To change another one, add it under `environment:` in `compose.override.yaml`:
 
 ```yaml

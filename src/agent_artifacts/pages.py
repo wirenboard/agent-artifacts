@@ -306,11 +306,12 @@ def account_page(template: str, status: int, **context: object) -> HTMLResponse:
     return response
 
 
-def agent_connect_page(status: int, *, loopback: str, **context: object) -> HTMLResponse:
-    """Consent to connect an agent; the form may also redirect to the
-    requesting helper's loopback origin, and nowhere else."""
+def agent_connect_page(status: int, *, origin: str, browser: str | None, **context: object) -> HTMLResponse:
+    """Consent to connect an agent, or with a browser the extension; the form
+    may also redirect to the request's own origin, and nowhere else."""
+    title = "Connect the extension?" if browser else "Connect an agent?"
     response = _page(
-        "account-agent-connect.html", f"{JOIN_CSP} {loopback}", status, title="Connect an agent?", **context
+        "account-agent-connect.html", f"{JOIN_CSP} {origin}", status, title=title, browser=browser, **context
     )
     # Same-origin forms send Origin on POST; nothing goes to the helper.
     response.headers["Referrer-Policy"] = "same-origin"

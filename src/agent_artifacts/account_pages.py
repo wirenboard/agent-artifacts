@@ -84,6 +84,7 @@ class AccountPages:
         self.origin = config.public_url.rstrip("/")
         self.workspace = workspace
         self.google_enabled = workspace is not None
+        self.extension_url = config.extension_url
 
     def routes(self) -> list[Route]:
         routes = [
@@ -92,6 +93,7 @@ class AccountPages:
             Route("/account/devices/sign-out", self.sign_out, methods=["POST"]),
             Route("/account/agents/key", self.issue_key, methods=["POST"]),
             Route("/account/agents/revoke", self.revoke_key, methods=["POST"]),
+            Route("/account/extensions/disconnect", self.disconnect_extension, methods=["POST"]),
             Route("/account/delete", self.delete, methods=["POST"]),
             Route("/account/undo", self.undo, methods=["POST"]),
             Route("/api/v1/me/account-claim", self.issue_claim, methods=["POST"]),
@@ -279,7 +281,8 @@ class AccountPages:
             if request.query_params.get("linked") == "1"
             else None
         )
-        return await self._render_account(request, principal, notice=notice)
+        toast = "Extension disconnected." if request.query_params.get("disconnected") == "1" else None
+        return await self._render_account(request, principal, notice=notice, toast=toast)
 
     async def _render_account(
         self,
@@ -288,6 +291,7 @@ class AccountPages:
         *,
         code: str | None = None,
         notice: str | None = None,
+        toast: str | None = None,
         status: int = 200,
         setup_mode: str | None = None,
         claim_preview: ClaimPreview | None = None,
@@ -323,6 +327,7 @@ class AccountPages:
             deletions = [(d, int((d.deadline - now) * 1000)) for d in pending if d.can_undo and d.deadline > now]
             return {
                 "agents": agents,
+                "extensions": self.accounts.account_keys(principal.account_id),
                 "projects": [(p, pages.file_rows(grouped[p.id], now)) for p in projects],
                 "project_scopes": {
                     p.id: project_delete_scope(p.title, (a.id for a in grouped[p.id])).fingerprint for p in projects
@@ -342,6 +347,8 @@ class AccountPages:
             pairing=not self.google_enabled,
             code=code,
             notice=notice,
+            toast=toast,
+            extension_url=self.extension_url,
             email=principal.google.email if principal.google else None,
             setup_mode=setup_mode,
             claim_preview=claim_preview,
@@ -477,6 +484,20 @@ class AccountPages:
         if not await run_in_threadpool(self.accounts.revoke_agent_key, name, **self._binding(request, principal)):
             return pages.message(404, "Key not found.")
         return _redirect("/account")
+
+    async def disconnect_extension(self, request: Request) -> Response:
+        if not self._same_origin(request):
+            return self._forbidden()
+        principal = await self.principal(request)
+        if not principal:
+            return _redirect("/")
+        values = await _form(request, {"id"}) or {}
+        key_id = values.get("id", "")
+        if not re.fullmatch(ID_RE, key_id) or not await run_in_threadpool(
+            self.accounts.disconnect_extension, key_id, **self._binding(request, principal)
+        ):
+            return pages.message(404, "Extension not found.")
+        return _redirect("/account?disconnected=1")
 
     async def issue_recovery(self, request: Request) -> Response:
         if not self._same_origin(request):

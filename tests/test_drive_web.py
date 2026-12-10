@@ -648,3 +648,14 @@ def test_drive_injection_requires_workspace(tmp_path):
     config = Config(data_dir=tmp_path, public_url=MAIN)
     with pytest.raises(ValueError, match="Workspace"):
         create_app(config, drive=FakeDrive())
+
+
+def test_idempotency_key_replays_a_drive_upload(env):
+    client, store, drive, headers, _ = env
+    headers = headers | {"Idempotency-Key": "retry-1"}
+    first = client.post("/api/v1/artifacts", headers=headers, files={"file": ("a.txt", b"one")})
+    files = {k: list(v) for k, v in drive.files.items()}
+    again = client.post("/api/v1/artifacts", headers=headers, files={"file": ("a.txt", b"one")})
+    assert first.status_code == again.status_code == 201
+    assert first.json()["id"] == again.json()["id"]
+    assert drive.files == files

@@ -1,5 +1,41 @@
 # Changelog
 
+## [0.7.0] - 2026-12-08
+
+- A browser extension for Chrome and Firefox publishes a screenshot of the
+  open tab as a file of one of your agents, in one of its projects or with no
+  project. It connects once to your account, asks which agent each time,
+  captures the visible area (or the whole page in Firefox 140 and later), and
+  gives the link with **Open** and **Copy link**; a failed publish keeps the
+  picture and **Retry** never makes a second file. Each release tag now
+  attaches the Chrome zip and the signed Firefox package to the GitHub
+  release; the user guide says how to install them.
+
+## [0.6.0] - 2026-12-08
+
+- An extension's account key may act as an agent linked to the same account:
+  `GET /api/v1/account/agents` lists those agents, and with the header
+  `X-Artifacts-Agent: <name>` the key may call `GET /api/v1/projects` and
+  `POST /api/v1/artifacts` as that agent, the file belonging to the agent. Any
+  other agent call with an account key answers `403`.
+- A folder in the files folder no longer stops the periodic cleanup of
+  interrupted uploads.
+
+## [0.5.0] - 2026-12-08
+
+- Uploads accept an `Idempotency-Key` header. A retry with the same key and
+  the same request within 24 hours answers with the file the first upload
+  made instead of saving a second copy; the same key with a different request
+  is refused with `409 idempotency_key_reused`.
+- A browser extension can connect to an account. The consent page **Connect
+  the extension?** gives it its own account key, not an agent's key, and the
+  account lists it under **Extensions** with **Disconnect**. The new setting
+  `AA_EXTENSION_URL` adds a **Get the extension** link there; with no
+  extension connected and no setting the section is hidden. The extension
+  itself is not released yet.
+- The database moves to version 26 on first start; back it up before
+  upgrading, as an older release cannot use it afterwards.
+
 ## [0.4.1] - 2026-12-02
 
 - **Create key** and **Connect an agent?** accept spaces in the agent name

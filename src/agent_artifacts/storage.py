@@ -54,7 +54,8 @@ class DiskStorage:
     def cleanup(self, known: set[str], stale: float) -> None:
         for f in self._files.iterdir():
             try:
-                old = f.stat().st_mtime < stale
+                # A stray folder (a misplaced restore) is not ours to remove.
+                old = f.is_file() and f.stat().st_mtime < stale
             except FileNotFoundError:
                 continue
             if f.name not in known and old:

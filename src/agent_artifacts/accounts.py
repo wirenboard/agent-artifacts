@@ -24,6 +24,7 @@ PAIR_TTL = 5 * 60
 DEVICE_TTL = 30 * 24 * 60 * 60
 MAX_DEVICES = 20
 MAX_AGENTS = 50
+MAX_ACCOUNT_KEYS = 10
 PAIR_TRIES_PER_CLIENT = 12
 PAIR_TRIES_TOTAL = 120
 _RATE_WINDOW = 60
@@ -77,6 +78,20 @@ CREATE TABLE account_recovery (
 );
 """
 
+# Keys the browser extension holds. A separate table: they never authenticate
+# as an agent.
+ACCOUNT_KEYS_SCHEMA = """
+CREATE TABLE account_keys (
+    id TEXT PRIMARY KEY NOT NULL,
+    account_id TEXT NOT NULL REFERENCES human_accounts(id) ON DELETE CASCADE,
+    key_hash TEXT NOT NULL UNIQUE,
+    browser TEXT NOT NULL,
+    created_at REAL NOT NULL,
+    last_used_at REAL
+);
+CREATE INDEX account_keys_owner ON account_keys(account_id, created_at);
+"""
+
 
 def _digest(purpose: bytes, value: str) -> str:
     return hashlib.sha256(b"aa-account-v1\0" + purpose + b"\0" + value.encode()).hexdigest()
@@ -107,6 +122,14 @@ class LinkedAgent:
     name: str
     active: bool
     admin: bool
+
+
+@dataclass(frozen=True)
+class AccountKey:
+    id: str
+    browser: str
+    created_at: float
+    last_used_at: float | None
 
 
 @dataclass(frozen=True)
@@ -295,14 +318,67 @@ class Accounts:
         return key
 
     def revoke_key(self, key: str) -> bool:
-        """Revoke a non-admin key presented by its holder. Files and projects stay."""
+        """Revoke a non-admin agent key or an account key presented by its
+        holder. Files and projects stay."""
         if not key or len(key) > 512:
             return False
         with self._conn(write=True) as db:
+            agents = db.execute(
+                "UPDATE agents SET key_hash = ? WHERE key_hash = ? AND admin = 0",
+                (revoked_key_marker(), hash_key(key)),
+            ).rowcount
+            return agents + db.execute("DELETE FROM account_keys WHERE key_hash = ?", (hash_key(key),)).rowcount > 0
+
+    def create_account_key(self, account_id: str, browser: str) -> str:
+        """A new account key for the extension of ``browser``, after its owner
+        approved it in the browser. Raises AccountFull at MAX_ACCOUNT_KEYS."""
+        key = new_key()
+        with self._conn(write=True) as db:
+            count = db.execute("SELECT count(*) FROM account_keys WHERE account_id = ?", (account_id,)).fetchone()[0]
+            if count >= MAX_ACCOUNT_KEYS:
+                raise AccountFull
+            db.execute(
+                "INSERT INTO account_keys VALUES (?, ?, ?, ?, ?, NULL)",
+                (secrets.token_urlsafe(16), account_id, hash_key(key), browser, self._clock()),
+            )
+        return key
+
+    def account_for_key(self, key: str) -> str | None:
+        """The account an account key belongs to; the key's use is not noted."""
+        with self._conn() as db:
+            row = db.execute("SELECT account_id FROM account_keys WHERE key_hash = ?", (hash_key(key),)).fetchone()
+        return row[0] if row else None
+
+    def use_account_key(self, key: str) -> bool:
+        """Whether ``key`` is a current account key; notes the use."""
+        with self._conn(write=True) as db:
             return (
                 db.execute(
-                    "UPDATE agents SET key_hash = ? WHERE key_hash = ? AND admin = 0",
-                    (revoked_key_marker(), hash_key(key)),
+                    "UPDATE account_keys SET last_used_at = ? WHERE key_hash = ?", (self._clock(), hash_key(key))
+                ).rowcount
+                > 0
+            )
+
+    def account_keys(self, account_id: str) -> list[AccountKey]:
+        with self._conn() as db:
+            return [
+                AccountKey(*row)
+                for row in db.execute(
+                    "SELECT id, browser, created_at, last_used_at FROM account_keys "
+                    "WHERE account_id = ? ORDER BY created_at, id",
+                    (account_id,),
+                )
+            ]
+
+    def disconnect_extension(
+        self, key_id: str, *, device_token: str | None = None, google_subject: str | None = None
+    ) -> bool:
+        with self._conn(write=True) as db:
+            account_id = self.bound_account(db, device_token, google_subject)
+            return (
+                account_id is not None
+                and db.execute(
+                    "DELETE FROM account_keys WHERE id = ? AND account_id = ?", (key_id, account_id)
                 ).rowcount
                 > 0
             )

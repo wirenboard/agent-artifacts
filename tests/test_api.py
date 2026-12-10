@@ -395,9 +395,12 @@ def test_crash_leftovers_are_purged(env):
     _, store, _ = env
     leftover = (store._db.parent / "files") / ".abc.tmp"
     leftover.write_bytes(b"x")
-    os.utime(leftover, (0, 0))
+    stray = leftover.with_name("files")
+    stray.mkdir()
+    for path in (leftover, stray):
+        os.utime(path, (0, 0))
     store.purge_expired()
-    assert not leftover.exists()
+    assert not leftover.exists() and stray.is_dir()
 
 
 def test_markdown_cap_and_raw_framing_headers(env, monkeypatch):

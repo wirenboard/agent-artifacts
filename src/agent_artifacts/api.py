@@ -31,13 +31,38 @@ async def on_api_error(request: Request, e: Exception) -> JSONResponse:
     return error(e.status, e.code, e.message, **e.extra)
 
 
-def require_agent(store: Store, request: Request) -> str:
-    """The calling agent's name, or 401."""
+# What an account key may call, acting as a linked agent named in X-Artifacts-Agent.
+ACTING_CALLS = {("GET", "/api/v1/projects"), ("POST", "/api/v1/artifacts")}
+
+
+def bearer(request: Request) -> str:
     scheme, _, key = request.headers.get("authorization", "").partition(" ")
-    agent = store.agent_for_key(key.strip()) if scheme.lower() == "bearer" and key else None
-    if agent is None:
-        raise ApiError(401, "unauthorized", "missing or unknown agent key")
-    return agent
+    return key.strip() if scheme.lower() == "bearer" else ""
+
+
+def require_account(store: Store, request: Request) -> str:
+    """The account of the calling account key, or 401."""
+    key = bearer(request)
+    account = store.accounts.account_for_key(key) if key else None
+    if account is None:
+        raise ApiError(401, "unauthorized", "missing or unknown key")
+    return account
+
+
+def require_agent(store: Store, request: Request) -> str:
+    """The calling agent's name, or 401. An account key acts as the linked agent
+    named in X-Artifacts-Agent, on ACTING_CALLS only, else 403."""
+    key = bearer(request)
+    agent = store.agent_for_key(key) if key else None
+    if agent is not None:
+        return agent
+    account = require_account(store, request)
+    name = request.headers.get("x-artifacts-agent")
+    linked = {a.name for a in store.accounts.linked_agents(account) if a.active}
+    if (request.method, request.url.path) not in ACTING_CALLS or name not in linked:
+        raise ApiError(403, "forbidden", "this key may only act as an agent linked to its account")
+    store.accounts.use_account_key(key)
+    return name
 
 
 def require_admin(store: Store, request: Request) -> str:

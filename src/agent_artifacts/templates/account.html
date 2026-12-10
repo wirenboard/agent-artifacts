@@ -24,9 +24,10 @@
     <li class="account-row">{{ files.link(row, named='account-file') }}{{ row_actions('file', row.a, origin) }}</li>
 {%- endmacro %}
 {% block body %}
-{% if deletions %}
-<aside id="account-deletions" class="toast toast-top on" aria-label="Recently deleted">
+{% if deletions or toast %}
+<aside id="account-deletions" class="toast toast-top on" aria-label="Recent changes">
   <div class="toast-stack">
+    {% if toast %}<div class="toast-box" data-undo-ms="2600"><span class="toast-text" role="status">{{ toast }}</span></div>{% endif %}
     {% for entry, remaining_ms in deletions %}
     <form id="account-undo-{{ entry.id }}" method="post" action="/account/undo" class="toast-box" data-undo-ms="{{ remaining_ms }}">
       <span class="toast-text" role="status">Deleted {% if entry.kind == 'project' %}1 project, {% endif %}{{ entry.files }} {{ 'file' if entry.files == 1 else 'files' }} · {{ entry.title }}</span>
@@ -86,6 +87,21 @@
     </ul>{% else %}<p class="empty">No linked agents yet</p>{% endif %}
     {% include "account-setup-panel.html" %}
   </section>
+  {% if extensions or extension_url %}<section aria-labelledby="account-extensions">
+    <h2 id="account-extensions" class="sec">Extensions</h2>
+    {% if extensions %}<ul>
+      {% for key in extensions %}
+      <li>
+        <span class="account-item">Agent Artifacts for {{ key.browser }}<span class="st">Connected <time datetime="{{ iso(key.created_at) }}" data-version-time>{{ iso(key.created_at, human=True) }}</time></span></span>
+        <form method="post" action="/account/extensions/disconnect">
+          <input type="hidden" name="id" value="{{ key.id }}">
+          <button type="submit" class="btn" aria-label="Disconnect Agent Artifacts for {{ key.browser }}">Disconnect</button>
+        </form>
+      </li>
+      {% endfor %}
+    </ul>{% if extension_url %}<p><a href="{{ extension_url }}" target="_blank" rel="noopener">Get the extension</a></p>{% endif %}
+    {% else %}<p class="empty">No extensions connected. <a href="{{ extension_url }}" target="_blank" rel="noopener">Get the extension</a></p>{% endif %}
+  </section>{% endif %}
   {% include "account-devices-panel.html" %}
   </div>
   </div>

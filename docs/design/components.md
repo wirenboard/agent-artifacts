@@ -572,6 +572,53 @@ request, too many waiting connections, a full account) is the
 gets focus back; only a refused or taken name is marked invalid. The key is
 never on the page.
 
+**Connect the extension?** is the same page for the browser extension's
+redirect (`chromiumapp.org` or `extensions.allizom.org`) instead of a helper's
+loopback address. It has no name field: the text names the browser, says it
+"asks to publish screenshots for" the signed-in email (or "this account") on
+the server, and says that the
+extension gets its own key, not an agent's. The primary action is **Connect
+extension**, then a **Cancel** link; answers sit as a line above the button.
+
+**Extensions** follows **Agent keys** in the same column, a
+[group title](#groups-in-the-list) over the same rows: "Agent Artifacts for
+Chrome" (or "Firefox") in 16 px text, "Connected Dec 2, 15:05" muted under it
+and **Disconnect** at the right, read as "Disconnect Agent Artifacts for
+Chrome". It acts at once, without a confirmation, and the top-centred toast
+(without Undo, 2.6 s) says "Extension disconnected." With none, the section
+shows "No extensions connected." The link **Get the extension** (the page's
+plain link, opening in a new tab) follows the list or that line when the
+installation sets `AA_EXTENSION_URL`; with neither keys nor the setting the
+section is not shown.
+
 Confirm **Revoke key** because the old credential cannot be restored. After
 revocation offer **Issue new key** without changing the files or projects.
 The muted **GitHub** footer appears on the account and device entry pages.
+
+## Browser extension popup
+
+The popup is built from the product's own styles: `build.py` copies `site.css`
+into the package, and `popup.css` adds only what a small window needs. It uses
+the [invite and key pages](#invite-key-and-message-pages) column (`.join`),
+the [fields](#text-fields) and their notes, the [buttons](#buttons) and the
+[toast](#toast). It is 360 px wide and scrolls inside 600 px.
+
+The toolbar icon is `extension/icons/icon.svg`: a `--blue` (`#0a64d8`) rounded
+square with white viewfinder corners and the agent star from the
+[icons](icons.md), one mark for light and dark toolbars. The 16, 32, 48 and
+128 px PNGs in the same folder are rendered from it.
+
+Views, one at a time: **Connect to a server** (the Server field and
+**Connect**), **Connecting…**, **This server has no accounts**, **Connect
+again** (access revoked), **Settings** (server, **Disconnect**), **Publish
+screenshot** and **Published** (the link, **Open**, **Copy link**).
+
+On **Publish screenshot**, the [segmented control](#segmented-control)
+**Visible area** / **Full page** sits above a short preview, then **Agent**,
+**Project**, **Title** and the primary **Publish**. In Chrome **Full page** is
+disabled and a caption below the control says why. In Firefox, until the
+extension has access to all sites, the caption says that **Full page** asks for
+it once; the first **Full page** asks the browser, and a refusal keeps
+**Visible area**. A failure is one red
+(`--red`) line in place of the answer, and **Retry** replaces **Publish**; the
+picture and the choices stay.

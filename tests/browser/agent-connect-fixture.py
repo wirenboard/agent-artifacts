@@ -8,6 +8,7 @@ Google sign-in returns at once as person@company.example; no real account is use
 
 import argparse
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -63,6 +64,7 @@ def main() -> None:
             base,
             workspace=WorkspaceConfig("client", "secret", "company.example"),
             accounts=True,
+            extension_url=os.environ.get("AA_EXTENSION_URL", ""),
         )
         app = web.create_app(config, store)
         Path(args.out).write_text(json.dumps({"base": base, "mode": "google", "cert": cert.read_text()}))
