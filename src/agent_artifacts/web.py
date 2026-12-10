@@ -1340,7 +1340,7 @@ def _host(scope) -> str:  # noqa: ANN001
 
 def _account_routes(store: Store, config: Config, workspace: WorkspaceAuth | None) -> list:
     account = AccountPages(store, config, workspace)
-    return [*account.routes(), *AgentOAuth(store, account).routes()]
+    return [*account.routes(), *AgentOAuth(store, account, config.extension_ids).routes()]
 
 
 class _CommonHeaders:

@@ -2,6 +2,7 @@
 // accepted wireframes and the product's site.css classes.
 const api = globalThis.browser ?? chrome;
 const store = api.storage.local;
+const PRESET_SERVER = ""; // build.py --server puts a server here: the field shows it until one is saved
 const FULL = !!api.runtime.getBrowserInfo; // Firefox only: Chrome has no whole-page capture without debugging access
 const S = { view: "loading", mode: "visible", agents: [], projects: [], idem: crypto.randomUUID(), busy: false };
 const app = document.getElementById("app");
@@ -92,6 +93,21 @@ async function call(path, init = {}) {
   return send();
 }
 const asAgent = () => ({ "X-Artifacts-Agent": S.agent });
+
+// The server whose account page is open: that page names its own origin in a meta tag. Read on the click on the
+// toolbar button (activeTab), only while no server is saved and the build names none, only on https, and taken only
+// when the tag names the page's own origin. A tab that is still loading or stuck gives up after half a second.
+async function pageServer() {
+  try {
+    const [tab] = await api.tabs.query({ active: true, currentWindow: true });
+    const url = new URL(tab.url);
+    if (url.protocol !== "https:") return undefined;
+    const read = api.scripting.executeScript({ target: { tabId: tab.id }, injectImmediately: true,
+      func: () => document.querySelector('meta[name="agent-artifacts-server"]')?.content ?? "" });
+    const [{ result } = {}] = await Promise.race([read, new Promise(done => setTimeout(done, 500, []))]);
+    return result && new URL(result).origin === url.origin ? url.origin : undefined;
+  } catch { return undefined; }
+}
 
 async function shoot() {
   S.shot = undefined; S.error = "";
@@ -247,5 +263,7 @@ app.addEventListener("submit", e => {
 
 (async () => {
   Object.assign(S, await store.get(["server", "key", "refresh"]));
+  // A build's server comes first: no page may stand in for the server it was made for.
+  if (!S.key && !S.server) S.server = PRESET_SERVER || await pageServer();
   S.key ? openCapture() : go("first");
 })();

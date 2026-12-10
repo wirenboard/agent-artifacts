@@ -99,8 +99,9 @@ or later.
    `chrome://extensions`, turn on Developer mode, press **Load unpacked** and
    choose that folder. Firefox: in `about:addons` press the gear, then
    **Install Add-on From File…**, or drag the `.xpi` into a Firefox window.
-2. **Connect.** Open the extension from the toolbar, enter the server and
-   press **Connect**. The server is the host of this CLI's links (the origin
+2. **Connect.** Open the extension from the toolbar on the account page:
+   before it has a server, it fills in the server. On another page, enter
+   the server, then press **Connect**. The server is the host of this CLI's links (the origin
    of a `url` it returns), never the key. Allow access to the server when the
    browser asks.
 3. **Sign in.** In the window that opens, sign in if asked and press

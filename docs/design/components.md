@@ -592,8 +592,9 @@ fold like **Add an agent**, open while no extension is connected and folded
 otherwise. Inside, an ordered list of three steps in the 16 px text, not rows
 (no hairline, no row height): **Get the extension** (the page's plain link,
 opening in a new tab) "for Chrome or Firefox", with how to install it in a
-muted 13 px caption; "Open it from the browser toolbar, enter this server and
-press Connect." over the Share dialog's link row (a read-only 40 px field with
+muted 13 px caption; "Open it from the browser toolbar on this page: it fills
+in this server. Press Connect." with the muted 13 px caption "Opened on another
+page, it needs this server:" over the Share dialog's link row (a read-only 40 px field with
 this server, **Copy** at the right, its check mark after a copy), read as
 "Copy server"; "Sign in if asked and press Connect extension."
 With neither keys nor the setting the section is not shown.

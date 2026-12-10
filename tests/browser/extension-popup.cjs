@@ -135,6 +135,7 @@ async function tabOrder(p) {
     await sw.evaluate(id => new Promise(done => { const look = () => chrome.tabs.get(id).then(t => t.status === 'complete' ? done() : setTimeout(look, 100)); look(); }), target.id);
     preview = ctx.pages().find(pg => pg.url().includes(`/p/${project}`));
     target.title = await sw.evaluate(id => chrome.tabs.get(id).then(t => t.title), target.id);
+    target.url = at(`/p/${project}`); // a page of this server without the account page's tag
     let view = [360, 'light', 'default']; // width, theme and Text size of the popups opened now
     const popup = async (data = {}, init) => {
       const [width, scheme, text] = view;
@@ -334,6 +335,25 @@ async function tabOrder(p) {
     await ctx.unroute(at('/oauth/authorize'));
     await p.close();
     console.log('a server shown in the field connects without typing OK');
+
+    // Opened on this server's account page with no server saved, the popup fills it in from the page.
+    const account = await sw.evaluate(async url => {
+      const w = await chrome.windows.create({url, focused: true});
+      const id = w.tabs[0].id;
+      await new Promise(done => { const look = () => chrome.tabs.get(id).then(t => t.status === 'complete' ? done() : setTimeout(look, 100)); look(); });
+      return {id, windowId: w.id, url: (await chrome.tabs.get(id)).url};
+    }, at('/account'));
+    assert.equal(new URL(account.url).pathname, '/account', 'the account page, signed in');
+    p = await popup({}, `chrome.tabs.query = async () => [${JSON.stringify(account)}];`);
+    await p.getByRole('heading', {name: 'Connect to a server', exact: true}).waitFor();
+    assert.equal(await p.getByLabel('Server', {exact: true}).inputValue(), base.origin, 'the account page names its server');
+    await p.close();
+    p = await popup({}); // on another page (the project), nothing to fill in
+    await p.getByRole('heading', {name: 'Connect to a server', exact: true}).waitFor();
+    assert.equal(await p.getByLabel('Server', {exact: true}).inputValue(), '');
+    await p.close();
+    await sw.evaluate(id => chrome.tabs.remove(id), account.id);
+    console.log('the account page fills in its server OK');
 
     // The real sign-in: Connect opens the browser's sign-in window (launchWebAuthFlow), the person approves,
     // and the key reaches storage.local.
