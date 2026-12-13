@@ -176,6 +176,27 @@ def test_markdown_is_sent_for_the_browser_to_render(env):
     assert json.dumps(text).replace("<", "\\u003c") in raw.text
 
 
+def test_markdown_front_matter_and_mermaid_renderers_are_added_without_changing_source(env):
+    client, _, keys = env
+    plain = upload(client, keys["alice"], "plain.md", b"# Plain\n").json()
+    plain_page = client.get(f"/a/{plain['id']}/raw").text
+    assert 'globalThis["mermaid"]' not in plain_page
+
+    source = (
+        "---\nid: test\nstatus: agreed\n---\n\n"
+        "# Render test\n\nSee [R-DS-001] and [AC-DS-001].\n\n"
+        "```mermaid\nflowchart LR\n  A --> B\n```\n"
+    )
+    art = upload(client, keys["alice"], "render-test.md", source.encode()).json()
+    page = client.get(f"/a/{art['id']}/raw").text
+    assert 'globalThis["mermaid"]' in page
+    assert "const stripFrontMatter" in page
+    assert json.dumps(source).replace("<", "\\u003c") in page
+    assert 'securityLevel: "strict"' in page
+    assert "flowchart: { useMaxWidth: false }" in page
+    assert "sequence: { useMaxWidth: false }" in page
+
+
 @pytest.mark.parametrize(
     ("filename", "data"),
     [("a.html", b"<p>Hi"), ("a.md", b"# Hi"), ("a.txt", b"Hi")],

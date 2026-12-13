@@ -42,6 +42,23 @@ flowchart LR
 - Space per person. When it runs out, the agent deletes only files it
   clearly superseded in the same project, and asks otherwise.
 
+## Markdown rendering
+
+- YAML front matter at the start of a Markdown file is hidden in the view;
+  the uploaded file and its download keep it unchanged.
+- Square-bracket specification IDs such as `[R-DS-001]`, `[AC-DS-001]`,
+  `[D-20261213-40]` and `[Q-DS-02]` appear as compact labels.
+- Mermaid code fences render offline in the preview. The bundled Mermaid Tiny
+  supports common diagrams such as flowcharts and sequence diagrams; it omits
+  architecture and mind map diagrams. Pages without a Mermaid fence do not
+  include its renderer.
+- [Markdown render check](docs/examples/markdown-render-check.md) exercises
+  front matter, service IDs, long tables and Mermaid diagrams.
+- Markdown follows WB.CAD's light and dark reading theme, based on **Flexoki**
+  by Steph Ango: [theme](https://stephango.com/flexoki), [source and MIT
+  license](https://github.com/kepano/flexoki).
+- Tables and wide diagrams scroll within their own area on narrow screens.
+
 ## Quick start
 
 - **Got an invite?** Open it, press the button and paste the text it gives you

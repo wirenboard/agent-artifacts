@@ -1,39 +1,173 @@
 <!doctype html>
-{#- The Markdown source and a renderer; the viewer's browser does the work,
-    inside the sandbox, so everything is inline. Its colours are the light
-    values of tokens.md (--fg, --bg, --surface, --line, --muted). #}
+{#- Markdown is rendered inside its sandbox. All assets are inline; Mermaid is
+    included only when this file has a Mermaid code fence. #}
 <html><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{ title }}</title>
 <style>
-body{max-width:820px;margin:0 auto;padding:24px 16px;font:16px/1.6 system-ui,sans-serif;color:#1c1c1e;background:#fff}
-pre,code{background:#f2f2f7;border-radius:4px}pre{padding:12px;overflow:auto}
-code{padding:1px 4px}pre code{padding:0}table{border-collapse:collapse}
-th,td{border:1px solid #d1d1d6;padding:4px 8px}img{max-width:100%}
-blockquote{margin:0;padding-left:12px;border-left:3px solid #d1d1d6;color:#6e6e73}
+:root{
+  color-scheme:light;
+  --wb-bg:#F6F5F2;--wb-surface:#FFFFFF;--wb-line:#DAD8CE;--wb-fg:#1C1B1A;
+  --wb-mut:#6F6E69;--wb-acc:#AF3800;--wb-warn:#F6E2C8;
+  --wb-room:#F3F1EA;--wb-radius:14px;
+}
+@media(prefers-color-scheme:dark){
+  :root{
+    color-scheme:dark;
+    --wb-bg:#100F0F;--wb-surface:#1C1B1A;--wb-line:#343331;--wb-fg:#CECDC3;
+    --wb-mut:#878580;--wb-acc:#DA702C;--wb-warn:#3F2A12;
+    --wb-room:#232221;
+  }
+}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%;scroll-behavior:smooth}
+body{margin:0;background:var(--wb-bg);color:var(--wb-fg);font:16px/1.65 system-ui,-apple-system,"Segoe UI",sans-serif}
+.document{width:min(100%,900px);min-height:calc(100vh - 40px);margin:20px auto;padding:36px clamp(22px,6vw,52px) 48px;background:var(--wb-surface);border:1px solid var(--wb-line);border-radius:var(--wb-radius)}
+h1,h2,h3,h4,h5,h6{line-height:1.25;scroll-margin-top:16px}
+h1{font-size:clamp(1.7rem,5vw,2.1rem);letter-spacing:-.025em;margin:0 0 1.2em}
+h2{font-size:1.45rem;letter-spacing:-.015em;margin:2em 0 .65em;padding-bottom:.35em;border-bottom:1px solid var(--wb-line)}
+h3{font-size:1.18rem;margin:1.6em 0 .5em}
+h4,h5,h6{font-size:1rem;margin:1.4em 0 .4em}
+p,ul,ol,blockquote,table,.table-wrap{margin:0 0 1em}
+ul,ol{padding-left:1.45em}
+li+li{margin-top:.3em}
+a{color:var(--wb-acc);text-decoration-thickness:1px;text-underline-offset:3px;overflow-wrap:anywhere}
+a:focus-visible{outline:2px solid var(--wb-acc);outline-offset:3px;border-radius:2px}
+hr{height:1px;margin:2em 0;border:0;background:var(--wb-line)}
+blockquote{padding:12px 16px;border-left:3px solid var(--wb-acc);border-radius:0 10px 10px 0;background:var(--wb-bg);color:var(--wb-mut)}
+blockquote>:last-child{margin-bottom:0}
+code{padding:.12em .36em;border:1px solid var(--wb-line);border-radius:6px;background:var(--wb-bg);font: .9em/1.5 ui-monospace,SFMono-Regular,Consolas,monospace;overflow-wrap:anywhere}
+pre{max-width:100%;margin:1.25em 0;padding:14px 16px;overflow:auto;border:1px solid var(--wb-line);border-radius:12px;background:var(--wb-bg);line-height:1.5;-webkit-overflow-scrolling:touch}
+pre code{padding:0;border:0;background:transparent;overflow-wrap:normal}
+.table-wrap{max-width:100%;overflow:auto;border:1px solid var(--wb-line);border-radius:10px;-webkit-overflow-scrolling:touch}
+table{width:100%;margin:0;border-collapse:collapse;font-size:.95em}
+th,td{padding:9px 12px;border-bottom:1px solid var(--wb-line);text-align:left;vertical-align:top}
+th{background:var(--wb-bg);font-weight:650;white-space:nowrap}
+tr:last-child td{border-bottom:0}
+img{max-width:100%;height:auto;border-radius:8px}
+.spec-id{display:inline-block;padding:.04em .38em;border:1px solid var(--wb-line);border-left:2px solid var(--wb-acc);border-radius:6px;background:var(--wb-bg);font:600 .85em/1.45 ui-monospace,SFMono-Regular,Consolas,monospace;white-space:nowrap;vertical-align:.04em}
+pre.mermaid{min-height:2em;overflow:auto;text-align:center}
+pre.mermaid svg{display:inline-block;width:auto;max-width:none!important;height:auto;margin:auto}
+@media(max-width:520px){
+  .document{min-height:100vh;margin:0;padding:25px 18px 42px;border:0;border-radius:0}
+  h1{font-size:1.7rem}
+  h2{font-size:1.3rem}
+  th,td{padding:8px 10px}
+}
 </style></head><body>
 <script>{{ marked }}</script>
+{% if mermaid %}<script>{{ mermaid }}</script>{% endif %}
 <script>{{ links }}</script>
 <script>
 const SOURCE = {{ source }};
-document.body.innerHTML = marked.parse(SOURCE);
-// Heading ids for #anchor links, and links to other sites in a new tab (the
-// only way out of the sandbox). Links to other files of the service stay in
-// this tab: the pin script asks the viewer to open them in its own.
+const stripFrontMatter = (source) => {
+  const text = source.replace(/^\uFEFF/, "");
+  const frontMatter = /^---[ \t]*\r?\n[\s\S]*?\r?\n(?:---|\.\.\.)[ \t]*(?:\r?\n|$)/.exec(text);
+  return frontMatter ? text.slice(frontMatter[0].length) : text;
+};
+const doc = document.createElement("main");
+doc.className = "document";
+doc.innerHTML = marked.parse(stripFrontMatter(SOURCE));
+document.body.replaceChildren(doc);
+
+for (const table of doc.querySelectorAll("table")) {
+  const wrap = document.createElement("div");
+  wrap.className = "table-wrap";
+  table.replaceWith(wrap);
+  wrap.append(table);
+}
+
+// Render WB.CAD specification references as compact labels, while leaving
+// code, raw HTML and Mermaid source untouched.
+const serviceId = /\[(?:R|AC|D|Q)-[A-Z0-9]+(?:-[A-Z0-9]+)*\]/g;
+const serviceIdText = /\[(?:R|AC|D|Q)-[A-Z0-9]+(?:-[A-Z0-9]+)*\]/;
+const walker = document.createTreeWalker(doc, NodeFilter.SHOW_TEXT, {
+  acceptNode(node) {
+    if (!serviceIdText.test(node.nodeValue)) return NodeFilter.FILTER_REJECT;
+    if (node.parentElement.closest("code,pre,script,style,svg")) return NodeFilter.FILTER_REJECT;
+    return NodeFilter.FILTER_ACCEPT;
+  },
+});
+const idNodes = [];
+while (walker.nextNode()) idNodes.push(walker.currentNode);
+for (const node of idNodes) {
+  const value = node.nodeValue;
+  const fragment = document.createDocumentFragment();
+  let end = 0;
+  for (const match of value.matchAll(serviceId)) {
+    fragment.append(document.createTextNode(value.slice(end, match.index)));
+    const badge = document.createElement("span");
+    badge.className = "spec-id";
+    badge.textContent = match[0];
+    fragment.append(badge);
+    end = match.index + match[0].length;
+  }
+  fragment.append(document.createTextNode(value.slice(end)));
+  node.replaceWith(fragment);
+}
+
 const seen = {};
-for (const h of document.querySelectorAll("h1,h2,h3,h4,h5,h6")) {
+for (const h of doc.querySelectorAll("h1,h2,h3,h4,h5,h6")) {
   const slug = h.textContent.toLowerCase().trim()
     .replace(/[^\p{L}\p{N}\- ]/gu, "").replace(/ /g, "-") || "section";
   const n = seen[slug] = (seen[slug] || 0) + 1;
   h.id = n > 1 ? `${slug}-${n - 1}` : slug;
 }
-for (const a of document.querySelectorAll("a[href]")) {
+for (const a of doc.querySelectorAll("a[href]")) {
   const href = a.getAttribute("href");
   if (!href.startsWith("#") && !pageLinks.target(href, location.href)) { a.target = "_blank"; a.rel = "noopener"; }
 }
-// Opened at a #fragment (a link from another file, which can only pass
-// one of plain ASCII): the headings have their ids only now.
-const at = location.hash && document.getElementById(location.hash.slice(1));
-if (at) at.scrollIntoView();
+const scrollToFragment = () => {
+  const at = location.hash && document.getElementById(location.hash.slice(1));
+  if (at) at.scrollIntoView();
+};
+
+const diagrams = [...doc.querySelectorAll("pre > code")].filter((code) =>
+  [...code.classList].some((name) => name.toLowerCase() === "language-mermaid"));
+for (const code of diagrams) {
+  const pre = code.parentElement;
+  pre.classList.add("mermaid");
+  pre.textContent = code.textContent;
+}
+if (diagrams.length && typeof mermaid !== "undefined") {
+  const dark = matchMedia("(prefers-color-scheme: dark)").matches;
+  const colors = dark ? {
+    bg: "#100F0F", surface: "#1C1B1A", line: "#343331", fg: "#CECDC3",
+    accent: "#DA702C", room: "#232221", warn: "#3F2A12",
+  } : {
+    bg: "#F6F5F2", surface: "#FFFFFF", line: "#DAD8CE", fg: "#1C1B1A",
+    accent: "#AF3800", room: "#F3F1EA", warn: "#F6E2C8",
+  };
+  mermaid.initialize({
+    startOnLoad: false,
+    securityLevel: "strict",
+    suppressErrorRendering: true,
+    maxTextSize: 50000,
+    maxEdges: 500,
+    flowchart: { useMaxWidth: false },
+    sequence: { useMaxWidth: false },
+    theme: "base",
+    themeVariables: {
+      background: colors.bg,
+      mainBkg: colors.surface,
+      primaryColor: colors.surface,
+      primaryTextColor: colors.fg,
+      primaryBorderColor: colors.line,
+      lineColor: colors.accent,
+      secondaryColor: colors.room,
+      tertiaryColor: colors.warn,
+      textColor: colors.fg,
+      edgeLabelBackground: colors.bg,
+      actorBkg: colors.surface,
+      actorBorder: colors.line,
+      actorTextColor: colors.fg,
+      actorLineColor: colors.line,
+    },
+  });
+  mermaid.run({ nodes: [...doc.querySelectorAll("pre.mermaid")], suppressErrors: true })
+    .then(scrollToFragment, scrollToFragment);
+} else {
+  scrollToFragment();
+}
 </script>
 {{ pins }}</body></html>

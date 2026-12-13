@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.9.4] - 2026-12-13
+
+- Markdown files hide YAML front matter in the viewer, render WB.CAD
+  specification IDs as compact labels, and render common Mermaid diagrams
+  offline. Wide tables and diagrams scroll within their own area on phones.
+
 ## [0.9.3] - 2026-12-10
 
 - A slow or briefly failing server no longer shows as an error when the viewer

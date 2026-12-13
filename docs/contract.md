@@ -1359,6 +1359,16 @@ package's integrity hash); the viewer's browser renders it in the same sandbox.
 Raw HTML inside the Markdown, event handlers included, is not filtered: it runs
 in the same sandbox with the same limits as an HTML artifact.
 
+A YAML front matter block at the start of the file (`---` through `---` or
+`...`) is hidden from the rendered view. The stored file and its download are
+unchanged. Square-bracket IDs beginning `R-`, `AC-`, `D-` or `Q-` are shown as
+compact labels outside code blocks. Mermaid code fences render with the vendored
+Mermaid Tiny 12.4.1 bundle, included inline only for files that contain such a
+fence. The renderer uses strict security mode and limits diagram text and edge
+counts; a syntax error leaves the source visible. It supports the common
+diagram types in Mermaid Tiny, but not Mermaid's architecture or mind map
+diagrams. The light and dark reading styles follow the WB.CAD theme.
+
 Images and PDFs are served without the sandbox, which would stop the browser's
 PDF viewer, but with `frame-ancestors 'self'`. The viewer page sends
 `Cross-Origin-Opener-Policy: same-origin`, so over HTTPS a page an artifact

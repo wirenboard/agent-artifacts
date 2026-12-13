@@ -7,6 +7,7 @@ from __future__ import annotations
 import codecs
 import hashlib
 import json
+import re
 from collections.abc import Iterable, Iterator
 from dataclasses import asdict
 from datetime import UTC, datetime
@@ -118,6 +119,9 @@ _env.globals.update(agent_name_pattern=BROWSER_NAME_PATTERN, agent_name_hint=AGE
 
 # Our vendored file, put into a <script> as is.
 _MARKED_JS = Markup((STATIC_DIR / "marked.umd.js").read_text(encoding="utf-8"))  # noqa: S704
+# Mermaid Tiny is inserted only into Markdown pages that contain a Mermaid
+# fence. It stays inline so sandboxed artifacts still make no network requests.
+_MERMAID_JS = Markup((STATIC_DIR / "mermaid.tiny.bundle.js").read_text(encoding="utf-8"))  # noqa: S704
 # Which links open another page of the service, see static/links.js.
 _LINKS_JS = (STATIC_DIR / "links.js").read_text(encoding="utf-8")
 # The script that draws pins inside a sandboxed page, see static/pins.js,
@@ -421,15 +425,48 @@ def text_page(f: BinaryIO, title: str) -> Page:
 
 def markdown_page(f: BinaryIO, title: str) -> Page:
     """A Markdown artifact and its renderer, for /raw inside the sandbox."""
+    has_mermaid = _has_mermaid_fence(f)
+    f.seek(0)
     page = _env.get_template("markdown.html").render(
         title=title,
         marked=_MARKED_JS,
+        mermaid=_MERMAID_JS if has_mermaid else Markup(""),
         source=Markup(f'"{_HOLE}"'),  # noqa: S704 (our own marker)
         links=Markup(_LINKS_JS),  # noqa: S704 (our own file)
         pins=_PINS,
     )
     head, _, tail = page.rpartition(_HOLE)
     return _around((_js_string(t) for t in _text(f)), head, tail), None
+
+
+_FENCE_OPEN = re.compile(rb"^ {0,3}(`{3,}|~{3,})(.*)$")
+_FENCE_CLOSE = re.compile(rb"^ {0,3}(`+|~+)[ \t]*$")
+
+
+def _has_mermaid_fence(f: BinaryIO) -> bool:
+    """Check fences as a stream, so ordinary Markdown pages omit Mermaid's bundle."""
+    fence_char: int | None = None
+    fence_size = 0
+    for raw_line in f:
+        line = raw_line.rstrip(b"\r\n")
+        if fence_char is not None:
+            closing = _FENCE_CLOSE.fullmatch(line)
+            if closing and closing.group(1)[0] == fence_char and len(closing.group(1)) >= fence_size:
+                fence_char = None
+            continue
+
+        opening = _FENCE_OPEN.fullmatch(line)
+        if not opening:
+            continue
+        fence = opening.group(1)
+        info = opening.group(2).strip()
+        if fence[0] == ord("`") and b"`" in info:
+            continue
+        if re.match(rb"mermaid(?:[ \t]|$)", info, re.IGNORECASE):
+            return True
+        fence_char = fence[0]
+        fence_size = len(fence)
+    return False
 
 
 def _js_string(text: str) -> str:

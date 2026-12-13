@@ -133,12 +133,28 @@ theme.
 ### Where tokens do not reach
 
 Pins (`pin.css`, also drawn inside a page's sandbox), the outline of a
-pointed element (`pins.js`) and the plain-text and Markdown pages get no
-tokens: they write the **light** values out (`--blue-fill`, `--orange`,
+pointed element (`pins.js`) and plain-text pages get no tokens: they write the
+**light** values out (`--blue-fill`, `--orange`,
 `--purple-fill`, `--faint`, the dot's `--dot-*` (in pin-marks.js;
 `--dot-red` as pin.css's fallback), `--shadow-2`, `--fg`,
 `--surface`, `--line`, `--muted`, `--tint`) in both themes, since they sit
 on the file's own white canvas. Change them together with the tokens.
+
+Markdown pages use a separate reading palette, namespaced `--wb-*` so it
+cannot be confused with the service's own tokens. It follows WB.CAD's light
+and dark surfaces. The document uses a single column on phones; wide tables
+and diagrams scroll within their own wrapper.
+
+| Token | Light | Dark | Used for |
+| --- | --- | --- | --- |
+| `--wb-bg` | `#F6F5F2` | `#100F0F` | page, code blocks, table headings, quote and ID label backgrounds |
+| `--wb-surface` | `#FFFFFF` | `#1C1B1A` | document sheet and diagram nodes |
+| `--wb-line` | `#DAD8CE` | `#343331` | borders, separators and diagram outlines |
+| `--wb-fg` | `#1C1B1A` | `#CECDC3` | body text and diagram labels |
+| `--wb-mut` | `#6F6E69` | `#878580` | quote text |
+| `--wb-acc` | `#AF3800` | `#DA702C` | links, quote rule, specification ID marker and diagram arrows |
+| `--wb-warn` | `#F6E2C8` | `#3F2A12` | tertiary diagram nodes |
+| `--wb-room` | `#F3F1EA` | `#232221` | secondary diagram nodes |
 
 ### Contrast
 
