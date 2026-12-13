@@ -509,9 +509,7 @@ def _has_mermaid_fence(f: BinaryIO) -> bool:
         if source_line.strip():
             in_list = list_context
 
-        if fence_char is not None and (
-            quote_depth < fence_quote_depth or (fence_in_list and not list_context)
-        ):
+        if fence_char is not None and (quote_depth < fence_quote_depth or (fence_in_list and not list_context)):
             fence_char = None
             fence_size = 0
 
