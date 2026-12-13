@@ -46,13 +46,24 @@ th{background:var(--wb-bg);font-weight:650;white-space:nowrap}
 tr:last-child td{border-bottom:0}
 img{max-width:100%;height:auto;border-radius:8px}
 .spec-id{display:inline-block;padding:.04em .38em;border:1px solid var(--wb-line);border-left:2px solid var(--wb-acc);border-radius:6px;background:var(--wb-bg);font:600 .85em/1.45 ui-monospace,SFMono-Regular,Consolas,monospace;white-space:nowrap;vertical-align:.04em}
-pre.mermaid{min-height:2em;overflow:auto;text-align:center}
-pre.mermaid svg{display:inline-block;width:auto;max-width:none!important;height:auto;margin:auto}
+.diagram{max-width:100%;margin:1.25em 0;overflow:hidden;border:1px solid var(--wb-line);border-radius:12px;background:var(--wb-bg)}
+.diagram-toolbar{display:flex;align-items:center;justify-content:flex-end;gap:6px;padding:6px;border-bottom:1px solid var(--wb-line)}
+.diagram-toolbar button{min-width:40px;min-height:40px;padding:0 12px;border:1px solid var(--wb-line);border-radius:8px;background:var(--wb-surface);color:var(--wb-fg);font:600 15px/1 system-ui,-apple-system,"Segoe UI",sans-serif;cursor:pointer;touch-action:manipulation}
+.diagram-toolbar button:hover:not(:disabled){background:var(--wb-room)}
+.diagram-toolbar button:active:not(:disabled){transform:scale(.97)}
+.diagram-toolbar button:focus-visible{outline:2px solid var(--wb-acc);outline-offset:2px}
+.diagram-toolbar button:disabled{opacity:.5;cursor:default}
+.diagram-scale{min-width:42px;color:var(--wb-mut);font:13px/1 ui-monospace,SFMono-Regular,Consolas,monospace;text-align:center;font-variant-numeric:tabular-nums}
+.diagram-viewport{max-width:100%;max-height:65vh;overflow:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
+.diagram-viewport:focus-visible{outline:2px solid var(--wb-acc);outline-offset:-2px}
+pre.mermaid{min-height:2em;margin:0;padding:14px 16px;overflow:visible;border:0;border-radius:0;background:transparent;text-align:center}
+pre.mermaid svg{display:block;width:auto;max-width:none!important;height:auto;margin:0 auto}
 @media(max-width:520px){
   .document{min-height:100vh;margin:0;padding:25px 18px 42px;border:0;border-radius:0}
   h1{font-size:1.7rem}
   h2{font-size:1.3rem}
   th,td{padding:8px 10px}
+  .diagram-toolbar button{min-width:44px;min-height:44px}
 }
 </style></head><body>
 <script>{{ marked }}</script>
@@ -127,45 +138,145 @@ const diagrams = [...doc.querySelectorAll("pre > code")].filter((code) =>
 for (const code of diagrams) {
   const pre = code.parentElement;
   pre.classList.add("mermaid");
+  pre.dataset.mermaidSource = code.textContent;
   pre.textContent = code.textContent;
 }
 if (diagrams.length && typeof mermaid !== "undefined") {
-  const dark = matchMedia("(prefers-color-scheme: dark)").matches;
-  const colors = dark ? {
-    bg: "#100F0F", surface: "#1C1B1A", line: "#343331", fg: "#CECDC3",
-    accent: "#DA702C", room: "#232221", warn: "#3F2A12",
-  } : {
-    bg: "#F6F5F2", surface: "#FFFFFF", line: "#DAD8CE", fg: "#1C1B1A",
-    accent: "#AF3800", room: "#F3F1EA", warn: "#F6E2C8",
+  const initializeMermaid = () => {
+    const palette = getComputedStyle(document.documentElement);
+    const colors = {
+      bg: palette.getPropertyValue("--wb-bg").trim(),
+      surface: palette.getPropertyValue("--wb-surface").trim(),
+      line: palette.getPropertyValue("--wb-line").trim(),
+      fg: palette.getPropertyValue("--wb-fg").trim(),
+      accent: palette.getPropertyValue("--wb-acc").trim(),
+      room: palette.getPropertyValue("--wb-room").trim(),
+      warn: palette.getPropertyValue("--wb-warn").trim(),
+    };
+    mermaid.initialize({
+      startOnLoad: false,
+      securityLevel: "strict",
+      suppressErrorRendering: true,
+      maxTextSize: 50000,
+      maxEdges: 500,
+      flowchart: { useMaxWidth: false },
+      sequence: { useMaxWidth: false },
+      theme: "base",
+      themeVariables: {
+        background: colors.bg,
+        mainBkg: colors.surface,
+        primaryColor: colors.surface,
+        primaryTextColor: colors.fg,
+        primaryBorderColor: colors.line,
+        lineColor: colors.accent,
+        nodeTextColor: colors.fg,
+        secondaryColor: colors.room,
+        secondaryTextColor: colors.fg,
+        tertiaryColor: colors.warn,
+        tertiaryTextColor: colors.fg,
+        textColor: colors.fg,
+        edgeLabelBackground: colors.bg,
+        actorBkg: colors.surface,
+        actorBorder: colors.line,
+        actorTextColor: colors.fg,
+        actorLineColor: colors.line,
+        signalColor: colors.accent,
+        signalTextColor: colors.fg,
+        labelBoxBkgColor: colors.surface,
+        labelBoxBorderColor: colors.line,
+        labelTextColor: colors.fg,
+        loopTextColor: colors.fg,
+        activationBkgColor: colors.room,
+        activationBorderColor: colors.line,
+        sequenceNumberColor: colors.accent,
+        noteBkgColor: colors.warn,
+        noteTextColor: colors.fg,
+        noteBorderColor: colors.line,
+      },
+    });
   };
-  mermaid.initialize({
-    startOnLoad: false,
-    securityLevel: "strict",
-    suppressErrorRendering: true,
-    maxTextSize: 50000,
-    maxEdges: 500,
-    flowchart: { useMaxWidth: false },
-    sequence: { useMaxWidth: false },
-    theme: "base",
-    themeVariables: {
-      background: colors.bg,
-      mainBkg: colors.surface,
-      primaryColor: colors.surface,
-      primaryTextColor: colors.fg,
-      primaryBorderColor: colors.line,
-      lineColor: colors.accent,
-      secondaryColor: colors.room,
-      tertiaryColor: colors.warn,
-      textColor: colors.fg,
-      edgeLabelBackground: colors.bg,
-      actorBkg: colors.surface,
-      actorBorder: colors.line,
-      actorTextColor: colors.fg,
-      actorLineColor: colors.line,
-    },
+  initializeMermaid();
+  const addDiagramControls = () => {
+    for (const pre of doc.querySelectorAll("pre.mermaid")) {
+      const svg = pre.querySelector("svg");
+      if (!svg) continue;
+
+      const viewBox = svg.viewBox?.baseVal;
+      const number = (value) => /^\s*\d+(?:\.\d+)?(?:px)?\s*$/.test(value || "") ? parseFloat(value) : 0;
+      const width = number(svg.getAttribute("width")) || viewBox?.width || 0;
+      const height = number(svg.getAttribute("height")) || viewBox?.height || 0;
+      if (!(width > 0) || !(height > 0)) continue;
+
+      const diagram = document.createElement("div");
+      diagram.className = "diagram";
+      const toolbar = document.createElement("div");
+      toolbar.className = "diagram-toolbar";
+      toolbar.setAttribute("role", "group");
+      toolbar.setAttribute("aria-label", "Diagram scale");
+      const makeButton = (label, accessibleName) => {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.textContent = label;
+        button.setAttribute("aria-label", accessibleName);
+        button.title = accessibleName;
+        return button;
+      };
+      const fitButton = makeButton("Fit", "Fit diagram to screen");
+      const minusButton = makeButton("−", "Zoom out");
+      const plusButton = makeButton("+", "Zoom in");
+      const scaleLabel = document.createElement("span");
+      scaleLabel.className = "diagram-scale";
+      scaleLabel.setAttribute("aria-live", "polite");
+      toolbar.append(fitButton, minusButton, scaleLabel, plusButton);
+
+      const viewport = document.createElement("div");
+      viewport.className = "diagram-viewport";
+      viewport.setAttribute("role", "group");
+      viewport.setAttribute("aria-label", "Mermaid diagram");
+      viewport.tabIndex = 0;
+      pre.replaceWith(diagram);
+      diagram.append(toolbar, viewport);
+      viewport.append(pre);
+
+      let scale = 1;
+      let minimum = 0.1;
+      const maximum = 3;
+      const setScale = (value) => {
+        scale = Math.max(minimum, Math.min(maximum, value));
+        svg.style.width = `${width * scale}px`;
+        svg.style.height = `${height * scale}px`;
+        scaleLabel.textContent = `${Math.round(scale * 100)}%`;
+        minusButton.disabled = scale <= minimum;
+        plusButton.disabled = scale >= maximum;
+      };
+      const fit = () => {
+        const availableWidth = Math.max(1, viewport.clientWidth - 32);
+        const maxHeight = parseFloat(getComputedStyle(viewport).maxHeight);
+        const availableHeight = Math.max(1, (Number.isFinite(maxHeight) ? maxHeight : viewport.clientHeight) - 28);
+        const fitScale = Math.min(1, availableWidth / width, availableHeight / height);
+        minimum = Math.min(0.1, fitScale);
+        setScale(fitScale);
+      };
+      fitButton.addEventListener("click", fit);
+      minusButton.addEventListener("click", () => setScale(scale / 1.25));
+      plusButton.addEventListener("click", () => setScale(scale * 1.25));
+      fit();
+    }
+  };
+  const renderDiagrams = () =>
+    mermaid.run({ nodes: [...doc.querySelectorAll("pre.mermaid")], suppressErrors: true }).then(addDiagramControls);
+  renderDiagrams().then(scrollToFragment, scrollToFragment);
+  matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => {
+    for (const pre of doc.querySelectorAll("pre.mermaid")) {
+      const replacement = document.createElement("pre");
+      replacement.className = "mermaid";
+      replacement.dataset.mermaidSource = pre.dataset.mermaidSource;
+      replacement.textContent = replacement.dataset.mermaidSource;
+      (pre.closest(".diagram") || pre).replaceWith(replacement);
+    }
+    initializeMermaid();
+    renderDiagrams().then(scrollToFragment, scrollToFragment);
   });
-  mermaid.run({ nodes: [...doc.querySelectorAll("pre.mermaid")], suppressErrors: true })
-    .then(scrollToFragment, scrollToFragment);
 } else {
   scrollToFragment();
 }

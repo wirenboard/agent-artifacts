@@ -1368,6 +1368,11 @@ fence. The renderer uses strict security mode and limits diagram text and edge
 counts; a syntax error leaves the source visible. It supports the common
 diagram types in Mermaid Tiny, but not Mermaid's architecture or mind map
 diagrams. The light and dark reading styles follow the WB.CAD theme.
+Each diagram opens scaled to fit its visible area and has keyboard-accessible
+Fit, zoom out and zoom in controls. The control panel uses the page's actual
+light or dark palette and updates if the browser theme changes while open.
+The diagram viewport can take keyboard focus and scroll with the arrow keys
+after zooming.
 
 Images and PDFs are served without the sandbox, which would stop the browser's
 PDF viewer, but with `frame-ancestors 'self'`. The viewer page sends

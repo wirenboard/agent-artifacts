@@ -143,14 +143,17 @@ on the file's own white canvas. Change them together with the tokens.
 Markdown pages use a separate reading palette, namespaced `--wb-*` so it
 cannot be confused with the service's own tokens. It follows WB.CAD's light
 and dark surfaces. The document uses a single column on phones; wide tables
-and diagrams scroll within their own wrapper.
+and diagrams scroll within their own wrapper. Mermaid diagrams open fitted to
+the available area and have Fit, zoom out and zoom in controls; the buttons
+have a 44 px hit area on phones. Their palette follows live browser theme
+changes, and the viewport can be focused and scrolled with the keyboard.
 
 | Token | Light | Dark | Used for |
 | --- | --- | --- | --- |
 | `--wb-bg` | `#F6F5F2` | `#100F0F` | page, code blocks, table headings, quote and ID label backgrounds |
-| `--wb-surface` | `#FFFFFF` | `#1C1B1A` | document sheet and diagram nodes |
-| `--wb-line` | `#DAD8CE` | `#343331` | borders, separators and diagram outlines |
-| `--wb-fg` | `#1C1B1A` | `#CECDC3` | body text and diagram labels |
+| `--wb-surface` | `#FFFFFF` | `#1C1B1A` | document sheet, flowchart nodes and sequence actors |
+| `--wb-line` | `#DAD8CE` | `#343331` | borders, separators, diagram outlines and lifelines |
+| `--wb-fg` | `#1C1B1A` | `#CECDC3` | body text, diagram labels, actors and messages |
 | `--wb-mut` | `#6F6E69` | `#878580` | quote text |
 | `--wb-acc` | `#AF3800` | `#DA702C` | links, quote rule, specification ID marker and diagram arrows |
 | `--wb-warn` | `#F6E2C8` | `#3F2A12` | tertiary diagram nodes |

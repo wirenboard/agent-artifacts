@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.9.5] - 2026-12-13
+
+- Mermaid diagrams now use the same light or dark palette as the Markdown
+  page, including flowchart node labels and sequence message text. Diagrams
+  open fitted to the visible area and have Fit, zoom out and zoom in controls.
+  Their colors follow live browser theme changes, and zoomed diagrams scroll
+  with the keyboard.
+
 ## [0.9.4] - 2026-12-13
 
 - Markdown files hide YAML front matter in the viewer, render WB.CAD

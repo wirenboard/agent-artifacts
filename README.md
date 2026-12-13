@@ -51,7 +51,9 @@ flowchart LR
 - Mermaid code fences render offline in the preview. The bundled Mermaid Tiny
   supports common diagrams such as flowcharts and sequence diagrams; it omits
   architecture and mind map diagrams. Pages without a Mermaid fence do not
-  include its renderer.
+  include its renderer. Diagrams open fitted to the screen and have zoom
+  controls. Their palette follows the browser theme, including changes while
+  the page is open; keyboard users can focus and scroll a zoomed diagram.
 - [Markdown render check](docs/examples/markdown-render-check.md) exercises
   front matter, service IDs, long tables and Mermaid diagrams.
 - Markdown follows WB.CAD's light and dark reading theme, based on **Flexoki**

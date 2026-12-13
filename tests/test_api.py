@@ -195,6 +195,18 @@ def test_markdown_front_matter_and_mermaid_renderers_are_added_without_changing_
     assert 'securityLevel: "strict"' in page
     assert "flowchart: { useMaxWidth: false }" in page
     assert "sequence: { useMaxWidth: false }" in page
+    assert 'getPropertyValue("--wb-fg")' in page
+    assert "nodeTextColor: colors.fg" in page
+    assert "signalTextColor: colors.fg" in page
+    assert "pre.dataset.mermaidSource = code.textContent" in page
+    assert 'matchMedia("(prefers-color-scheme: dark)").addEventListener("change"' in page
+    assert 'makeButton("Fit", "Fit diagram to screen")' in page
+    assert 'makeButton("−", "Zoom out")' in page
+    assert 'makeButton("+", "Zoom in")' in page
+    assert "parseFloat(getComputedStyle(viewport).maxHeight)" in page
+    assert "const fitScale = Math.min(1, availableWidth / width, availableHeight / height)" in page
+    assert "minimum = Math.min(0.1, fitScale)" in page
+    assert "viewport.tabIndex = 0" in page
 
 
 @pytest.mark.parametrize(

@@ -29,7 +29,9 @@ blocks. Mermaid fences render offline in the viewer; use its common diagram
 types such as flowcharts and sequence diagrams. Mermaid Tiny does not include
 architecture or mind map diagrams. The reading page follows the WB.CAD light
 and dark theme; wide tables, diagrams, and code blocks scroll within their own
-area on phone widths.
+area on phone widths. Mermaid diagrams open fitted to the visible area and have
+Fit, zoom out, and zoom in controls. Their palette follows browser theme
+changes while open, and the viewport supports keyboard scrolling when zoomed.
 
 ## Interface workflow
 
