@@ -2,6 +2,8 @@
 
 ## [0.9.5] - 2026-12-13
 
+- Empty Markdown front matter no longer hides document text, and diagrams in
+  block quotes or nested lists receive the offline Mermaid renderer.
 - Mermaid diagrams now use the same light or dark palette as the Markdown
   page, including flowchart node labels and sequence message text. Diagrams
   open fitted to the visible area and have Fit, zoom out and zoom in controls.

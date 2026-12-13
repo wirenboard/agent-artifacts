@@ -439,16 +439,96 @@ def markdown_page(f: BinaryIO, title: str) -> Page:
     return _around((_js_string(t) for t in _text(f)), head, tail), None
 
 
-_FENCE_OPEN = re.compile(rb"^ {0,3}(`{3,}|~{3,})(.*)$")
-_FENCE_CLOSE = re.compile(rb"^ {0,3}(`+|~+)[ \t]*$")
+_FRONT_MATTER_OPEN = re.compile(rb"^---[ \t]*$")
+_FRONT_MATTER_CLOSE = re.compile(rb"^(?:---|\.\.\.)[ \t]*$")
+_QUOTE_PREFIX = re.compile(rb"^ {0,3}>[ \t]?")
+_LIST_PREFIX = re.compile(rb"^ {0,3}(?:[-+*]|\d{1,9}[.)])[ \t]+")
+_FENCE_OPEN = re.compile(rb"^(`{3,}|~{3,})(.*)$")
+_FENCE_CLOSE = re.compile(rb"^(`+|~+)[ \t]*$")
+
+
+def _remaining_lines(f: BinaryIO) -> Iterator[bytes]:
+    """Yield the rest of a caller-owned file without closing it on cancellation."""
+    for raw_line in f:  # noqa: UP028 - yield from would close the caller-owned file
+        yield raw_line
+
+
+def _markdown_body_lines(f: BinaryIO) -> Iterator[bytes]:
+    """Yield Markdown lines after a valid leading YAML front matter block."""
+    first = f.readline()
+    if not first:
+        return
+
+    first_line = first.rstrip(b"\r\n")
+    if first_line.startswith(codecs.BOM_UTF8):
+        first_line = first_line[len(codecs.BOM_UTF8) :]
+    if not _FRONT_MATTER_OPEN.fullmatch(first_line):
+        yield first_line
+        yield from _remaining_lines(f)
+        return
+
+    front_matter = [first_line]
+    for raw_line in f:
+        line = raw_line.rstrip(b"\r\n")
+        if _FRONT_MATTER_CLOSE.fullmatch(line):
+            yield from _remaining_lines(f)
+            return
+        front_matter.append(raw_line)
+
+    # An unclosed delimiter is ordinary Markdown, so do not hide its contents.
+    yield from front_matter
 
 
 def _has_mermaid_fence(f: BinaryIO) -> bool:
-    """Check fences as a stream, so ordinary Markdown pages omit Mermaid's bundle."""
+    """Find Mermaid fences after front matter and inside Markdown containers."""
     fence_char: int | None = None
     fence_size = 0
-    for raw_line in f:
-        line = raw_line.rstrip(b"\r\n")
+    fence_quote_depth = 0
+    fence_in_list = False
+    in_list = False
+    for raw_line in _markdown_body_lines(f):
+        source_line = raw_line.rstrip(b"\r\n")
+        source_indent = len(source_line) - len(source_line.lstrip(b" "))
+        line = source_line
+        quote_depth = 0
+        list_item = False
+
+        # Container markers can be interleaved (`- >`) or repeated (`- -`).
+        # Strip them until the actual block content starts.
+        while True:
+            if quote := _QUOTE_PREFIX.match(line):
+                quote_depth += 1
+                line = line[quote.end() :]
+            elif marker := _LIST_PREFIX.match(line):
+                list_item = True
+                line = line[marker.end() :]
+            else:
+                break
+
+        list_context = list_item or (in_list and source_indent > 0)
+        if source_line.strip():
+            in_list = list_context
+
+        if fence_char is not None and (
+            quote_depth < fence_quote_depth or (fence_in_list and not list_context)
+        ):
+            fence_char = None
+            fence_size = 0
+
+        if list_context:
+            line = line.lstrip(b" \t")
+        else:
+            if line.startswith(b"\t"):
+                continue
+            indent = len(line) - len(line.lstrip(b" "))
+            if indent > 3:
+                # Leaving a list can terminate a fence opened in that list.
+                if fence_char is not None and fence_in_list:
+                    fence_char = None
+                    fence_size = 0
+                continue
+            line = line[indent:]
+
         if fence_char is not None:
             closing = _FENCE_CLOSE.fullmatch(line)
             if closing and closing.group(1)[0] == fence_char and len(closing.group(1)) >= fence_size:
@@ -466,6 +546,8 @@ def _has_mermaid_fence(f: BinaryIO) -> bool:
             return True
         fence_char = fence[0]
         fence_size = len(fence)
+        fence_quote_depth = quote_depth
+        fence_in_list = list_context
     return False
 
 

@@ -3,6 +3,8 @@ import io
 import json
 import os
 import re
+import shutil
+import subprocess
 import time
 from pathlib import Path
 
@@ -185,7 +187,8 @@ def test_markdown_front_matter_and_mermaid_renderers_are_added_without_changing_
     source = (
         "---\nid: test\nstatus: agreed\n---\n\n"
         "# Render test\n\nSee [R-DS-001] and [AC-DS-001].\n\n"
-        "```mermaid\nflowchart LR\n  A --> B\n```\n"
+        "> ```mermaid\n> flowchart LR\n> A --> B\n> ```\n\n"
+        "- outer\n  - inner\n      ```mermaid\n      flowchart LR\n      A --> B\n      ```\n"
     )
     art = upload(client, keys["alice"], "render-test.md", source.encode()).json()
     page = client.get(f"/a/{art['id']}/raw").text
@@ -207,6 +210,54 @@ def test_markdown_front_matter_and_mermaid_renderers_are_added_without_changing_
     assert "const fitScale = Math.min(1, availableWidth / width, availableHeight / height)" in page
     assert "minimum = Math.min(0.1, fitScale)" in page
     assert "viewport.tabIndex = 0" in page
+
+
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        (b"```mermaid\ngraph TD\nA-->B\n```\n", True),
+        (b"> ```mermaid\n> graph TD\n> A-->B\n> ```\n", True),
+        (b"- > ```mermaid\n  > graph TD\n  > A-->B\n  > ```\n", True),
+        (b"- - ```mermaid\n      graph TD\n      A-->B\n      ```\n", True),
+        (b"- outer\n  - inner\n      ```mermaid\n      graph TD\n      A-->B\n      ```\n", True),
+        (b"\xef\xbb\xbf```mermaid\ngraph TD\nA-->B\n```\n", True),
+        (b"---\nkey: |\n  ```\n---\n\n```mermaid\ngraph TD\nA-->B\n```\n", True),
+        (b"---\nkey: |\n  ```mermaid\n---\n\n# Plain\n", False),
+        (b"> ```text\n> text\n\n```mermaid\ngraph TD\nA-->B\n```\n", True),
+        (b"> ```text\n> text\n    indented outside the quote\n```mermaid\ngraph TD\nA-->B\n```\n", True),
+        (b"- ```text\n  text\n\n```mermaid\ngraph TD\nA-->B\n```\n", True),
+        (b"~~~text\n```mermaid\n~~~\n", False),
+    ],
+)
+def test_mermaid_bundle_detection_handles_markdown_containers_and_front_matter(source, expected):
+    assert pages._has_mermaid_fence(io.BytesIO(source)) is expected
+
+
+def test_markdown_front_matter_hides_empty_blocks_without_eating_document_text():
+    template = (pages.HERE / "templates" / "markdown.html").read_text(encoding="utf-8")
+    function = re.search(r"const stripFrontMatter = \(source\) => \{.*?\n\};", template, re.S)
+    assert function
+
+    sources = [
+        "---\n---\n# Lost heading\n\n---\n\nAfter\n",
+        "---\n...\n# Heading\n",
+        "\ufeff---\nid: test\n---\n# Heading\n",
+        "---\nid: test\n---\n\n# Heading\n\n---\n\nAfter\n",
+    ]
+    script = (
+        function.group()
+        + f"\nconst sources = {json.dumps(sources)};\n"
+        + "process.stdout.write(JSON.stringify(sources.map(stripFrontMatter)));"
+    )
+    node = shutil.which("node")
+    assert node, "Node.js is installed in Dockerfile.ci for browser-related checks"
+    result = subprocess.run([node, "-e", script], capture_output=True, check=True, text=True)  # noqa: S603
+    assert json.loads(result.stdout) == [
+        "# Lost heading\n\n---\n\nAfter\n",
+        "# Heading\n",
+        "# Heading\n",
+        "\n# Heading\n\n---\n\nAfter\n",
+    ]
 
 
 @pytest.mark.parametrize(

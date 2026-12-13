@@ -73,8 +73,19 @@ pre.mermaid svg{display:block;width:auto;max-width:none!important;height:auto;ma
 const SOURCE = {{ source }};
 const stripFrontMatter = (source) => {
   const text = source.replace(/^\uFEFF/, "");
-  const frontMatter = /^---[ \t]*\r?\n[\s\S]*?\r?\n(?:---|\.\.\.)[ \t]*(?:\r?\n|$)/.exec(text);
-  return frontMatter ? text.slice(frontMatter[0].length) : text;
+  const firstLineEnd = text.indexOf("\n");
+  if (firstLineEnd < 0 || !/^---[ \t]*\r?$/.test(text.slice(0, firstLineEnd))) return text;
+
+  let lineStart = firstLineEnd + 1;
+  while (lineStart <= text.length) {
+    const lineEnd = text.indexOf("\n", lineStart);
+    const end = lineEnd < 0 ? text.length : lineEnd;
+    const line = text.slice(lineStart, end).replace(/\r$/, "");
+    if (/^(?:---|\.\.\.)[ \t]*$/.test(line)) return text.slice(lineEnd < 0 ? text.length : lineEnd + 1);
+    if (lineEnd < 0) break;
+    lineStart = lineEnd + 1;
+  }
+  return text;
 };
 const doc = document.createElement("main");
 doc.className = "document";
