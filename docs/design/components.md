@@ -515,6 +515,8 @@ folded, that shows the files in place, indented to the title (20 px on a
 phone); the title still opens the project page. Opening never moves the row
 pressed; 12 px follow an open project's files. Open projects are kept in the
 tab (`sessionStorage`), so the reload after Delete or Undo keeps them.
+Within an open project, section headings use the project page's group title
+style and files follow the same order as on the project page.
 Without scripts, or for an empty project, the square holds the `files` icon
 and the files stay listed. On a phone a title takes up to two lines. From
 900 px rows are denser, as the service is on a computer: 44 px rows, 28 px

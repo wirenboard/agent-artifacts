@@ -132,6 +132,10 @@ def test_projects(server):
     assert (art["project"], art["section"], art["expires_at"]) == (p["id"], "Mockups", None)
     out = cli(home, "replace", art["id"], str(page), "--section", "Docs", env=env)[1]
     assert (json.loads(out)["project"], json.loads(out)["section"]) == (p["id"], "Docs")
+    assert json.loads(cli(home, "set", art["id"], "--order", "-2", env=env)[1])["order"] == -2
+    assert json.loads(cli(home, "project-section-order", p["id"], "Docs", "3", env=env)[1])["order"] == 3
+    assert json.loads(cli(home, "project", p["id"], env=env)[1])["sections"] == [{"name": "Docs", "order": 3}]
+    assert json.loads(cli(home, "set", art["id"], "--order", "none", env=env)[1])["order"] is None
     assert json.loads(cli(home, "set", art["id"], "--section", "none", env=env)[1])["section"] is None
     out = json.loads(cli(home, "set", art["id"], "--project", "none", env=env)[1])
     assert out["project"] is None and out["expires_at"] is not None

@@ -75,6 +75,7 @@ pre.mermaid svg{display:block;width:auto;max-width:none!important;height:auto;ma
 }
 </style></head><body>
 <script>{{ marked }}</script>
+<script>{{ yaml }}</script>
 {% if mermaid %}<script>{{ mermaid }}</script>{% endif %}
 <script>{{ links }}</script>
 <script>
@@ -101,6 +102,12 @@ const stripFrontMatter = (source) => {
     lineStart = lineEnd + 1;
   }
   if (metadataEnd < 0) return { body: text, metadata: {} };
+  try {
+    const parsed = jsyaml.load(text.slice(firstLineEnd + 1, metadataEnd));
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return { body: text, metadata: {} };
+  } catch {
+    return { body: text, metadata: {} };
+  }
 
   const readValue = (raw) => {
     const value = raw.trim();

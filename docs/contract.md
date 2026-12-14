@@ -40,7 +40,7 @@ skill and its `artifacts_cli.py` command.
 - Keeping files outside a project beyond their lifetime.
 - Versions or a history of replaced files. A replace overwrites; an agent
   that wants to keep the old one uploads a new file instead.
-- Projects shared between agents, nested sections, hand-set ordering, and
+- Projects shared between agents, nested sections, and
   comments on a project as a whole.
 - Also out: devices, owner identity, mentions, notifications, editing or
   deleting a published comment from the viewer, and pins on PDFs, SVG and
@@ -88,7 +88,7 @@ a missing one.
 | `PUT /api/v1/artifacts/{id}` | replace the file, same fields; resets the lifetime; the type may change | `200` + artifact JSON |
 | `GET /api/v1/artifacts/{id}/content` | owner's exact current file with its original name and `X-Artifact-Revision` | `200` + original bytes |
 | `PUT /api/v1/artifacts/{id}/content` | replace with the same multipart fields and a quoted `If-Match` revision from the download | `200` + artifact JSON, `412 revision_conflict` if the revision changed |
-| `PATCH /api/v1/artifacts/{id}` | any of `{"title", "project", "section"}`, without uploading again | `200` + artifact JSON |
+| `PATCH /api/v1/artifacts/{id}` | any of `{"title", "project", "section", "order"}`, without uploading again | `200` + artifact JSON |
 | `DELETE /api/v1/artifacts/{id}` | delete now | `204` |
 | `GET /api/v1/artifacts` | the calling agent's live artifacts, those in projects too | `200` + list |
 | `GET /api/v1/me` | the calling agent's name, space and role, and the limits its uploads are held to now | `200` + user JSON, see [Admin calls](#admin-calls), with `limits` |
@@ -173,6 +173,7 @@ Artifact JSON:
   "title": "Q3 report",
   "project": null,
   "section": null,
+  "order": null,
   "type": "html",
   "size": 48213,
   "created_at": "2026-11-20T10:00:00Z",
@@ -221,6 +222,7 @@ limits are what bounds them.
 | `GET /api/v1/projects` | the caller's projects | `200` + list of project JSON |
 | `GET /api/v1/projects/{id}` | one project with its files | `200` + project JSON with `"artifacts"`: a list of artifact JSON |
 | `PATCH /api/v1/projects/{id}` | `{"title"}` | `200` + project JSON |
+| `PUT /api/v1/projects/{id}/sections/order` | `{"section", "order"}` | set a section's order; null clears it |
 | `DELETE /api/v1/projects/{id}` | delete the project and every file in it | `204` |
 | `GET /api/v1/projects/{id}/summary[?since=T]` | what is new for the agent on any file, in one request | `200` + `{"now", "files": [{"id", "title", "waiting", "accepted"}]}` |
 
@@ -239,10 +241,13 @@ server's time in seconds; the CLI passes the first answer's `now` as
 `since` on every later poll.
 
 `files` is the number of files; `GET /api/v1/projects/{id}` adds them as the
-list `artifacts`, in the project's order: files without a section first,
-then the sections, each ordered by when its earliest current file was added
-to the project, and inside a section the files in the order they were added
-to the project; ties go by id. `url` is the [project's page](#the-project-page).
+list `artifacts` and `sections` (names and optional order), in the project's
+order. Files without a section come first. Sections and files in each group
+sort by their integer `order`, then case-insensitively by name or title; a
+missing order counts as zero. Equal names use the original text, and files
+with equal titles use their IDs. `PATCH /api/v1/artifacts/{id}` sets a file's
+`order`; `null` clears it. Orders are signed 32-bit integers. `url` is the
+[project's page](#the-project-page).
 
 - The project id is 128 random bits, like an artifact id. Another agent's
   project answers `404`, the same as a missing one.
@@ -1356,15 +1361,20 @@ a `<script>` (with `<` escaped, so the text cannot close the tag) together with
 a vendored copy of [marked](https://github.com/markedjs/marked)
 (`src/agent_artifacts/static/marked.umd.js`, v18.1.3, checked against the npm
 package's integrity hash); the viewer's browser renders it in the same sandbox.
+The viewer also includes js-yaml 5.6.0 (`src/agent_artifacts/static/js-yaml.umd.min.js`,
+checked against the npm package's integrity hash) to validate front matter.
 Raw HTML inside the Markdown, event handlers included, is not filtered: it runs
 in the same sandbox with the same limits as an HTML artifact.
 
 A YAML front matter block at the start of the file (`---` through `---` or
-`...`) is hidden from the rendered view. The stored file and its download are
+`...`) is replaced by selected metadata (status, ID, owner notes and tests).
+The block must parse as a YAML mapping. Text that is also a valid YAML mapping
+between these markers is treated as metadata. The stored file and its download are
 unchanged. Square-bracket IDs beginning `R-`, `AC-`, `D-` or `Q-` are shown as
 compact labels outside code blocks. Mermaid code fences render with the vendored
-Mermaid Tiny 12.4.1 bundle, included inline only for files that contain such a
-fence. The renderer uses strict security mode and limits diagram text and edge
+Mermaid Tiny 12.4.1 bundle. A conservative scan includes the bundle for possible
+Mermaid fences, including some text that is not rendered as a diagram. The
+renderer uses strict security mode and limits diagram text and edge
 counts; a syntax error leaves the source visible. It supports the common
 diagram types in Mermaid Tiny, but not Mermaid's architecture or mind map
 diagrams. The light and dark reading styles follow the WB.CAD theme.
@@ -1423,9 +1433,10 @@ the bare 22-character id or the file's `/a/{id}` or project's `/p/{id}` link;
 anything else exits 2 before any request. Files
 get `upload FILE [NAME]` and `replace ID FILE [NAME]`, both with the options
 `--title TEXT`, `--project ID` and `--section TEXT`, and `set ID [--title
-TEXT] [--project ID|none] [--section TEXT|none]`, which changes the details
+TEXT] [--project ID|none] [--section TEXT|none] [--order INTEGER|none]`, which changes the details
 alone (`none` clears). Projects get `project-new TITLE`, `projects`,
-`project ID`, `project-rename ID TITLE` and `project-delete ID`. Comments
+`project ID`, `project-rename ID TITLE`, `project-section-order ID SECTION INTEGER|none`
+and `project-delete ID`. Comments
 get the commands `comments ID`, `comment ID TEXT [--anchor JSON]`, `take ID`,
 `reply ID N TEXT [--wrote|--asked]`,
 `resolve ID N`, `reopen ID N` and `delete-comment ID N`, and `drop-drafts ID`

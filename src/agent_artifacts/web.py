@@ -156,6 +156,7 @@ def create_app(
             "title": a.title,
             "project": a.project,
             "section": a.section,
+            "order": a.order,
             "type": a.kind,
             "size": a.size,
             "created_at": iso(a.created_at),
@@ -426,7 +427,7 @@ def create_app(
             except DriveRetentionBlocked:
                 return error(409, "retention_unresolved", "Drive retention policy is unresolved")
         elif request.method == "PATCH":
-            data = await json_body(request, {"title", "project", "section"})
+            data = await json_body(request, {"title", "project", "section", "order"})
             changes = {}
             if "title" in data:
                 changes["title"] = _title(data["title"])
@@ -436,6 +437,8 @@ def create_app(
             if "section" in data:
                 v = data["section"]
                 changes["section"] = None if v is None else _title(v, "section")
+            if "order" in data:
+                changes["order"] = _sort_order(data["order"])
             try:
                 snapshot = (
                     await run_in_threadpool(store.get_with_drive, artifact_id, owner=agent)
@@ -448,6 +451,10 @@ def create_app(
                     moving = await run_in_threadpool(store.has_pending_drive_move, artifact_id, owner=agent)
                 renaming = managed is not None and "title" in changes and managed.title != changes["title"]
                 if moving or renaming:
+                    if "order" in changes:
+                        return error(
+                            409, "storage_conflict", "Send order changes separately from Drive moves or renames."
+                        )
                     if not moving and set(changes) != {"title"}:
                         return error(
                             409, "storage_conflict", "Send Drive title changes separately from section changes."
@@ -623,8 +630,29 @@ def create_app(
                 p, files = found
                 review = await run_in_threadpool(project_reviews, project_id, agent)
                 artifacts = [as_json(a) | review.get(a.id, {}) for a in files]
-                return JSONResponse(project_json(p) | {"artifacts": artifacts}, headers={"Cache-Control": "no-store"})
+                saved = await run_in_threadpool(store.project_section_orders, project_id)
+                sections = list(dict.fromkeys(a.section for a in files if a.section is not None))
+                return JSONResponse(
+                    project_json(p)
+                    | {
+                        "artifacts": artifacts,
+                        "sections": [{"name": name, "order": saved.get(name)} for name in sections],
+                    },
+                    headers={"Cache-Control": "no-store"},
+                )
         return error(404, "not_found", "no such project")
+
+    async def project_section_order(request: Request) -> Response:
+        agent = require_agent(store, request)
+        data = await json_body(request, {"section", "order"}, {"section", "order"})
+        section = _title(data["section"], "section")
+        order = _sort_order(data["order"])
+        result = await run_in_threadpool(store.order_project_section, request.path_params["id"], agent, section, order)
+        if result is None:
+            return error(404, "not_found", "no such project")
+        if not result:
+            return error(404, "not_found", "no such section")
+        return JSONResponse({"section": section, "order": order}, headers={"Cache-Control": "no-store"})
 
     async def project_news(request: Request) -> Response:
         # One request per poll of `wait` on a whole project.
@@ -1061,6 +1089,7 @@ def create_app(
             Route("/api/v1/projects", projects, methods=["GET", "POST"]),
             # A project id is made like an artifact id.
             Route("/api/v1/projects/{id:artifact_id}", project, methods=["GET", "PATCH", "DELETE"]),
+            Route("/api/v1/projects/{id:artifact_id}/sections/order", project_section_order, methods=["PUT"]),
             Route("/api/v1/projects/{id:artifact_id}/summary", project_news),
             Route("/a/{id:artifact_id}", view),
             Route("/a/{id:artifact_id}/raw", raw),
@@ -1098,6 +1127,12 @@ def create_app(
 # controls one_line refuses; and characters that show nothing.
 _TITLE_BIDI = re.compile("[\u200e\u200f\u061c]")
 _INVISIBLE = re.compile("[\u200b-\u200d\u2060\ufeff]")
+
+
+def _sort_order(value: object) -> int | None:
+    if value is not None and (type(value) is not int or not -(2**31) <= value < 2**31):
+        raise ApiError(400, "bad_request", "order must be a 32-bit integer or null")
+    return value
 
 
 def _title(v: object, field: str = "title") -> str:

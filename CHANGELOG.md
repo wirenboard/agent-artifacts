@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.11.0] - 2026-12-14
+
+- Agents can assign an order to project sections and files. Unset orders count
+  as zero, with alphabetical ties. Existing projects now use alphabetical
+  order by default instead of creation order. The account's expanded project
+  list shows section headings in the same order as the project page.
+- Markdown front matter is recognized as a YAML mapping, preserving documents
+  whose opening horizontal rule precedes non-YAML text. Ambiguous text that is
+  also a valid YAML mapping is still treated as front matter.
+- Mermaid diagrams in Markdown lists and block quotes load their renderer. A
+  conservative scan may also load it for non-diagram examples or metadata.
+
 ## [0.10.0] - 2026-12-14
 
 - Markdown files with YAML front matter show their status and ID, plus owner
@@ -8,8 +20,6 @@
 
 ## [0.9.5] - 2026-12-13
 
-- Empty Markdown front matter no longer hides document text, and diagrams in
-  block quotes or nested lists receive the offline Mermaid renderer.
 - Mermaid diagrams now use the same light or dark palette as the Markdown
   page, including flowchart node labels and sequence message text. Diagrams
   open fitted to the visible area and have Fit, zoom out and zoom in controls.

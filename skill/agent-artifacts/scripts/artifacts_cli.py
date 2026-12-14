@@ -67,7 +67,7 @@ USAGE = """usage: artifacts_cli.py <command> [args]
   replace ID FILE [NAME] [--if-revision REVISION] [--title TEXT] [--project ID] [--section TEXT]
                             replace the file behind an existing link; use the
                             downloaded revision to guard against newer edits
-  set ID [--title TEXT] [--project ID|none] [--section TEXT|none]
+  set ID [--title TEXT] [--project ID|none] [--section TEXT|none] [--order INTEGER|none]
                             change a file's details without uploading it
                             again; none takes it out of its project (a new
                             lifetime starts) or clears the section
@@ -75,6 +75,7 @@ USAGE = """usage: artifacts_cli.py <command> [args]
   projects                  your projects, with files and used_bytes
   project ID                one project with its files in page order
   project-rename ID TITLE   a project's new title
+  project-section-order ID SECTION INTEGER|none  set or clear a section's order
   project-delete ID         delete a project with every file in it
   list                      your live files, with comments and open_comments counts
   delete ID                 delete one now
@@ -1088,7 +1089,7 @@ def run(argv: list[str], *, emit: Callable[[dict], None] = event_line) -> str | 
         if len(args) < n or len(args) > (at_most if at_most is not None else n):
             raise Usage(f"usage: artifacts_cli.py {cmd} {how}")
 
-    details: dict[str, str | None] = {}
+    details: dict[str, str | int | None] = {}
     if cmd in ("upload", "replace", "set"):
         for field in ("title", "project", "section"):
             value, args = _option(args, f"--{field}")
@@ -1099,6 +1100,13 @@ def run(argv: list[str], *, emit: Callable[[dict], None] = event_line) -> str | 
                 if field == "project" and value != "none":
                     value = _id(value, "p")
                 details[field] = value
+    if cmd == "set":
+        order_value, args = _option(args, "--order")
+        if order_value is not None:
+            try:
+                details["order"] = None if order_value == "none" else int(order_value)
+            except ValueError:
+                raise Usage("set: --order must be an integer or none") from None
     opts = "[--title TEXT] [--project ID] [--section TEXT]"
     projects = "/api/v1/projects"
     match cmd:
@@ -1124,7 +1132,7 @@ def run(argv: list[str], *, emit: Callable[[dict], None] = event_line) -> str | 
             fields = {"name": name, **details}
             return _watch_hint(c, c.upload("PUT", artifact, args[1], fields, if_revision=revision))
         case "set":
-            how = "ID [--title TEXT] [--project ID|none] [--section TEXT|none]"
+            how = "ID [--title TEXT] [--project ID|none] [--section TEXT|none] [--order INTEGER|none]"
             need(1, how)
             if not details:
                 raise Usage(f"usage: artifacts_cli.py set {how}")
@@ -1144,6 +1152,13 @@ def run(argv: list[str], *, emit: Callable[[dict], None] = event_line) -> str | 
         case "project-rename":
             need(2, "ID TITLE")
             return c.json("PATCH", f"{projects}/{_id(args[0], 'p')}", {"title": args[1]})
+        case "project-section-order":
+            need(3, "ID SECTION INTEGER|none")
+            try:
+                order = None if args[2] == "none" else int(args[2])
+            except ValueError:
+                raise Usage("project-section-order: order must be an integer or none") from None
+            return c.json("PUT", f"{projects}/{_id(args[0], 'p')}/sections/order", {"section": args[1], "order": order})
         case "project-delete":
             need(1, "ID")
             c.call("DELETE", f"{projects}/{_id(args[0], 'p')}")

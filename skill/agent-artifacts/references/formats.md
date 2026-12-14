@@ -22,8 +22,9 @@ when requested or needed for the handoff. PDF, SVG, and archives support
 whole-file comments. If page- or element-level pins matter, use supported
 views and stable page or screen anchors.
 
-For Markdown, keep YAML front matter when the source needs it: the viewer hides
-the opening metadata block while downloads preserve it. Square-bracket IDs
+For Markdown, keep YAML front matter when the source needs it: the viewer shows
+selected metadata (status, ID, owner notes and tests), while downloads preserve
+the original block. Square-bracket IDs
 beginning `[R-`, `[AC-`, `[D-`, or `[Q-` render as compact labels outside code
 blocks. Mermaid fences render offline in the viewer; use its common diagram
 types such as flowcharts and sequence diagrams. Mermaid Tiny does not include

@@ -415,6 +415,14 @@ def _migrate_to_v26(db: sqlite3.Connection) -> None:
         db.execute(statement)
 
 
+def _migrate_to_v27(db: sqlite3.Connection) -> None:
+    db.execute("ALTER TABLE artifacts ADD COLUMN sort_order INTEGER")
+    db.execute(
+        "CREATE TABLE project_section_order (project TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE, "
+        "section TEXT NOT NULL, position INTEGER NOT NULL, PRIMARY KEY (project, section))"
+    )
+
+
 def _repair_comment_seq(db: sqlite3.Connection) -> None:
     """A counter behind its comments (added to a database that had comments,
     or comments written by an older version after a rollback) would hand out
@@ -456,6 +464,7 @@ _MIGRATIONS: tuple[Callable[[sqlite3.Connection], None], ...] = (
     _migrate_to_v24,
     _migrate_to_v25,
     _migrate_to_v26,
+    _migrate_to_v27,
 )
 
 
@@ -509,6 +518,7 @@ class Artifact:
     project: str | None = None
     section: str | None = None
     revision: str = field(default="", compare=False)
+    order: int | None = None
     version_id: str | None = field(default=None, compare=False)
 
 
@@ -519,7 +529,7 @@ _ARTIFACT_SQL = (
     "(SELECT COUNT(*) FROM comments c WHERE c.artifact_id = a.id AND c.resolved_at IS NULL), "
     "COALESCE(a.replaced_at, a.created_at), "
     # Rows written by older code after a rollback have no title.
-    "COALESCE(a.title, a.name), a.project, a.section, a.revision "
+    "COALESCE(a.title, a.name), a.project, a.section, a.revision, a.sort_order "
     "FROM visible_artifacts a"
 )
 
@@ -1550,6 +1560,8 @@ class Store:
                 "section = ?, added_at = ? WHERE id = ?",
                 (changes.get("title"), expires, *placed, artifact_id),
             )
+            if "order" in changes:
+                db.execute("UPDATE artifacts SET sort_order = ? WHERE id = ?", (changes["order"], artifact_id))
             edited = self._artifact(db, artifact_id)
             if managed:
                 from .drive_rename import DriveRenames
@@ -1630,6 +1642,31 @@ class Store:
         """``owner``'s project and its files, in the project page's order."""
         return self._project_files(project_id, owner)
 
+    def order_project_section(self, project_id: str, owner: str, section: str, order: int | None) -> bool | None:
+        """Set or clear the order of an existing section."""
+        with self._conn(write=True) as db:
+            if self._project(db, project_id, owner) is None:
+                return None
+            if not db.execute(
+                "SELECT 1 FROM visible_artifacts WHERE project = ? AND section = ?", (project_id, section)
+            ).fetchone():
+                return False
+            if order is None:
+                db.execute("DELETE FROM project_section_order WHERE project = ? AND section = ?", (project_id, section))
+            else:
+                db.execute(
+                    "INSERT INTO project_section_order VALUES (?, ?, ?) ON CONFLICT(project, section) "
+                    "DO UPDATE SET position = excluded.position",
+                    (project_id, section, order),
+                )
+            return True
+
+    def project_section_orders(self, project_id: str) -> dict[str, int]:
+        with self._conn() as db:
+            return dict(
+                db.execute("SELECT section, position FROM project_section_order WHERE project = ?", (project_id,))
+            )
+
     def public_project(self, project_id: str) -> tuple[Project, list[Artifact]] | None:
         """Anyone's project and its files, for its page: whoever has the link
         may see it. Kept apart from ``project`` so an API call cannot drop
@@ -1639,8 +1676,7 @@ class Store:
     def _project_files(self, project_id: str, owner: str | None) -> tuple[Project, list[Artifact]] | None:
         """A project (``owner``'s only, unless None) and its files in the
         project page's order: those without a section first, then each
-        section by when its earliest file was added; inside, by when added;
-        ties by id."""
+        section by order and name; within each group by order and title."""
         with self._conn() as db:
             # Visibility and the section ordering must use the same snapshot.
             db.execute("BEGIN")
@@ -1651,23 +1687,23 @@ class Store:
                 f"{_ARTIFACT_SQL} WHERE a.project = ? ORDER BY a.added_at, a.id",  # noqa: S608
                 (project_id,),
             ).fetchall()
-            # When each section's earliest file was added: one grouped
-            # query, not a subquery per row.
-            first = dict(
+            saved = dict(
                 db.execute(
-                    "SELECT section, MIN(added_at) FROM visible_artifacts "
-                    "WHERE project = ? AND section IS NOT NULL GROUP BY section",
-                    (project_id,),
+                    "SELECT section, position FROM project_section_order WHERE project = ?", (project_id,)
                 ).fetchall()
             )
         files = [Artifact(*r) for r in rows]
-        loose = [a for a in files if a.section is None]
+
+        def file_key(a: Artifact) -> tuple:
+            return (a.order if a.order is not None else 0, a.title.casefold(), a.title, a.id)
+
+        loose = sorted((a for a in files if a.section is None), key=file_key)
         sections: dict[str, list[Artifact]] = {}
         for a in files:
             if a.section is not None:
                 sections.setdefault(a.section, []).append(a)
-        order = sorted(sections, key=lambda s: (first[s], s))
-        return project, loose + [a for s in order for a in sections[s]]
+        order = sorted(sections, key=lambda s: (saved.get(s, 0), s.casefold(), s))
+        return project, loose + [a for s in order for a in sorted(sections[s], key=file_key)]
 
     def project_summary(self, project_id: str, key_hash: str | None) -> dict | None:
         """For the project page's dot: per file of the project, the open

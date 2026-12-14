@@ -52,7 +52,7 @@
         project. Without scripts the files stay listed under it. #}
     <div class="account-project">
     <div class="account-row">{% if rows %}<button type="button" class="ft account-fold" data-project-fold="{{ project.id }}" aria-expanded="false" aria-controls="account-project-files-{{ project.id }}" aria-label="Files in {{ project.title }}">{{ icon.down() }}</button>{% endif %}<span class="ft account-project-mark">{{ icon.files() }}</span><h3><a class="pf" href="/p/{{ project.id }}" aria-labelledby="account-project-{{ project.id }}" aria-describedby="account-count-{{ project.id }}"><span class="tx"><span class="main" id="account-project-{{ project.id }}">{{ project.title }}</span><span class="st" id="account-count-{{ project.id }}">{{ rows|length }} {{ 'file' if rows|length == 1 else 'files' }}</span></span></a></h3>{{ row_actions('project', project, origin, project_scopes[project.id]) }}</div>
-    {% if rows %}<ul id="account-project-files-{{ project.id }}" class="account-project-files">{% for row in rows %}{{ file_row(row, origin) }}{% endfor %}</ul>{% endif %}
+    {% if rows %}<ul id="account-project-files-{{ project.id }}" class="account-project-files">{% for row in rows %}{% if row.heading %}<li><h4 class="sec">{{ row.heading }}</h4></li>{% endif %}{{ file_row(row, origin) }}{% endfor %}</ul>{% endif %}
     </div>
     {% else %}<p class="empty">No projects yet</p>{% endfor %}
   </section>

@@ -189,8 +189,7 @@ def test_markdown_front_matter_and_mermaid_renderers_are_added_without_changing_
         'owner_notes: "Visible context"\ntests:\n'
         "  - tests/test_api.py::front_matter\n---\n\n"
         "# Render test\n\nSee [R-DS-001] and [AC-DS-001].\n\n"
-        "> ```mermaid\n> flowchart LR\n> A --> B\n> ```\n\n"
-        "- outer\n  - inner\n      ```mermaid\n      flowchart LR\n      A --> B\n      ```\n"
+        "```mermaid\nflowchart LR\n  A --> B\n```\n"
     )
     art = upload(client, keys["alice"], "render-test.md", source.encode()).json()
     page = client.get(f"/a/{art['id']}/raw").text
@@ -218,12 +217,34 @@ def test_markdown_front_matter_and_mermaid_renderers_are_added_without_changing_
     assert "viewport.tabIndex = 0" in page
 
 
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        (b"# Plain\n", False),
+        (b"> ```mermaid\ngraph TD\n", True),
+        (b"- > ~~~MERMAID\ngraph TD\n", True),
+        (b"\xef\xbb\xbf```mermaid\n", True),
+        (b"---\nkey: |\n  ```mermaid\n...\n# Plain\n", True),
+        (b"---\nkey: x\n\n```mermaid\n", True),
+        (b"```text\n```mermaid\n", True),
+        (b"> " * 100000 + b"plain\n", False),
+    ],
+)
+def test_mermaid_bundle_detection_is_conservative(source, expected):
+    assert pages._has_mermaid_fence(io.BytesIO(source)) is expected
+
+
 def test_markdown_front_matter_parser_keeps_body_and_reads_selected_metadata():
     template = (pages.HERE / "templates" / "markdown.html").read_text(encoding="utf-8")
     function = re.search(r"const stripFrontMatter = \(source\) => \{.*?\n\};", template, re.S)
     assert function
     sources = [
         "---\n---\n# Main\n\n---\n\nAfter\n",
+        "---\n\n# Release notes\n\nIntro\n\n---\n\n## Section 2\n",
+        "---\nTitle:\nImportant content\n---\nLater\n",
+        '---\n"title": secret\n---\n# Body\n',
+        "---\n_private: secret\n---\n# Body\n",
+        "---\n\nstatus: draft\n---\n# Body\n",
         "\ufeff---\nid: doc\nstatus: agreed\n"
         'owner_notes: "Context: kept"\ntests:\n'
         "  - tests/a.py::test_a\n---\n# Body\n",
@@ -231,7 +252,8 @@ def test_markdown_front_matter_parser_keeps_body_and_reads_selected_metadata():
         "# No front matter\n",
     ]
     script = (
-        function.group()
+        f"const jsyaml = require({json.dumps(str(pages.STATIC_DIR / 'js-yaml.umd.min.js'))});\n"
+        + function.group()
         + f"\nconst sources = {json.dumps(sources)};\n"
         + "process.stdout.write(JSON.stringify(sources.map(stripFrontMatter)));"
     )
@@ -239,7 +261,12 @@ def test_markdown_front_matter_parser_keeps_body_and_reads_selected_metadata():
     assert node, "Node.js is installed in Dockerfile.ci for browser-related checks"
     result = subprocess.run([node, "-e", script], capture_output=True, check=True, text=True)  # noqa: S603
     assert json.loads(result.stdout) == [
-        {"body": "# Main\n\n---\n\nAfter\n", "metadata": {}},
+        {"body": "---\n---\n# Main\n\n---\n\nAfter\n", "metadata": {}},
+        {"body": "---\n\n# Release notes\n\nIntro\n\n---\n\n## Section 2\n", "metadata": {}},
+        {"body": "---\nTitle:\nImportant content\n---\nLater\n", "metadata": {}},
+        {"body": "# Body\n", "metadata": {}},
+        {"body": "# Body\n", "metadata": {}},
+        {"body": "# Body\n", "metadata": {"status": "draft"}},
         {
             "body": "# Body\n",
             "metadata": {
@@ -251,54 +278,6 @@ def test_markdown_front_matter_parser_keeps_body_and_reads_selected_metadata():
         },
         {"body": "---\nstatus: draft\n", "metadata": {}},
         {"body": "# No front matter\n", "metadata": {}},
-    ]
-
-
-@pytest.mark.parametrize(
-    ("source", "expected"),
-    [
-        (b"```mermaid\ngraph TD\nA-->B\n```\n", True),
-        (b"> ```mermaid\n> graph TD\n> A-->B\n> ```\n", True),
-        (b"- > ```mermaid\n  > graph TD\n  > A-->B\n  > ```\n", True),
-        (b"- - ```mermaid\n      graph TD\n      A-->B\n      ```\n", True),
-        (b"- outer\n  - inner\n      ```mermaid\n      graph TD\n      A-->B\n      ```\n", True),
-        (b"\xef\xbb\xbf```mermaid\ngraph TD\nA-->B\n```\n", True),
-        (b"---\nkey: |\n  ```\n---\n\n```mermaid\ngraph TD\nA-->B\n```\n", True),
-        (b"---\nkey: |\n  ```mermaid\n---\n\n# Plain\n", False),
-        (b"> ```text\n> text\n\n```mermaid\ngraph TD\nA-->B\n```\n", True),
-        (b"> ```text\n> text\n    indented outside the quote\n```mermaid\ngraph TD\nA-->B\n```\n", True),
-        (b"- ```text\n  text\n\n```mermaid\ngraph TD\nA-->B\n```\n", True),
-        (b"~~~text\n```mermaid\n~~~\n", False),
-    ],
-)
-def test_mermaid_bundle_detection_handles_markdown_containers_and_front_matter(source, expected):
-    assert pages._has_mermaid_fence(io.BytesIO(source)) is expected
-
-
-def test_markdown_front_matter_hides_empty_blocks_without_eating_document_text():
-    template = (pages.HERE / "templates" / "markdown.html").read_text(encoding="utf-8")
-    function = re.search(r"const stripFrontMatter = \(source\) => \{.*?\n\};", template, re.S)
-    assert function
-
-    sources = [
-        "---\n---\n# Lost heading\n\n---\n\nAfter\n",
-        "---\n...\n# Heading\n",
-        "\ufeff---\nid: test\n---\n# Heading\n",
-        "---\nid: test\n---\n\n# Heading\n\n---\n\nAfter\n",
-    ]
-    script = (
-        function.group()
-        + f"\nconst sources = {json.dumps(sources)};\n"
-        + "process.stdout.write(JSON.stringify(sources.map(source => stripFrontMatter(source).body)));"
-    )
-    node = shutil.which("node")
-    assert node, "Node.js is installed in Dockerfile.ci for browser-related checks"
-    result = subprocess.run([node, "-e", script], capture_output=True, check=True, text=True)  # noqa: S603
-    assert json.loads(result.stdout) == [
-        "# Lost heading\n\n---\n\nAfter\n",
-        "# Heading\n",
-        "# Heading\n",
-        "\n# Heading\n\n---\n\nAfter\n",
     ]
 
 

@@ -74,6 +74,11 @@ Upload each distinct deliverable or requested comparison variant with
 related prototypes or files. The file header links to its project, subject
 to access checks.
 
+Use `project-section-order <pid> <section> <integer>` to order a section and
+`set <id> --order <integer>` for a file. Use `none` to clear either order.
+Unset orders count as zero; ties sort by name or title. `project <pid>` shows
+the sections, their orders and the files in display order.
+
 `replace` preserves project, section, and title. Use `set <id> --project
 <pid>` for an authorized move, or `set <id> --project none` to make the file
 standalone and subject to expiry. Workspace Drive moves require managed
