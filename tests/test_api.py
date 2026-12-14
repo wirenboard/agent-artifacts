@@ -289,7 +289,7 @@ def test_markdown_front_matter_hides_empty_blocks_without_eating_document_text()
     script = (
         function.group()
         + f"\nconst sources = {json.dumps(sources)};\n"
-        + "process.stdout.write(JSON.stringify(sources.map(stripFrontMatter)));"
+        + "process.stdout.write(JSON.stringify(sources.map(source => stripFrontMatter(source).body)));"
     )
     node = shutil.which("node")
     assert node, "Node.js is installed in Dockerfile.ci for browser-related checks"
