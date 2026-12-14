@@ -185,7 +185,9 @@ def test_markdown_front_matter_and_mermaid_renderers_are_added_without_changing_
     assert 'globalThis["mermaid"]' not in plain_page
 
     source = (
-        "---\nid: test\nstatus: agreed\n---\n\n"
+        "---\nid: test\nstatus: agreed\n"
+        'owner_notes: "Visible context"\ntests:\n'
+        "  - tests/test_api.py::front_matter\n---\n\n"
         "# Render test\n\nSee [R-DS-001] and [AC-DS-001].\n\n"
         "> ```mermaid\n> flowchart LR\n> A --> B\n> ```\n\n"
         "- outer\n  - inner\n      ```mermaid\n      flowchart LR\n      A --> B\n      ```\n"
@@ -194,6 +196,10 @@ def test_markdown_front_matter_and_mermaid_renderers_are_added_without_changing_
     page = client.get(f"/a/{art['id']}/raw").text
     assert 'globalThis["mermaid"]' in page
     assert "const stripFrontMatter" in page
+    assert "const renderMetadata" in page
+    assert 'agreed", "Согласовано"' in page
+    assert "Примечание · " in page
+    assert "Проверки" in page
     assert json.dumps(source).replace("<", "\\u003c") in page
     assert 'securityLevel: "strict"' in page
     assert "flowchart: { useMaxWidth: false }" in page
@@ -210,6 +216,42 @@ def test_markdown_front_matter_and_mermaid_renderers_are_added_without_changing_
     assert "const fitScale = Math.min(1, availableWidth / width, availableHeight / height)" in page
     assert "minimum = Math.min(0.1, fitScale)" in page
     assert "viewport.tabIndex = 0" in page
+
+
+def test_markdown_front_matter_parser_keeps_body_and_reads_selected_metadata():
+    template = (pages.HERE / "templates" / "markdown.html").read_text(encoding="utf-8")
+    function = re.search(r"const stripFrontMatter = \(source\) => \{.*?\n\};", template, re.S)
+    assert function
+    sources = [
+        "---\n---\n# Main\n\n---\n\nAfter\n",
+        "\ufeff---\nid: doc\nstatus: agreed\n"
+        'owner_notes: "Context: kept"\ntests:\n'
+        "  - tests/a.py::test_a\n---\n# Body\n",
+        "---\nstatus: draft\n",
+        "# No front matter\n",
+    ]
+    script = (
+        function.group()
+        + f"\nconst sources = {json.dumps(sources)};\n"
+        + "process.stdout.write(JSON.stringify(sources.map(stripFrontMatter)));"
+    )
+    node = shutil.which("node")
+    assert node, "Node.js is installed in Dockerfile.ci for browser-related checks"
+    result = subprocess.run([node, "-e", script], capture_output=True, check=True, text=True)  # noqa: S603
+    assert json.loads(result.stdout) == [
+        {"body": "# Main\n\n---\n\nAfter\n", "metadata": {}},
+        {
+            "body": "# Body\n",
+            "metadata": {
+                "id": "doc",
+                "status": "agreed",
+                "owner_notes": "Context: kept",
+                "tests": ["tests/a.py::test_a"],
+            },
+        },
+        {"body": "---\nstatus: draft\n", "metadata": {}},
+        {"body": "# No front matter\n", "metadata": {}},
+    ]
 
 
 @pytest.mark.parametrize(

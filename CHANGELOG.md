@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.10.0] - 2026-12-14
+
+- Markdown files with YAML front matter show their status and ID, plus owner
+  context and check references when present, in a compact block before the
+  document. The original source and download stay unchanged.
+
 ## [0.9.5] - 2026-12-13
 
 - Empty Markdown front matter no longer hides document text, and diagrams in

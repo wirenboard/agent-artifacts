@@ -147,6 +147,11 @@ and diagrams scroll within their own wrapper. Mermaid diagrams open fitted to
 the available area and have Fit, zoom out and zoom in controls; the buttons
 have a 44 px hit area on phones. Their palette follows live browser theme
 changes, and the viewport can be focused and scrolled with the keyboard.
+Recognized YAML front matter stays out of the prose and appears as a compact
+metadata block: status and ID, plus owner context and check references when present.
+Status is written in Russian words, not conveyed by colour alone. Unknown
+fields and empty values stay hidden; the original Markdown remains available
+to download.
 
 | Token | Light | Dark | Used for |
 | --- | --- | --- | --- |

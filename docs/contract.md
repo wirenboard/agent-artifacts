@@ -54,7 +54,7 @@ content's magic bytes where the format has them. A mismatch is rejected.
 | Extension | Shown as | Extra downloads |
 | --- | --- | --- |
 | `.html`, `.htm` | the page, in a sandbox | — |
-| `.md` | rendered in the viewer's browser, in a sandbox | — |
+| `.md` | rendered in the viewer's browser, with selected YAML front matter shown as metadata, in a sandbox | — |
 | `.txt` | plain text, dark on white, in a sandbox | — |
 | `.pdf` | the browser's PDF viewer | — |
 | `.png`, `.jpg`, `.jpeg`, `.gif`, `.webp` | the image, fitted | — |
