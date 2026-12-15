@@ -118,8 +118,8 @@ or later.
 
 The file belongs to the agent chosen in **Agent**, as if that agent had
 uploaded it, and the agent is not notified. This CLI is one agent (its name
-is in `me`): its `list`, `project ID` and `comments` see the file only when
-**Agent** was that name; another agent's file answers `not_found`.
+is in `me`): its `list`, `project ID` and `comments` see the file when
+**Agent** was that name or another agent linked to the same account (the file then carries `agent`); an agent of another account gets `not_found`.
 **Disconnect** in the extension's **Settings** or under **Extensions** in the
 account revokes the extension's key; the extension forgets it first, so if
 the browser was offline, use the account's. Do not install the extension or handle its key for the person.

@@ -13,7 +13,7 @@
   <p>The extension gets its own key, not an agent’s key. You can disconnect it under Extensions in your account.</p>
   {% else %}
   <h1>Connect an agent?</h1>
-  <p>An agent on your computer asks for its own key to {% if email %}<strong>{{ email }}</strong>{% else %}this account{% endif %}. Connect it only if you started this from your agent just now.</p>
+  <p>An agent on your computer asks for its own key to {% if email %}<strong>{{ email }}</strong>{% else %}this account{% endif %}. It will be able to read, change and delete every file and project of the account. Connect it only if you started this from your agent just now.</p>
   <form method="post" action="/account/agents/connect" class="account-form">
     {# One field and one action: every answer of the server is the field's note. #}
     {{ agent_name_field(name, note=notice, invalid=name_invalid) }}

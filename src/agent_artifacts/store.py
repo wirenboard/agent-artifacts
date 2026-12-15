@@ -1030,6 +1030,42 @@ class Store:
         ).fetchone()
         return Artifact(*row) if row else None
 
+    def account_peers(self, agent: str) -> list[str]:
+        """``agent`` and every other agent linked to the same account, itself
+        first. Only an explicit account link counts, never a name or a
+        resemblance; an unlinked agent has no peers."""
+        with self._conn() as db:
+            rows = db.execute(
+                "SELECT agent FROM account_agents WHERE account_id = "
+                "(SELECT account_id FROM account_agents WHERE agent = ?) AND agent != ? "
+                "ORDER BY agent",
+                (agent, agent),
+            ).fetchall()
+        return [agent] + [r[0] for r in rows]
+
+    def account_owner(self, agent: str, kind: str, item_id: str) -> str:
+        """Whose item ``item_id`` is, for ``agent`` acting on it: ``agent``
+        itself, or the peer of the same account that owns it (``kind`` is
+        "artifact" or "project"). Falls back to ``agent``, so an unrelated id
+        stays a plain not-found. Agent-API routes pass the result as ``owner`` to
+        every owner-checked call on that item; ``agent`` stays the caller (the
+        Drive subject, idempotency keys, review requests, which are the
+        caller's own)."""
+        sql = {
+            "artifact": "SELECT owner FROM visible_artifacts WHERE id = ?",
+            "project": "SELECT owner FROM visible_projects WHERE id = ?",
+        }[kind]
+        with self._conn() as db:
+            row = db.execute(sql, (item_id,)).fetchone()
+        if row is None or row[0] == agent or row[0] not in self.account_peers(agent):
+            return agent
+        return row[0]
+
+    def list_for_account(self, agent: str) -> list[Artifact]:
+        """The live files of ``agent`` and of its peers, oldest first."""
+        found = [a for name in self.account_peers(agent) for a in self.list(name)]
+        return sorted(found, key=lambda a: (a.created_at, a.id))
+
     def list(self, owner: str) -> list[Artifact]:
         with self._conn() as db:
             rows = db.execute(
@@ -1630,6 +1666,11 @@ class Store:
                 (owner,),
             ).fetchall()
         return [Project(*r) for r in rows]
+
+    def projects_for_account(self, agent: str) -> list[Project]:
+        """The projects of ``agent`` and of its peers, oldest first."""
+        found = [p for name in self.account_peers(agent) for p in self.projects(name)]
+        return sorted(found, key=lambda p: (p.created_at, p.id))
 
     def _project(self, db: sqlite3.Connection, project_id: str, owner: str | None) -> Project | None:
         row = db.execute(

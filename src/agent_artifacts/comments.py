@@ -357,6 +357,7 @@ def comment_routes(
     async def owner_list(request: Request) -> Response:
         agent = require_agent(store, request)
         artifact_id = request.path_params["id"]
+        owner = await run_in_threadpool(store.account_owner, agent, "artifact", artifact_id)
         if request.method == "POST":
             data = await json_body(request, {"text", "anchor"}, {"text"})
             text = _text(data["text"])
@@ -367,7 +368,7 @@ def comment_routes(
                         artifact_id,
                         text,
                         data.get("anchor"),
-                        owner=agent,
+                        owner=owner,
                         validate_anchor=_anchor,
                     )
                 )
@@ -376,7 +377,7 @@ def comment_routes(
             if comment is None:
                 raise _no_artifact()
             return _answer(_json(comment), 201)
-        found = await run_in_threadpool(store.comments, artifact_id, owner=agent)
+        found = await run_in_threadpool(store.comments, artifact_id, owner=owner)
         if found is None:
             raise _no_artifact()
         updated_at, comments = found
@@ -398,7 +399,8 @@ def comment_routes(
 
     async def owner_take(request: Request) -> Response:
         agent = require_agent(store, request)
-        taken = await run_in_threadpool(store.take, request.path_params["id"], owner=agent)
+        owner = await run_in_threadpool(store.account_owner, agent, "artifact", request.path_params["id"])
+        taken = await run_in_threadpool(store.take, request.path_params["id"], owner=owner)
         if taken is None:
             raise _no_artifact()
         return _answer([_json(c) for c in taken])
@@ -411,9 +413,10 @@ def comment_routes(
         state = data.get("state", "done")
         if state not in ANSWERED:
             raise ApiError(400, "bad_request", f"state must be one of {', '.join(ANSWERED)}")
+        owner = await run_in_threadpool(store.account_owner, agent, "artifact", artifact_id)
         try:
             comment = await run_in_threadpool(
-                functools.partial(store.agent_reply, artifact_id, n, text, state, owner=agent)
+                functools.partial(store.agent_reply, artifact_id, n, text, state, owner=owner)
             )
         except TooManyReplies:
             raise _too_many_replies() from None
@@ -424,19 +427,21 @@ def comment_routes(
     async def owner_item(request: Request) -> Response:
         agent = require_agent(store, request)
         artifact_id, n = request.path_params["id"], _number(request)
+        owner = await run_in_threadpool(store.account_owner, agent, "artifact", artifact_id)
         if request.method == "DELETE":
-            if await run_in_threadpool(store.delete_comment, artifact_id, n, owner=agent):
+            if await run_in_threadpool(store.delete_comment, artifact_id, n, owner=owner):
                 return Response(status_code=204)
             raise _no_comment()
         data = await json_body(request, {"resolved"}, {"resolved"})
-        comment = await run_in_threadpool(store.resolve_comment, artifact_id, n, _bool(data["resolved"]), owner=agent)
+        comment = await run_in_threadpool(store.resolve_comment, artifact_id, n, _bool(data["resolved"]), owner=owner)
         if comment is None:
             raise _no_comment()
         return _answer(_json(comment))
 
     async def owner_drafts(request: Request) -> Response:
         agent = require_agent(store, request)
-        if await run_in_threadpool(store.drop_drafts, request.path_params["id"], owner=agent):
+        owner = await run_in_threadpool(store.account_owner, agent, "artifact", request.path_params["id"])
+        if await run_in_threadpool(store.drop_drafts, request.path_params["id"], owner=owner):
             return Response(status_code=204)
         raise _no_artifact()
 

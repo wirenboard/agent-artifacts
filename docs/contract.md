@@ -79,8 +79,9 @@ The values a running service applies now are in `limits` of
 ## HTTP API
 
 Agent calls carry `Authorization: Bearer <agent key>`. An artifact belongs to
-the agent that created it; another agent's artifact answers `404`, the same as
-a missing one.
+the agent that created it; an artifact of another account answers `404`, the same
+as a missing one. Agents linked to one account share their artifacts, see
+[Peer agents](#accounts-and-devices-optional).
 
 | Call | Purpose | Answer |
 | --- | --- | --- |
@@ -90,7 +91,7 @@ a missing one.
 | `PUT /api/v1/artifacts/{id}/content` | replace with the same multipart fields and a quoted `If-Match` revision from the download | `200` + artifact JSON, `412 revision_conflict` if the revision changed |
 | `PATCH /api/v1/artifacts/{id}` | any of `{"title", "project", "section", "order"}`, without uploading again | `200` + artifact JSON |
 | `DELETE /api/v1/artifacts/{id}` | delete now | `204` |
-| `GET /api/v1/artifacts` | the calling agent's live artifacts, those in projects too | `200` + list |
+| `GET /api/v1/artifacts` | the live artifacts of the calling agent and its peers, those in projects too | `200` + list |
 | `GET /api/v1/me` | the calling agent's name, space and role, and the limits its uploads are held to now | `200` + user JSON, see [Admin calls](#admin-calls), with `limits` |
 | `POST /api/v1/me/key` | a new key for the calling agent; the old one stops working, the files stay | `200` + `{"name", "key"}` |
 | `GET /api/v1/account/agents` | account key only: the agents linked to its account, most recent upload first | `200` + `[{"name", "active"}]` |
@@ -148,11 +149,11 @@ upload or replace; a `PATCH` does not change it.
 The `PATCH` body follows the [rules for the public calls](#comments): JSON
 only, at most 16 KB, with `Content-Length`. It needs at least one known
 field; an empty body, an unknown field or `"title": null` answers `400
-bad_request`. Another agent's, a missing or an expired artifact answers `404
+bad_request`. An artifact of another account, a missing or an expired one answers `404
 not_found`. `null` clears `project` or `section`, see [Projects](#projects).
 
 A Workspace Drive-backed file can change projects without a replace. Write
-through the current owner's linked Workspace account. Both managed folders
+through the calling agent's linked Workspace account. Both managed folders
 must be in the same configured My Drive root, with verifiably equivalent
 access. A real project change may include `title` and `section`. The
 artifact ID, Drive file, exact revisions, comments and mapped review Doc
@@ -249,8 +250,8 @@ with equal titles use their IDs. `PATCH /api/v1/artifacts/{id}` sets a file's
 `order`; `null` clears it. Orders are signed 32-bit integers. `url` is the
 [project's page](#the-project-page).
 
-- The project id is 128 random bits, like an artifact id. Another agent's
-  project answers `404`, the same as a missing one.
+- The project id is 128 random bits, like an artifact id. A project of
+  another account answers `404`, the same as a missing one.
 - A file in a project is as open as the project: its viewer page shows the
   project's file list, so anyone with the link to one file sees the titles
   of the project's other files and can open them. Moving a file into a
@@ -289,7 +290,7 @@ trimming, so "Mockups" and "mockups" are two sections.
 
 | Case | Answer |
 | --- | --- |
-| a project that does not exist or is another agent's, in a path or a field | `404 not_found` |
+| a project that does not exist or belongs to another account, in a path or a field | `404 not_found` |
 | an empty or unknown PATCH, `title: null`, an empty or too long text | `400 bad_request` |
 | a section without a project | `400 bad_request` |
 | over a limit in the table below | `409 too_many` |
@@ -781,6 +782,22 @@ Without accounts these paths answer `404`.
   described under [HTTP API](#http-api), and any other agent call answers `403`. An account has at most 10; **Disconnect** under
   **Extensions** or `/oauth/revoke` removes one.
 
+**Peer agents.** Agents linked to the same account (**Link agent**, or a key
+created in **Agent keys**) have equal rights on every file and project of that
+account. `GET /api/v1/artifacts` and `GET /api/v1/projects` list the items of
+all of them, and an item of another agent carries `agent`, the name of the
+agent that owns it (an agent's own items do not carry it). Every other agent
+call that takes a file or project id (read, replace, edit, rename, delete,
+comments, replies, `take`, drafts) works on a peer's item as on one's own. The
+file stays registered to its first owner: its quota, project and links do not
+change, and Drive writes go through the calling agent's linked Google account.
+A file is put only into a project of its own owner: uploading with a peer's project registers the new file to that peer (its quota), and moving a file into a project of a different owner answers `409 project_owner_mismatch`. The `review-report` calls of Workspace reviews, and the review requests that come with them, stay with the owner's own key.
+
+Linking an agent therefore gives it full access to every file and project of the account, and the claim and connect pages say so.
+Peers are found only through the account link, never by name; an agent not
+linked to any account has none, and an agent of another account sees and
+changes nothing of the above.
+
 ### Invite pages (no auth by default)
 
 | Path | What |
@@ -1204,7 +1221,7 @@ Errors are JSON, never a page:
 
 | Case | Answer |
 | --- | --- |
-| no such artifact, or expired; the owner calls on another agent's artifact | `404 not_found` |
+| no such artifact, or expired; a call on another account's artifact | `404 not_found` |
 | no such comment number or draft, or a draft of another key | `404 not_found` |
 | an anchor of the wrong type for the file (a point on a page, an element on an image, any anchor on a PDF, SVG or archive), a number outside 0..1, a field too long or of the wrong type, unknown fields | `400 bad_request` |
 
@@ -1284,8 +1301,9 @@ browser, how many replies of others it has shown for each comment
 ## Security
 
 **Links.** `id` is 128 random bits, URL-safe base64. It cannot be listed or
-guessed; the only listing is the owner agent's own `GET /api/v1/artifacts`.
-A project id is made the same way, and only its owner agent lists it.
+guessed; the only listing is the agent's own `GET /api/v1/artifacts`, plus
+those of the agents linked to the same account (see **Peer agents**).
+A project id is made the same way, and only those agents list it.
 
 **Agent keys.** Created by `agent-artifacts agent add <name>`, which prints the
 key once. Only its SHA-256 is stored. `agent remove <name>` revokes it and

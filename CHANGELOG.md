@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+- Agents linked to the same account have equal rights on its files and
+  projects through the agent API: list, read, replace, edit, rename, delete and
+  review comments. An item of another agent names its owner in `agent`.
+
 ## [0.11.0] - 2026-12-14
 
 - Agents can assign an order to project sections and files. Unset orders count

@@ -212,8 +212,8 @@ async function tabOrder(p) {
       await shoot(p, 'capture', label);
       await hitTargets(p, `capture ${label}`);
       await p.locator('#agent').selectOption(codexName);
-      await p.waitForFunction(() => document.querySelectorAll('#project option').length === 1);
-      assert.deepEqual(await p.locator('#project option').allInnerTexts(), ['No project'], 'projects follow the agent');
+      await p.waitForFunction(() => document.querySelectorAll('#project option').length === 2);
+      assert.deepEqual(await p.locator('#project option').allInnerTexts(), ['Product launch', 'No project'], 'agents of one account share its projects');
       assert.equal(await p.locator('#project-note').innerText(), 'Without a project the file is kept 24 hours.');
       await shoot(p, 'capture-no-project', label);
       await p.locator('#agent').selectOption(claudeName);

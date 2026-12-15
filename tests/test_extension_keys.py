@@ -324,7 +324,9 @@ def test_account_key_lists_agents_and_acts_as_a_linked_agent(tmp_path, monkeypat
         assert up.status_code == 201
         own = {"Authorization": f"Bearer {keys['mine']}"}
         assert [a["id"] for a in helper.get("/api/v1/artifacts", headers=own).json()] == [up.json()["id"]]
-        assert helper.get("/api/v1/artifacts", headers={"Authorization": f"Bearer {keys['other-mine']}"}).json() == []
+        # Agents of one account have equal rights: the peer lists the file and names its owner.
+        peer = helper.get("/api/v1/artifacts", headers={"Authorization": f"Bearer {keys['other-mine']}"}).json()
+        assert [(a["id"], a["agent"]) for a in peer] == [(up.json()["id"], "mine")]
         assert names() == ["mine", "other-mine"]
         # The most recent upload puts its agent first.
         post_file(helper, {**auth, "X-Artifacts-Agent": "other-mine"}, b"x")
@@ -334,7 +336,9 @@ def test_account_key_lists_agents_and_acts_as_a_linked_agent(tmp_path, monkeypat
 
         # An agent key ignores the header.
         other = {**own, "X-Artifacts-Agent": "other-mine"}
-        assert [a["id"] for a in helper.get("/api/v1/artifacts", headers=other).json()] == [up.json()["id"]]
+        assert (
+            helper.get("/api/v1/artifacts", headers=other).json() == helper.get("/api/v1/artifacts", headers=own).json()
+        )
         assert helper.get("/api/v1/account/agents", headers=own).status_code == 401
 
 
