@@ -151,7 +151,8 @@ non-Google installations, save the recovery code outside the current browser
 before signing out the last device.
 
 Disabling `AA_ACCOUNTS` hides the account pages but preserves the visibility
-and cleanup rules for pending deletions. Do not run an older build that does
+and cleanup rules for pending deletions. Agents already linked to one account
+keep their access to each other's files; revoke an agent's key to end it. Do not run an older build that does
 not understand pending deletion markers against a database that still has
 any: it would expose those files again. Back up `meta.sqlite` and `files/`
 together and use a build that still honors these markers for a rollback.

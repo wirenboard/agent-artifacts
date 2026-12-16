@@ -6,6 +6,7 @@ import json
 from collections.abc import Set
 from datetime import UTC, datetime
 
+from starlette.concurrency import run_in_threadpool
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 
@@ -64,6 +65,16 @@ def require_agent(store: Store, request: Request) -> str:
         raise ApiError(403, "forbidden", "this key may only act as an agent linked to its account")
     store.accounts.use_account_key(key)
     return name
+
+
+async def item_owner(store: Store, agent: str, kind: str, item_id: str) -> str:
+    """Whose item it is, for an agent that may act on it: itself or a peer of its
+    account. Else 404, the same for a missing item and for another account's.
+    Never None, which the store reads as "no owner check"."""
+    owner = await run_in_threadpool(store.account_owner, agent, kind, item_id)
+    if owner is None:
+        raise ApiError(404, "not_found", f"no such {kind}")
+    return owner
 
 
 def require_admin(store: Store, request: Request) -> str:

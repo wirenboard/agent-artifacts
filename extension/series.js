@@ -1,6 +1,6 @@
 // The series: frames kept in this browser profile (IndexedDB) until published or cleared, and the
 // HTML file it is published as. Loaded by the background script, the popup and the series tab;
-// each change bumps storage.local "series" ({ count, bytes, rev }), which they all listen to.
+// each change bumps storage.local "series" ({ count, rev }), which they all listen to.
 (() => {
   const api = globalThis.browser ?? chrome;
   const MAX_FRAMES = 100;
@@ -38,13 +38,10 @@
 
   // After a change: the summary the other pages listen to, and the toolbar badge.
   async function changed() {
-    const list = await frames();
-    const bytes = list.reduce((n, x) => n + x.image.size, 0);
+    const count = (await frames()).length;
     const prev = (await api.storage.local.get("series")).series;
-    const series = { count: list.length, bytes, rev: (prev?.rev ?? 0) + 1 };
-    await api.storage.local.set({ series });
-    await badge(series.count);
-    return series;
+    await api.storage.local.set({ series: { count, rev: (prev?.rev ?? 0) + 1 } });
+    await badge(count);
   }
 
   async function badge(count, color = "#1c1c1e") { // --fg of the light theme

@@ -694,3 +694,27 @@ def test_double_tap_hint_is_on_the_floating_button_only(env):
         }
         assert 'class="float-hint"' in inside["float-button"], path
         assert "float-hint" not in inside["menu-button"], path
+
+
+def test_unset_order_is_zero_ties_ignore_case_and_an_order_can_change(env):
+    client, _, keys = env
+    key = keys["alice"]
+    p = new_project(client, key).json()["id"]
+    ids = {}
+    for title, section in (("x", "Apps"), ("B", "docs"), ("a", "docs"), ("y", "Zoo")):
+        ids[title] = upload(client, key, title=title, project=p, section=section).json()["id"]
+    url = f"/api/v1/projects/{p}/sections/order"
+
+    def order():
+        got = client.get(f"/api/v1/projects/{p}", headers=auth(key)).json()
+        return [s["name"] for s in got["sections"]], [a["title"] for a in got["artifacts"]]
+
+    # Ties ignore case: by code points it would be Apps, Zoo, docs and B, a.
+    assert order() == (["Apps", "docs", "Zoo"], ["x", "a", "B", "y"])
+    # Unset counts as zero: a positive order goes behind the unset ones.
+    assert client.put(url, headers=auth(key), json={"section": "Apps", "order": 1}).status_code == 200
+    assert patch(client, key, ids["a"], {"order": 1}).status_code == 200
+    assert order() == (["docs", "Zoo", "Apps"], ["B", "a", "y", "x"])
+    # An order that is set can be changed.
+    assert client.put(url, headers=auth(key), json={"section": "Apps", "order": -1}).status_code == 200
+    assert order()[0] == ["Apps", "docs", "Zoo"]

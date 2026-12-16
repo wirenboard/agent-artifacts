@@ -11,9 +11,11 @@ page, a mockup or a document, mostly on a phone, often in a chat app's
 browser. They know the file, not the service. They do not know what an
 artifact, a draft API or an agent state is.
 
-The service interface is in English. In Markdown documents, the four common
-SDD status codes are shown in Russian: «Черновик», «Согласовано»,
-«Реализовано» and «Проверено». The agent writes to people in chat in their own
+The service interface is in English. The card that replaces a Markdown
+document's front matter is in Russian: the four common SDD status codes as
+«Черновик», «Согласовано», «Реализовано» and «Проверено», the labels
+«Примечание» and «Проверки», and its name for screen readers, «Метаданные
+документа». The agent writes to people in chat in their own
 language, replies included
 ([SKILL.md](../../skill/agent-artifacts/SKILL.md)).
 
@@ -192,7 +194,7 @@ What happened, then what to do; a full stop after each sentence.
 | Temporary failure opening an update | Continue showing the file while the viewer retries silently. |
 | Copy failed | Could not copy: select the link above and copy it. |
 | Series not published | Could not publish the series. Check the connection and try again. + Retry (also for a 5xx); Could not publish the series. Wait a minute and try again. + Retry (429) |
-| Series refused | Could not publish the series. + This agent's space is full: delete some of its files and try again. / The server is out of space. Ask its administrator. / This agent cannot publish now. Choose another agent. / The project is no longer available. Choose another project. / Try again. (no Retry) |
+| Series refused | Could not publish the series. + The space of AGENT (the project's agent) is full: delete some of its files and try again. / The server is out of space. Ask its administrator. / This agent cannot publish now. Choose another agent. / The project is no longer available. Choose another project. / Try again. (no Retry) |
 | Series moved to another server meanwhile | Could not publish the series. The extension was connected to another server meanwhile. Check the choices and try again. |
 | Series over the file limit | Over the 25.0 MB limit for one file: remove frames to publish. (the size line); The series is 26.1 MB, over the 25.0 MB limit for one file. Remove frames and try again. (the file once built); The series is over the server's limit for one file. Remove frames and try again. (413) |
 | Undo over 100 frames | A series holds at most 100 frames: 1 frame not brought back. |

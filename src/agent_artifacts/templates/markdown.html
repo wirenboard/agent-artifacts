@@ -1,7 +1,9 @@
 <!doctype html>
 {#- Markdown is rendered inside its sandbox. All assets are inline; Mermaid is
-    included only when this file has a Mermaid code fence. #}
-<html><head><meta charset="utf-8">
+    included when this file may have a Mermaid code fence (_has_mermaid_fence).
+    Comments keep a CSS path into this markup: leave what marked produced where
+    it is as far as possible. data-markdown lets pins.js fall back to the text. #}
+<html data-markdown><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{ title }}</title>
 <style>
@@ -24,7 +26,6 @@ html{-webkit-text-size-adjust:100%;scroll-behavior:smooth}
 body{margin:0;background:var(--wb-bg);color:var(--wb-fg);font:16px/1.65 system-ui,-apple-system,"Segoe UI",sans-serif}
 .document{width:min(100%,900px);min-height:calc(100vh - 40px);margin:20px auto;padding:36px clamp(22px,6vw,52px) 48px;background:var(--wb-surface);border:1px solid var(--wb-line);border-radius:var(--wb-radius)}
 .document-meta{display:grid;gap:8px;margin:0 0 1.2em;padding:10px 12px;border:1px solid var(--wb-line);border-left:3px solid var(--wb-acc);border-radius:10px;background:var(--wb-bg);font-size:.94em;line-height:1.45}
-.document-meta:empty{display:none}
 .document-meta-head,.document-meta-checks{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px}
 .document-status{display:inline-flex;align-items:center;min-height:28px;padding:2px 9px;border:1px solid var(--wb-line);border-radius:14px;background:var(--wb-surface);font-weight:650}
 .document-meta-id{color:var(--wb-mut)}
@@ -36,7 +37,7 @@ h1{font-size:clamp(1.7rem,5vw,2.1rem);letter-spacing:-.025em;margin:0 0 1.2em}
 h2{font-size:1.45rem;letter-spacing:-.015em;margin:2em 0 .65em;padding-bottom:.35em;border-bottom:1px solid var(--wb-line)}
 h3{font-size:1.18rem;margin:1.6em 0 .5em}
 h4,h5,h6{font-size:1rem;margin:1.4em 0 .4em}
-p,ul,ol,blockquote,table,.table-wrap{margin:0 0 1em}
+p,ul,ol,blockquote,table{margin:0 0 1em}
 ul,ol{padding-left:1.45em}
 li+li{margin-top:.3em}
 a{color:var(--wb-acc);text-decoration-thickness:1px;text-underline-offset:3px;overflow-wrap:anywhere}
@@ -47,8 +48,7 @@ blockquote>:last-child{margin-bottom:0}
 code{padding:.12em .36em;border:1px solid var(--wb-line);border-radius:6px;background:var(--wb-bg);font: .9em/1.5 ui-monospace,SFMono-Regular,Consolas,monospace;overflow-wrap:anywhere}
 pre{max-width:100%;margin:1.25em 0;padding:14px 16px;overflow:auto;border:1px solid var(--wb-line);border-radius:12px;background:var(--wb-bg);line-height:1.5;-webkit-overflow-scrolling:touch}
 pre code{padding:0;border:0;background:transparent;overflow-wrap:normal}
-.table-wrap{max-width:100%;overflow:auto;border:1px solid var(--wb-line);border-radius:10px;-webkit-overflow-scrolling:touch}
-table{width:100%;margin:0;border-collapse:collapse;font-size:.95em}
+table{display:block;width:max-content;max-width:100%;overflow:auto;border:1px solid var(--wb-line);border-radius:10px;border-collapse:collapse;font-size:.95em;-webkit-overflow-scrolling:touch}
 th,td{padding:9px 12px;border-bottom:1px solid var(--wb-line);text-align:left;vertical-align:top}
 th{background:var(--wb-bg);font-weight:650;white-space:nowrap}
 tr:last-child td{border-bottom:0}
@@ -72,6 +72,13 @@ pre.mermaid svg{display:block;width:auto;max-width:none!important;height:auto;ma
   h2{font-size:1.3rem}
   th,td{padding:8px 10px}
   .diagram-toolbar button{min-width:44px;min-height:44px}
+}
+@media print{
+  .document{width:auto;min-height:0;margin:0;padding:0;border:0}
+  table{display:table;width:100%;overflow:visible}
+  th,td{white-space:normal;overflow-wrap:anywhere}
+  .diagram-toolbar{display:none}
+  .diagram-viewport{max-height:none;overflow:visible}
 }
 </style></head><body>
 <script>{{ marked }}</script>
@@ -102,43 +109,15 @@ const stripFrontMatter = (source) => {
     lineStart = lineEnd + 1;
   }
   if (metadataEnd < 0) return { body: text, metadata: {} };
+  let parsed;
   try {
-    const parsed = jsyaml.load(text.slice(firstLineEnd + 1, metadataEnd));
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return { body: text, metadata: {} };
-  } catch {
-    return { body: text, metadata: {} };
-  }
-
-  const readValue = (raw) => {
-    const value = raw.trim();
-    if (value === "[]") return [];
-    if (value.startsWith("[") && value.endsWith("]")) {
-      const items = value.slice(1, -1).trim();
-      return items ? items.split(/,\s*/).map(readValue) : [];
-    }
-    if (value.startsWith('"') && value.endsWith('"')) {
-      try { return JSON.parse(value); } catch { return value.slice(1, -1); }
-    }
-    if (value.startsWith("'") && value.endsWith("'")) return value.slice(1, -1).replace(/''/g, "'");
-    if (!value || /^(?:null|~)$/i.test(value)) return null;
-    return value.replace(/[ \t]+#.*$/, "");
-  };
-  const metadata = {};
-  let currentKey = "";
-  for (const line of text.slice(firstLineEnd + 1, metadataEnd).split(/\r?\n/)) {
-    if (!line.trim() || /^\s*#/.test(line)) continue;
-    const item = /^\s+[-*][ \t]+(.*)$/.exec(line);
-    if (item && currentKey === "tests") {
-      if (!Array.isArray(metadata.tests)) metadata.tests = [];
-      metadata.tests.push(readValue(item[1]));
-      continue;
-    }
-    const field = /^([A-Za-z][A-Za-z0-9_-]*):(?:[ \t]*(.*))?$/.exec(line);
-    if (!field) continue;
-    currentKey = field[1];
-    metadata[currentKey] = currentKey === "tests" && !field[2] ? [] : readValue(field[2] || "");
-  }
-  return { body: text.slice(bodyStart), metadata };
+    // Scalars stay as written (id: 007); only null and an empty value are null.
+    const schema = jsyaml.FAILSAFE_SCHEMA.withTags(jsyaml.nullCoreTag);
+    parsed = jsyaml.load(text.slice(firstLineEnd + 1, metadataEnd), { schema });
+  } catch { /* not YAML: text that opens with a rule */ }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return { body: text, metadata: {} };
+  const { status, id, owner_notes, tests } = parsed;
+  return { body: text.slice(bodyStart), metadata: { status, id, owner_notes, tests } };
 };
 const renderMetadata = (metadata) => {
   const statusLabels = new Map([
@@ -205,13 +184,6 @@ doc.innerHTML = marked.parse(parsedSource.body);
 const metadata = renderMetadata(parsedSource.metadata);
 if (metadata) doc.prepend(metadata);
 document.body.replaceChildren(doc);
-
-for (const table of doc.querySelectorAll("table")) {
-  const wrap = document.createElement("div");
-  wrap.className = "table-wrap";
-  table.replaceWith(wrap);
-  wrap.append(table);
-}
 
 // Render WB.CAD specification references as compact labels, while leaving
 // code, raw HTML and Mermaid source untouched.
@@ -324,7 +296,11 @@ if (diagrams.length && typeof mermaid !== "undefined") {
   const addDiagramControls = () => {
     for (const pre of doc.querySelectorAll("pre.mermaid")) {
       const svg = pre.querySelector("svg");
-      if (!svg) continue;
+      if (!svg) { // a syntax error, or a type Mermaid Tiny does not draw: show the source
+        pre.classList.remove("mermaid");
+        pre.textContent = pre.dataset.mermaidSource;
+        continue;
+      }
 
       const viewBox = svg.viewBox?.baseVal;
       const number = (value) => /^\s*\d+(?:\.\d+)?(?:px)?\s*$/.test(value || "") ? parseFloat(value) : 0;

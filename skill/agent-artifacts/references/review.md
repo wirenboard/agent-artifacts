@@ -159,7 +159,9 @@ earlier.
 
 Use captured evidence for the Doc and current comments for replies. Store
 payloads in a private local file. Retry an unresolved response with the
-identical payload. The same Doc carries the notes and final outcome.
+identical payload. The same Doc carries the notes and final outcome. The
+`review-…` commands work only with the key of the agent that owns the file;
+another agent of the account gets `not_found`.
 
 ### Published round notes
 

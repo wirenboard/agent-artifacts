@@ -1047,3 +1047,19 @@ def test_watch_hints_never_break_a_command(server, monkeypatch, capsys):
     ended = json.loads(mod.run(["wait", art["id"], "--once", "--timeout", "1"]))
     assert ended == {"event": "timeout"}
     assert "nothing on this computer" not in capsys.readouterr().err
+
+
+def test_cli_clears_a_section_order_and_refuses_a_non_number(server):
+    url, store, home = server
+    settings = {"AGENT_ARTIFACTS_URL": url, "AGENT_ARTIFACTS_KEY": store.add_agent("alice")}
+    page = home / "a.html"
+    page.write_text("<h1>hi</h1>")
+    p = json.loads(cli(home, "project-new", "Landing", env=settings)[1])["id"]
+    art = json.loads(cli(home, "upload", str(page), "--project", p, "--section", "Docs", env=settings)[1])["id"]
+    assert json.loads(cli(home, "project-section-order", p, "Docs", "3", env=settings)[1])["order"] == 3
+    assert cli(home, "project-section-order", p, "Docs", "first", env=settings)[0] == 2
+    assert json.loads(cli(home, "project", p, env=settings)[1])["sections"] == [{"name": "Docs", "order": 3}]
+    assert json.loads(cli(home, "project-section-order", p, "Docs", "none", env=settings)[1])["order"] is None
+    assert json.loads(cli(home, "set", art, "--order", "5", env=settings)[1])["order"] == 5
+    assert cli(home, "set", art, "--order", "first", env=settings)[0] == 2
+    assert json.loads(cli(home, "list", env=settings)[1])[0]["order"] == 5

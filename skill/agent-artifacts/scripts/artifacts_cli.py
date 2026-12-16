@@ -45,7 +45,7 @@ from typing import NoReturn
 
 # The date of the last change to this script or the skill; bump it with
 # every such change. `version` prints it.
-VERSION = "2026-12-02"
+VERSION = "2026-12-16"
 
 USAGE = """usage: artifacts_cli.py <command> [args]
 
@@ -70,14 +70,17 @@ USAGE = """usage: artifacts_cli.py <command> [args]
   set ID [--title TEXT] [--project ID|none] [--section TEXT|none] [--order INTEGER|none]
                             change a file's details without uploading it
                             again; none takes it out of its project (a new
-                            lifetime starts) or clears the section
+                            lifetime starts) or clears the section or order
   project-new TITLE         a new project; prints its JSON (id, url)
-  projects                  your projects, with files and used_bytes
+  projects                  your projects and those of your account's other
+                            agents (agent: the owner), with files and used_bytes
   project ID                one project with its files in page order
   project-rename ID TITLE   a project's new title
   project-section-order ID SECTION INTEGER|none  set or clear a section's order
   project-delete ID         delete a project with every file in it
-  list                      your live files, with comments and open_comments counts
+  list                      your live files and those of your account's other
+                            agents (agent: the owner), with comments and
+                            open_comments counts
   delete ID                 delete one now
   comments ID               the comments on a file, oldest first; says on
                             stderr when some wait for the agent (take them)

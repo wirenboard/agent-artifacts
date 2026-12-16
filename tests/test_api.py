@@ -194,6 +194,7 @@ def test_markdown_front_matter_and_mermaid_renderers_are_added_without_changing_
     art = upload(client, keys["alice"], "render-test.md", source.encode()).json()
     page = client.get(f"/a/{art['id']}/raw").text
     assert 'globalThis["mermaid"]' in page
+    assert "jsyaml={}" in page  # without its parser every front matter shows as text
     assert "const stripFrontMatter" in page
     assert "const renderMetadata" in page
     assert 'agreed", "Согласовано"' in page
@@ -250,6 +251,9 @@ def test_markdown_front_matter_parser_keeps_body_and_reads_selected_metadata():
         "  - tests/a.py::test_a\n---\n# Body\n",
         "---\nstatus: draft\n",
         "# No front matter\n",
+        "---\n- first\n- second\n---\n# Body\n",
+        "---\nstatus: draft\n...\n# Body\n",
+        "---\nid: 007\nstatus: 'agreed' # by whom\nowner_notes: |\n  One\n  two\ntests:\n- a.py\n- b.py\n---\n# Body\n",
     ]
     script = (
         f"const jsyaml = require({json.dumps(str(pages.STATIC_DIR / 'js-yaml.umd.min.js'))});\n"
@@ -278,7 +282,23 @@ def test_markdown_front_matter_parser_keeps_body_and_reads_selected_metadata():
         },
         {"body": "---\nstatus: draft\n", "metadata": {}},
         {"body": "# No front matter\n", "metadata": {}},
+        {"body": "---\n- first\n- second\n---\n# Body\n", "metadata": {}},
+        {"body": "# Body\n", "metadata": {"status": "draft"}},
+        {
+            "body": "# Body\n",
+            "metadata": {"id": "007", "status": "agreed", "owner_notes": "One\ntwo\n", "tests": ["a.py", "b.py"]},
+        },
     ]
+
+
+def test_mermaid_is_sent_from_one_copy_in_memory():
+    def sent():
+        return list(pages.markdown_page(io.BytesIO(b"# Hi\n\n```mermaid\ngraph TD\n```\n"), "Page")[0])
+
+    first, second = sent(), sent()
+    shared = [a for a, b in zip(first, second, strict=True) if a is b]
+    assert sum(map(len, shared)) == (pages.STATIC_DIR / "mermaid.tiny.bundle.js").stat().st_size
+    assert b"\x00" not in b"".join(first)
 
 
 @pytest.mark.parametrize(

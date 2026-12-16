@@ -24,7 +24,7 @@ from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
 
 from . import kinds
-from .api import ApiError, error, iso, json_body, on_api_error, require_agent
+from .api import ApiError, error, iso, item_owner, json_body, on_api_error, require_agent
 from .pin_history import pin_history
 from .review_submissions import (
     ReviewSubmission,
@@ -357,7 +357,7 @@ def comment_routes(
     async def owner_list(request: Request) -> Response:
         agent = require_agent(store, request)
         artifact_id = request.path_params["id"]
-        owner = await run_in_threadpool(store.account_owner, agent, "artifact", artifact_id)
+        owner = await item_owner(store, agent, "artifact", artifact_id)
         if request.method == "POST":
             data = await json_body(request, {"text", "anchor"}, {"text"})
             text = _text(data["text"])
@@ -399,7 +399,7 @@ def comment_routes(
 
     async def owner_take(request: Request) -> Response:
         agent = require_agent(store, request)
-        owner = await run_in_threadpool(store.account_owner, agent, "artifact", request.path_params["id"])
+        owner = await item_owner(store, agent, "artifact", request.path_params["id"])
         taken = await run_in_threadpool(store.take, request.path_params["id"], owner=owner)
         if taken is None:
             raise _no_artifact()
@@ -413,7 +413,7 @@ def comment_routes(
         state = data.get("state", "done")
         if state not in ANSWERED:
             raise ApiError(400, "bad_request", f"state must be one of {', '.join(ANSWERED)}")
-        owner = await run_in_threadpool(store.account_owner, agent, "artifact", artifact_id)
+        owner = await item_owner(store, agent, "artifact", artifact_id)
         try:
             comment = await run_in_threadpool(
                 functools.partial(store.agent_reply, artifact_id, n, text, state, owner=owner)
@@ -427,7 +427,7 @@ def comment_routes(
     async def owner_item(request: Request) -> Response:
         agent = require_agent(store, request)
         artifact_id, n = request.path_params["id"], _number(request)
-        owner = await run_in_threadpool(store.account_owner, agent, "artifact", artifact_id)
+        owner = await item_owner(store, agent, "artifact", artifact_id)
         if request.method == "DELETE":
             if await run_in_threadpool(store.delete_comment, artifact_id, n, owner=owner):
                 return Response(status_code=204)
@@ -440,7 +440,7 @@ def comment_routes(
 
     async def owner_drafts(request: Request) -> Response:
         agent = require_agent(store, request)
-        owner = await run_in_threadpool(store.account_owner, agent, "artifact", request.path_params["id"])
+        owner = await item_owner(store, agent, "artifact", request.path_params["id"])
         if await run_in_threadpool(store.drop_drafts, request.path_params["id"], owner=owner):
             return Response(status_code=204)
         raise _no_artifact()

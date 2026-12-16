@@ -153,16 +153,43 @@
   const hashNow = () => location.hash || "#";
   const isHash = (h) => typeof h === "string" && h.length <= 200 && /^#[\x21-\x7e]*$/.test(h);
 
+  // A Markdown page's markup is ours and changes between releases, under
+  // comments that stay. So there the anchor's text has the last word when the
+  // selector leads to other text. On an HTML file the selector has it: the
+  // text may be just what the comment asked to change.
+  const markdown = document.documentElement.hasAttribute("data-markdown");
+  // A diagram is commented by its source, which its drawing replaces.
+  const says = (x, want) => textOf(x).startsWith(want)
+    || clean(x.dataset?.mermaidSource, 200).startsWith(want);
+  // The element of the same tag that says `want`, the nearest to `el`.
+  function nearest(el, want) {
+    const all = [...document.querySelectorAll(el.localName)];
+    const from = all.indexOf(el);
+    let best = null;
+    let far = Infinity;
+    all.forEach((x, i) => {
+      if (Math.abs(i - from) < far && says(x, want)) { best = x; far = Math.abs(i - from); }
+    });
+    return best;
+  }
+
   // The selector first; if it matches nothing, the first element whose
   // visible text starts with the anchor's text, the innermost such.
   function find(anchor) {
-    let el = null;
-    try { el = anchor.selector ? document.querySelector(anchor.selector) : null; } catch { /* a bad selector */ }
-    if (el === host) el = null;
+    const at = (selector) => {
+      try {
+        const el = selector ? document.querySelector(selector) : null;
+        return el === host ? null : el;
+      } catch { return null; } // a bad selector
+    };
     const want = anchor.text;
+    let el = at(anchor.selector);
+    // Before 0.9.4 the document was right in <body>, not in its <main>.
+    if (markdown && !el) el = at(anchor.selector.replace(/^body > /, "body > main > "));
+    if (markdown && el && want && !says(el, want)) el = nearest(el, want) || el;
     if (!el && want) {
-      const starts = (x) => x !== host && x.textContent.replace(/\s+/g, " ").includes(want)
-        && textOf(x).startsWith(want);
+      const raw = (x) => x.dataset?.mermaidSource || x.textContent || x.alt || "";
+      const starts = (x) => x !== host && raw(x).replace(/\s+/g, " ").includes(want) && says(x, want);
       el = [...document.body.querySelectorAll("*")].find(starts) || null;
       for (let inner = el; inner; inner = [...inner.children].find(starts)) el = inner;
     }

@@ -11,9 +11,10 @@ Status: built; see [the contract](../contract.md#connecting-an-agent-from-the-br
 ## What it does
 
 An extension for Chrome and Firefox captures the current tab and publishes the
-image as a file of an agent the person picks, in one of that agent's projects
-or without a project. The file belongs to that agent exactly as if the agent had
-uploaded it: the agent sees it through its API and its watcher gets the comments.
+image as a file of an agent the person picks, in a project of the account or
+without a project. The file belongs to that agent exactly as if the agent had
+uploaded it, or to the project's agent when the project is another agent's: the
+agent sees it through its API and its watcher gets the comments.
 
 - The extension connects once to the person's **account** on the server set in
   its settings, through the same consent flow as `artifacts_cli.py login`, and
@@ -23,8 +24,9 @@ uploaded it: the agent sees it through its API and its watcher gets the comments
 - **Visible area** in both browsers. **Full page** in Firefox only; in Chrome
   it is disabled, with a caption that Chrome allows it only with debugging access,
   which the extension does not ask for.
-- The last chosen agent is preselected. Projects are that agent's existing
-  projects plus **No project** (kept 24 hours, said under the field). No
+- The last chosen agent is preselected. Projects are the existing projects of
+  all agents of the account, another agent's with its name, plus **No project**
+  (how long it is kept is said under the field). No
   project creation from the extension. Nothing marks the file as uploaded by
   the extension.
 - Publishing gives the link with **Open** and **Copy link**. A failure shows one

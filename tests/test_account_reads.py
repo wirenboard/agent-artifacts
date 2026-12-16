@@ -22,6 +22,9 @@ def env(tmp_path):
         yield client, store, keys
 
 
+MISSING = "A" * 22
+
+
 def auth(key):
     return {"Authorization": f"Bearer {key}"}
 
@@ -191,3 +194,93 @@ def test_peer_orders_a_section_of_another_agents_project(env):
     assert client.put(url, headers=auth(keys["stranger"]), json=body).status_code == 404
     detail = client.get(f"/api/v1/projects/{project['id']}", headers=auth(keys["pc"])).json()
     assert detail["sections"] == [{"name": "Docs", "order": 3}]
+
+
+def test_replay_of_an_upload_into_a_peers_project(env):
+    client, store, keys = env
+    project, _ = make(client, keys["pc"])
+    h = auth(keys["laptop"]) | {"Idempotency-Key": "k1"}
+    first, again = (
+        client.post("/api/v1/artifacts", headers=h, data={"project": project["id"]}, files={"file": ("b.txt", b"x")})
+        for _ in range(2)
+    )
+    assert first.status_code == again.status_code == 201
+    assert again.json()["id"] == first.json()["id"]
+    assert again.json()["agent"] == "pc"
+
+
+def test_put_of_a_file_into_another_owners_project(env):
+    client, store, keys = env
+    _, art = make(client, keys["pc"])
+    h = auth(keys["laptop"])
+    mine = client.post("/api/v1/projects", headers=h, json={"title": "Laptop's"}).json()
+    r = client.put(
+        f"/api/v1/artifacts/{art['id']}", headers=h, data={"project": mine["id"]}, files={"file": ("a.txt", b"v2")}
+    )
+    assert r.status_code == 409 and r.json()["error"] == "project_owner_mismatch"
+    assert store.get(art["id"]).revision == art["revision"]
+
+
+def test_a_missing_or_foreign_project_is_not_found_for_a_peers_file_too(env):
+    client, _, keys = env
+    _, art = make(client, keys["pc"])
+    foreign, _ = make(client, keys["stranger"])
+    h, url = auth(keys["laptop"]), f"/api/v1/artifacts/{art['id']}"
+    for project in (MISSING, foreign["id"]):
+        assert client.patch(url, headers=h, json={"project": project}).status_code == 404
+        assert (
+            client.put(url, headers=h, data={"project": project}, files={"file": ("a.txt", b"v2")}).status_code == 404
+        )
+
+
+def test_files_in_a_peers_project_carry_their_owner(env):
+    client, _, keys = env
+    project, _ = make(client, keys["pc"])
+    files = client.get("/api/v1/projects/" + project["id"], headers=auth(keys["laptop"])).json()["artifacts"]
+    assert [f.get("agent") for f in files] == ["pc"]
+
+
+def test_a_missing_file_and_a_peers_project_is_not_found(env):
+    client, _, keys = env
+    project, _ = make(client, keys["pc"])
+    h = auth(keys["laptop"])
+    r = client.patch(f"/api/v1/artifacts/{MISSING}", headers=h, json={"project": project["id"]})
+    assert (r.status_code, r.json()["error"]) == (404, "not_found")
+
+
+def test_edits_of_a_peers_items_carry_their_owner(env):
+    client, _, keys = env
+    project, art = make(client, keys["pc"])
+    h = auth(keys["laptop"])
+    assert client.patch(f"/api/v1/artifacts/{art['id']}", headers=h, json={"title": "T"}).json()["agent"] == "pc"
+    assert client.patch(f"/api/v1/projects/{project['id']}", headers=h, json={"title": "T"}).json()["agent"] == "pc"
+
+
+def test_full_space_names_the_agent_whose_space_it_is(env):
+    client, store, keys = env
+    project, _ = make(client, keys["pc"])
+    for name in ("pc", "laptop"):
+        store.set_quota(name, 8)
+    h = auth(keys["laptop"])
+    file = {"file": ("b.txt", b"four")}
+    peer = client.post("/api/v1/artifacts", headers=h, data={"project": project["id"]}, files=file)
+    assert peer.status_code == 507
+    assert (peer.json()["agent"], peer.json()["used_bytes"]) == ("pc", 5)
+    assert "counts against pc" in peer.json()["message"] and "your files" not in peer.json()["message"]
+    assert client.post("/api/v1/artifacts", headers=h, files=file).status_code == 201
+    own = client.post("/api/v1/artifacts", headers=h, files={"file": ("c.txt", b"fives")})
+    assert own.status_code == 507 and "agent" not in own.json()
+    assert own.json()["message"].startswith("your files take")
+
+
+def test_an_upload_into_a_peers_project_is_the_callers_most_recent(env):
+    client, store, keys = env
+    project, _ = make(client, keys["pc"])
+    before = {i.name: i.last_upload_at for i in store.agent_infos()}
+    now = store.clock() + 10
+    store.clock = lambda: now
+    h = auth(keys["laptop"])
+    data = {"project": project["id"]}
+    assert client.post("/api/v1/artifacts", headers=h, data=data, files={"file": ("b.txt", b"x")}).status_code == 201
+    after = {i.name: i.last_upload_at for i in store.agent_infos()}
+    assert (after["laptop"], after["pc"]) == (now, before["pc"])

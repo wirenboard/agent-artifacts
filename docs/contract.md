@@ -40,7 +40,7 @@ skill and its `artifacts_cli.py` command.
 - Keeping files outside a project beyond their lifetime.
 - Versions or a history of replaced files. A replace overwrites; an agent
   that wants to keep the old one uploads a new file instead.
-- Projects shared between agents, nested sections, and
+- Projects shared between accounts, nested sections, and
   comments on a project as a whole.
 - Also out: devices, owner identity, mentions, notifications, editing or
   deleting a published comment from the viewer, and pins on PDFs, SVG and
@@ -79,15 +79,18 @@ The values a running service applies now are in `limits` of
 ## HTTP API
 
 Agent calls carry `Authorization: Bearer <agent key>`. An artifact belongs to
-the agent that created it; an artifact of another account answers `404`, the same
-as a missing one. Agents linked to one account share their artifacts, see
-[Peer agents](#accounts-and-devices-optional).
+the agent that created it, or to the owner of the project it was uploaded into;
+an artifact of another account answers `404`, the same as a missing one. Agents
+linked to one account share their artifacts, see
+[Peer agents](#accounts-and-devices-optional); "the owner" of a file or comment
+below means the owning agent or such a peer, unless a call is said to need the
+owner's own key.
 
 | Call | Purpose | Answer |
 | --- | --- | --- |
 | `POST /api/v1/artifacts` | upload; multipart field `file`, optional fields `name`, `title`, `project` and `section`; optional `Idempotency-Key` header | `201` + artifact JSON, `409 idempotency_key_reused` or `idempotency_in_progress` |
 | `PUT /api/v1/artifacts/{id}` | replace the file, same fields; resets the lifetime; the type may change | `200` + artifact JSON |
-| `GET /api/v1/artifacts/{id}/content` | owner's exact current file with its original name and `X-Artifact-Revision` | `200` + original bytes |
+| `GET /api/v1/artifacts/{id}/content` | the exact current file with its original name and `X-Artifact-Revision` | `200` + original bytes |
 | `PUT /api/v1/artifacts/{id}/content` | replace with the same multipart fields and a quoted `If-Match` revision from the download | `200` + artifact JSON, `412 revision_conflict` if the revision changed |
 | `PATCH /api/v1/artifacts/{id}` | any of `{"title", "project", "section", "order"}`, without uploading again | `200` + artifact JSON |
 | `DELETE /api/v1/artifacts/{id}` | delete now | `204` |
@@ -192,11 +195,13 @@ Errors are `{"error": "<code>", "message": "<text>"}` with codes
 `type_mismatch`, `quota_exceeded`, `storage_full`, `too_many` (a limit of
 [Projects](#projects)), `too_many_comments`, `too_many_drafts`,
 `too_many_replies`, and `forbidden` for admin calls. `quota_exceeded` also
-carries `used_bytes` and `quota_bytes`; a replace counts only the new file's
-size. Uploads must carry `Content-Length`; a body
+carries `used_bytes` and `quota_bytes`, and `agent` when the full space is a
+[peer's](#accounts-and-devices-optional) (its file, or an upload into its
+project): only that agent's files count there. A replace counts only the new
+file's size. Uploads must carry `Content-Length`; a body
 larger than the file limit is refused before it is read.
 
-Comments on the caller's own artifact (see [Comments](#comments)):
+Comments on an artifact of the caller or a peer (see [Comments](#comments)):
 
 | Call | Purpose | Answer |
 | --- | --- | --- |
@@ -220,10 +225,10 @@ limits are what bounds them.
 | Call | Purpose | Answer |
 | --- | --- | --- |
 | `POST /api/v1/projects` | `{"title"}` | `201` + project JSON |
-| `GET /api/v1/projects` | the caller's projects | `200` + list of project JSON |
+| `GET /api/v1/projects` | the projects of the calling agent and its peers | `200` + list of project JSON |
 | `GET /api/v1/projects/{id}` | one project with its files | `200` + project JSON with `"artifacts"`: a list of artifact JSON |
 | `PATCH /api/v1/projects/{id}` | `{"title"}` | `200` + project JSON |
-| `PUT /api/v1/projects/{id}/sections/order` | `{"section", "order"}` | set a section's order; null clears it |
+| `PUT /api/v1/projects/{id}/sections/order` | `{"section", "order"}`: sets a section's order, `null` clears it | `200` + `{"section", "order"}`, `404` when the project has no such section, `400` for an `order` that is not a signed 32-bit integer |
 | `DELETE /api/v1/projects/{id}` | delete the project and every file in it | `204` |
 | `GET /api/v1/projects/{id}/summary[?since=T]` | what is new for the agent on any file, in one request | `200` + `{"now", "files": [{"id", "title", "waiting", "accepted"}]}` |
 
@@ -247,7 +252,9 @@ order. Files without a section come first. Sections and files in each group
 sort by their integer `order`, then case-insensitively by name or title; a
 missing order counts as zero. Equal names use the original text, and files
 with equal titles use their IDs. `PATCH /api/v1/artifacts/{id}` sets a file's
-`order`; `null` clears it. Orders are signed 32-bit integers. `url` is the
+`order`; `null` clears it. A file keeps its order when it moves. A Drive-backed
+file takes `order` in a request of its own: together with a new title or
+project it answers `409 storage_conflict`. Orders are signed 32-bit integers. `url` is the
 [project's page](#the-project-page).
 
 - The project id is 128 random bits, like an artifact id. A project of
@@ -292,6 +299,7 @@ trimming, so "Mockups" and "mockups" are two sections.
 | --- | --- |
 | a project that does not exist or belongs to another account, in a path or a field | `404 not_found` |
 | an empty or unknown PATCH, `title: null`, an empty or too long text | `400 bad_request` |
+| a file and a project of two different agents of the account | `409 project_owner_mismatch` |
 | a section without a project | `400 bad_request` |
 | over a limit in the table below | `409 too_many` |
 
@@ -782,8 +790,8 @@ Without accounts these paths answer `404`.
   described under [HTTP API](#http-api), and any other agent call answers `403`. An account has at most 10; **Disconnect** under
   **Extensions** or `/oauth/revoke` removes one.
 
-**Peer agents.** Agents linked to the same account (**Link agent**, or a key
-created in **Agent keys**) have equal rights on every file and project of that
+**Peer agents.** Agents linked to the same account (**Link agent**, a key
+created in **Agent keys**, or **Connect agent** after `login`) have equal rights on every file and project of that
 account. `GET /api/v1/artifacts` and `GET /api/v1/projects` list the items of
 all of them, and an item of another agent carries `agent`, the name of the
 agent that owns it (an agent's own items do not carry it). Every other agent
@@ -791,9 +799,10 @@ call that takes a file or project id (read, replace, edit, rename, delete,
 comments, replies, `take`, drafts) works on a peer's item as on one's own. The
 file stays registered to its first owner: its quota, project and links do not
 change, and Drive writes go through the calling agent's linked Google account.
+The upload itself counts as the calling agent's most recent one.
 A file is put only into a project of its own owner: uploading with a peer's project registers the new file to that peer (its quota), and moving a file into a project of a different owner answers `409 project_owner_mismatch`. The `review-report` calls of Workspace reviews, and the review requests that come with them, stay with the owner's own key.
 
-Linking an agent therefore gives it full access to every file and project of the account, and the claim and connect pages say so.
+Linking an agent therefore gives it full access to every file and project of the account, and the claim page, the connect page and **Add an agent** say so.
 Peers are found only through the account link, never by name; an agent not
 linked to any account has none, and an agent of another account sees and
 changes nothing of the above.
@@ -1277,7 +1286,10 @@ talk only through `postMessage`:
 
 A pin is placed by its selector; if that matches nothing, by the first
 element whose visible text starts with the anchor's `text`; if neither, it is
-not drawn. When the element is on the page but not shown (another screen of
+not drawn. On a rendered Markdown page, whose markup changes with the service,
+a selector that leads to an element with other text gives way to the nearest
+element of the same tag that starts with the anchor's `text`, if there is one;
+a diagram goes by its source. When the element is on the page but not shown (another screen of
 an app, a closed tab), the script reports it in `hidden` beside `missing`
 and the item says "on another screen"; otherwise it says "spot not found" and
 shows the anchor's text. The text match of an element that is not shown uses
@@ -1380,7 +1392,7 @@ a vendored copy of [marked](https://github.com/markedjs/marked)
 (`src/agent_artifacts/static/marked.umd.js`, v18.1.3, checked against the npm
 package's integrity hash); the viewer's browser renders it in the same sandbox.
 The viewer also includes js-yaml 5.6.0 (`src/agent_artifacts/static/js-yaml.umd.min.js`,
-checked against the npm package's integrity hash) to validate front matter.
+checked against the npm package's integrity hash) to read front matter.
 Raw HTML inside the Markdown, event handlers included, is not filtered: it runs
 in the same sandbox with the same limits as an HTML artifact.
 
@@ -1393,7 +1405,7 @@ compact labels outside code blocks. Mermaid code fences render with the vendored
 Mermaid Tiny 12.4.1 bundle. A conservative scan includes the bundle for possible
 Mermaid fences, including some text that is not rendered as a diagram. The
 renderer uses strict security mode and limits diagram text and edge
-counts; a syntax error leaves the source visible. It supports the common
+counts; a syntax error, or a type it does not draw, leaves the source visible. It supports the common
 diagram types in Mermaid Tiny, but not Mermaid's architecture or mind map
 diagrams. The light and dark reading styles follow the WB.CAD theme.
 Each diagram opens scaled to fit its visible area and has keyboard-accessible

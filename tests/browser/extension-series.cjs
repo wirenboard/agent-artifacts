@@ -294,7 +294,7 @@ const order = p => p.locator('.frame-where').allInnerTexts();
     // A refusal a Retry would only repeat: its own next step, no Retry.
     await tab.getByRole('button', {name: 'Publish series', exact: true}).click();
     await tab.locator('.pub-error').waitFor();
-    assert.equal(await error(), "Could not publish the series. This agent's space is full: delete some of its files and try again.");
+    assert.equal(await error(), `Could not publish the series. The space of ${agent} is full: delete some of its files and try again.`);
     assert.equal(await tab.getByRole('button', {name: 'Retry', exact: true}).count(), 0);
     // A failure on the way: the red line and Retry, the series kept.
     await tab.getByRole('button', {name: 'Publish series', exact: true}).click();

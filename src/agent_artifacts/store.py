@@ -1043,22 +1043,23 @@ class Store:
             ).fetchall()
         return [agent] + [r[0] for r in rows]
 
-    def account_owner(self, agent: str, kind: str, item_id: str) -> str:
+    def account_owner(self, agent: str, kind: str, item_id: str) -> str | None:
         """Whose item ``item_id`` is, for ``agent`` acting on it: ``agent``
         itself, or the peer of the same account that owns it (``kind`` is
-        "artifact" or "project"). Falls back to ``agent``, so an unrelated id
-        stays a plain not-found. Agent-API routes pass the result as ``owner`` to
-        every owner-checked call on that item; ``agent`` stays the caller (the
-        Drive subject, idempotency keys, review requests, which are the
-        caller's own)."""
+        "artifact" or "project"). None for an unknown id and for another
+        account's; routes get it through ``api.item_owner``, which answers 404
+        then, because the calls below read ``owner=None`` as "no owner check".
+        Agent-API routes pass the result as ``owner`` to every owner-checked
+        call on that item; ``agent`` stays the caller (the Drive subject,
+        idempotency keys, review requests, which are the caller's own)."""
         sql = {
             "artifact": "SELECT owner FROM visible_artifacts WHERE id = ?",
             "project": "SELECT owner FROM visible_projects WHERE id = ?",
         }[kind]
         with self._conn() as db:
             row = db.execute(sql, (item_id,)).fetchone()
-        if row is None or row[0] == agent or row[0] not in self.account_peers(agent):
-            return agent
+        if row is None or (row[0] != agent and row[0] not in self.account_peers(agent)):
+            return None
         return row[0]
 
     def list_for_account(self, agent: str) -> list[Artifact]:
@@ -1080,6 +1081,7 @@ class Store:
         src: BinaryIO,
         *,
         owner: str,
+        uploaded_by: str | None = None,
         name: str,
         kind: str,
         size: int,
@@ -1093,7 +1095,8 @@ class Store:
         it. Returns None when there is no such artifact of ``owner``'s.
         Without a ``title`` a new artifact takes its name, a replaced one keeps
         its title; the same for ``project`` and ``section``, which cannot be
-        cleared here. Raises what _placed raises, storing nothing."""
+        cleared here. ``uploaded_by`` is the agent that sent it, when that is
+        not the owner. Raises what _placed raises, storing nothing."""
         new_id = artifact_id or secrets.token_urlsafe(16)
         with self.storage.stage(new_id, src) as staged:
             now = self.clock()
@@ -1125,6 +1128,7 @@ class Store:
                     project,
                     section,
                     replacing=artifact_id is not None,
+                    uploaded_by=uploaded_by,
                     now=now,
                     allow_expired=True,
                 )
@@ -1293,6 +1297,7 @@ class Store:
         src: BinaryIO,
         *,
         owner: str,
+        uploaded_by: str | None = None,
         name: str,
         kind: str,
         size: int,
@@ -1435,6 +1440,7 @@ class Store:
                 project,
                 section,
                 replacing=expected is not None,
+                uploaded_by=uploaded_by,
                 now=now,
             )
             if artifact is None:
@@ -1469,6 +1475,7 @@ class Store:
         section: str | None,
         *,
         replacing: bool,
+        uploaded_by: str | None,
         now: float,
         allow_expired: bool = False,
     ) -> Artifact | None:
@@ -1502,7 +1509,7 @@ class Store:
                 "added_at = ? WHERE id = ?",
                 (name, title, kind, size, expires, self.clock(), *placed, new_id),
             )
-        db.execute("UPDATE agents SET last_upload_at = ? WHERE name = ?", (now, owner))
+        db.execute("UPDATE agents SET last_upload_at = ? WHERE name = ?", (now, uploaded_by or owner))
         artifact = self._artifact(db, new_id, now=now)
         if artifact is None and allow_expired and expires is not None and expires <= now:
             row = db.execute(f"{_ARTIFACT_SQL} WHERE a.id = ?", (new_id,)).fetchone()
@@ -1559,9 +1566,9 @@ class Store:
         return placed
 
     def edit(self, artifact_id: str, *, owner: str, changes: dict) -> Artifact | None:
-        """Change a live artifact's ``title``, ``project`` or ``section``
-        (the keys of ``changes``; None clears the last two) without uploading
-        it again; None when ``owner`` has no such artifact. Raises what
+        """Change a live artifact's ``title``, ``project``, ``section`` or
+        ``order`` (the keys of ``changes``; None clears the last three) without
+        uploading it again; None when ``owner`` has no such artifact. Raises what
         _placed raises."""
         now = self.clock()
         with self._conn(write=True) as db:
@@ -1683,7 +1690,7 @@ class Store:
         """``owner``'s project and its files, in the project page's order."""
         return self._project_files(project_id, owner)
 
-    def order_project_section(self, project_id: str, owner: str, section: str, order: int | None) -> bool | None:
+    def order_project_section(self, project_id: str, section: str, order: int | None, *, owner: str) -> bool | None:
         """Set or clear the order of an existing section."""
         with self._conn(write=True) as db:
             if self._project(db, project_id, owner) is None:

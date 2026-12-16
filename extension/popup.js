@@ -37,7 +37,7 @@ const VIEWS = {
       <div class="acts"><button type="button" class="btn" data-act="cancel">Cancel</button><button type="submit" class="btn pri">Save</button></div></form>`
     : `<div class="acts"><button type="button" class="btn" data-act="disconnect" aria-label="Disconnect from ${esc(host(S.server))}">Disconnect</button><button type="button" class="btn pri" data-go="capture">Back</button></div>`}`,
   published: () => `<h1>Published</h1>
-    <p class="st" style="margin:0 0 8px">${esc(S.agent)} · ${S.project ? esc(S.projects.find(p => p.id === S.project)?.title ?? "") : "No project, kept 24 hours"}</p>
+    <p class="st" style="margin:0 0 8px">${esc(Server.published(S))}</p>
     <div class="linkrow"><input type="text" id="link" value="${esc(S.link)}" readonly aria-label="Link to the file"></div>
     <div class="acts"><a class="btn pri" href="${esc(S.link)}" target="_blank" rel="noopener">Open ${ICON.open}</a><button type="button" class="btn" data-act="copy">Copy link</button></div>
     <p class="set-note" role="status">${esc(S.copied ?? "")}</p>
@@ -65,8 +65,8 @@ const VIEWS = {
     <div class="acts series-start"><button type="button" class="btn" data-act="add" ${off}>Add to series</button></div>
     <form class="account-form" data-form="publish" novalidate>
      <label for="agent">Agent</label><select id="agent" name="agent" ${off}>${opts(S.agents.map(a => [a, a]), S.agent)}</select>
-     <label for="project">Project</label><select id="project" name="project" aria-describedby="project-note" ${off}>${opts([...S.projects.map(p => [p.id, p.title]), ["", "No project"]], S.project)}</select>
-     ${S.project ? '<p id="project-note" hidden></p>' : '<p id="project-note" class="field-note">Without a project the file is kept 24 hours.</p>'}
+     <label for="project">Project</label><select id="project" name="project" aria-describedby="project-note" ${off}>${opts([...S.projects.map(p => [p.id, Server.projectName(p)]), ["", "No project"]], S.project)}</select>
+     ${S.project ? '<p id="project-note" hidden></p>' : '<p id="project-note" class="field-note">Without a project the file is kept ' + Server.kept(S.ttl) + '.</p>'}
      <label for="title">Title</label><input id="title" type="text" name="title" value="${esc(S.title ?? "")}" maxlength="120" autocomplete="off" ${off}>
      ${S.error ? `<p class="pub-error" role="alert">${esc(S.error)}</p>` : ""}
      ${S.failed ? '<button type="button" class="btn pri" data-act="retry" style="width:100%;margin-top:4px">Retry</button>'
@@ -88,7 +88,6 @@ function toast(text) {
   setTimeout(() => t.remove(), 2600);
 }
 const go = (view, focus) => { S.view = view; S.note = ""; S.editing = false; S.draft = undefined; render(focus ?? "input:not([readonly]), .btn.pri"); };
-const save = () => store.set({ server: S.server, key: S.key, refresh: S.refresh });
 
 // The server: the account key, refreshed once on a 401 (server.js).
 const call = (path, init) => Server.call(S, path, init);
@@ -128,9 +127,12 @@ async function shoot() {
   }
 }
 
+// The projects the agent may publish into, and how long a file outside them is kept (GET /me as that agent).
 async function loadProjects() {
   const res = await call("/api/v1/projects", { headers: asAgent() });
+  const me = await call("/api/v1/me", { headers: asAgent() }); // one by one: an expired key is refreshed once
   S.projects = res.ok ? await res.json() : [];
+  S.ttl = me.ok ? (await me.json()).limits?.ttl_seconds : undefined;
   const last = (await store.get("last")).last ?? {};
   S.project = S.projects.some(p => p.id === last[S.agent]) ? last[S.agent] : "";
 }

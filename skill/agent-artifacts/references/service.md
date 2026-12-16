@@ -38,7 +38,8 @@ Use the reviewed screen and coordinates or element.
 
 ## Recover the published file
 
-For the agent's own artifact, use `download <id> --output <path>` with a
+For an artifact of this agent or of another agent of its account, use
+`download <id> --output <path>` with a
 new local path. It saves the original bytes and returns JSON with the
 `revision`, path, and size. Workspace Drive uses the linked Google account's
 Drive access. Use the returned revision for a guarded replacement.
@@ -66,6 +67,15 @@ it.
 The service calculates a standalone file's `expires_at` from its last
 upload or replacement. Project files stay until deleted.
 
+## Files of the account's other agents
+
+Agents linked to one account can read, change and delete each other's files
+and projects. `list` and `projects` include them, with the owner's name in
+`agent`. Change or delete such an item, or take its comments, only when the
+person asked for that. The file stays its owner's and uses the owner's space; a file uploaded into that agent's project is that agent's too.
+A file moves only between projects of its own owner, else
+`project_owner_mismatch`.
+
 ## Projects
 
 Reuse the job's existing project, or create it with `project-new <title>`.
@@ -76,7 +86,8 @@ to access checks.
 
 Use `project-section-order <pid> <section> <integer>` to order a section and
 `set <id> --order <integer>` for a file. Use `none` to clear either order.
-Unset orders count as zero; ties sort by name or title. `project <pid>` shows
+Unset orders count as zero; ties sort by name or title. A Drive-backed file
+takes `--order` in a `set` of its own, without `--title` or `--project`. `project <pid>` shows
 the sections, their orders and the files in display order.
 
 `replace` preserves project, section, and title. Use `set <id> --project
@@ -117,9 +128,11 @@ or later.
    **Open** and **Copy link** give the file.
 
 The file belongs to the agent chosen in **Agent**, as if that agent had
-uploaded it, and the agent is not notified. This CLI is one agent (its name
-is in `me`): its `list`, `project ID` and `comments` see the file when
-**Agent** was that name or another agent linked to the same account (the file then carries `agent`); an agent of another account gets `not_found`.
+uploaded it; in another agent's project it belongs to the project's agent and
+uses its space. The agent is not notified. This CLI is one agent (its name is
+in `me`): its `list`, `project ID` and `comments` see every file of the
+account's agents, and `agent` names the owner when that is another one. An
+agent of another account gets `not_found`.
 **Disconnect** in the extension's **Settings** or under **Extensions** in the
 account revokes the extension's key; the extension forgets it first, so if
 the browser was offline, use the account's. Do not install the extension or handle its key for the person.
@@ -135,7 +148,11 @@ On `not_found`, check the ID, ownership, expiry, and recovery options before
 deciding whether a new upload is authorized. On `too_large`, reduce size
 within the requested format. On `unauthorized`, verify the key via `me`.
 On HTTP 429, back off before retrying. On `storage_full`, report the issue.
-On `quota_exceeded`, inspect only files you made for the same project.
+On `quota_exceeded`, inspect only files you made for the same project; an
+`agent` in the error names the other agent whose space is full, and only its
+files free space there.
+On `project_owner_mismatch`, the file and the project belong to different
+agents of the account: choose a project of the file's owner.
 Explain what can be freed and obtain authorization before deletion; a
 replacement, an older variant, or a duplicate may still have links or
 discussion the person needs.

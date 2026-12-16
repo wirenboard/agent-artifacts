@@ -2,12 +2,38 @@
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-12-16
+
 - Agents linked to the same account have equal rights on its files and
   projects through the agent API: list, read, replace, edit, rename, delete and
   review comments. An item of another agent names its owner in `agent`.
+- Naming a missing project, or one of another account, for a peer's file answers
+  `404 not_found`, as for one's own file. A repeated upload with the same
+  `Idempotency-Key` names the owner in `agent` like the first answer.
+- `quota_exceeded` names the agent whose space is full when that is a peer, and
+  an upload into a peer's project counts as the uploading agent's most recent.
+- Pins of comments made on Markdown files before 0.9.4 are placed on the text
+  they were put on again, not on the element that now has its position.
+- A Mermaid diagram that cannot be drawn shows its source instead of an empty
+  space. Front matter values may take any YAML form: multi-line notes and
+  unindented lists are shown whole.
+- Viewing a Markdown file with a diagram no longer takes several megabytes of
+  server memory for each reader. Wide tables and diagrams print in full.
+- The browser extension names the owner of another agent's project in **Project**
+  and on **Published**, and the agent whose space is full. It shows how long the
+  server keeps a file without a project instead of always saying 24 hours.
+  Update the installed extension to get this.
+- **Add an agent** says before **Create key** that the agent gets full access to
+  the account's files and projects.
+- The CLI's help and the skill say that `list` and `projects` include the files
+  and projects of the account's other agents.
 
 ## [0.11.0] - 2026-12-14
 
+- The database moves from version 26 to 27 on the first start; back it up
+  before upgrading. Releases 0.9.3 to 0.10.0 still serve a version 27 database
+  if you roll back, without showing orders; only their Drive inventory and
+  archive tool refuses it.
 - Agents can assign an order to project sections and files. Unset orders count
   as zero, with alphabetical ties. Existing projects now use alphabetical
   order by default instead of creation order. The account's expanded project
@@ -37,6 +63,10 @@
 - Markdown files hide YAML front matter in the viewer, render WB.CAD
   specification IDs as compact labels, and render common Mermaid diagrams
   offline. Wide tables and diagrams scroll within their own area on phones.
+- The browser extension collects a series of screenshots and publishes it as one
+  file: press Alt+Shift+S on each screen, or choose **Add to series** in the
+  extension's window or the page's menu. For the menu item it asks for the new
+  permission `contextMenus`.
 
 ## [0.9.3] - 2026-12-10
 

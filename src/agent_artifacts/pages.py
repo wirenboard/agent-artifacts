@@ -11,6 +11,7 @@ from collections.abc import Iterable, Iterator
 from dataclasses import asdict
 from datetime import UTC, datetime
 from importlib.metadata import version
+from itertools import chain
 from pathlib import Path
 from typing import TYPE_CHECKING, BinaryIO
 
@@ -119,9 +120,13 @@ _env.globals.update(agent_name_pattern=BROWSER_NAME_PATTERN, agent_name_hint=AGE
 # Our vendored file, put into a <script> as is.
 _MARKED_JS = Markup((STATIC_DIR / "marked.umd.js").read_text(encoding="utf-8"))  # noqa: S704
 _YAML_JS = Markup((STATIC_DIR / "js-yaml.umd.min.js").read_text(encoding="utf-8"))  # noqa: S704
-# Mermaid Tiny is inserted only into Markdown pages that contain a Mermaid
-# fence. It stays inline so sandboxed artifacts still make no network requests.
-_MERMAID_JS = Markup((STATIC_DIR / "mermaid.tiny.bundle.js").read_text(encoding="utf-8"))  # noqa: S704
+# Mermaid Tiny is inserted only into Markdown pages that may contain a Mermaid
+# fence, see _has_mermaid_fence. It stays inline so sandboxed artifacts still make
+# no network requests. 3 MB, so every page sends these same chunks: a copy per
+# view would run a small server out of memory.
+_mermaid = (STATIC_DIR / "mermaid.tiny.bundle.js").read_bytes()
+_MERMAID_CHUNKS = [_mermaid[i : i + 64 * 1024] for i in range(0, len(_mermaid), 64 * 1024)]
+_MERMAID_HOLE = "\x00mermaid\x00"  # where they go in the rendered page, as _HOLE below
 # Which links open another page of the service, see static/links.js.
 _LINKS_JS = (STATIC_DIR / "links.js").read_text(encoding="utf-8")
 # The script that draws pins inside a sandboxed page, see static/pins.js,
@@ -431,13 +436,17 @@ def markdown_page(f: BinaryIO, title: str) -> Page:
         title=title,
         marked=_MARKED_JS,
         yaml=_YAML_JS,
-        mermaid=_MERMAID_JS if has_mermaid else Markup(""),
+        mermaid=Markup(_MERMAID_HOLE) if has_mermaid else Markup(""),  # noqa: S704 (our own marker)
         source=Markup(f'"{_HOLE}"'),  # noqa: S704 (our own marker)
         links=Markup(_LINKS_JS),  # noqa: S704 (our own file)
         pins=_PINS,
     )
     head, _, tail = page.rpartition(_HOLE)
-    return _around((_js_string(t) for t in _text(f)), head, tail), None
+    body: Iterable[bytes | str] = (_js_string(t) for t in _text(f))
+    if has_mermaid:
+        head, _, between = head.partition(_MERMAID_HOLE)
+        body = chain(_MERMAID_CHUNKS, [between], body)
+    return _around(body, head, tail), None
 
 
 def _has_mermaid_fence(f: BinaryIO) -> bool:

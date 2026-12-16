@@ -127,6 +127,13 @@ async function tabOrder(p) {
     const connectExtension = () => consent(ctx, web, 'https://ndianfncllmhgafjpfoigihmghbjdoaj.chromiumapp.org/cb', 'Connect extension');
     const made = await api(claude, 'POST', '/api/v1/projects', {data: {title: 'Product launch'}});
     const project = (await made.json()).id;
+    // The other agent has a project of the same title: the list tells them apart.
+    await api(codex, 'POST', '/api/v1/projects', {data: {title: 'Product launch'}});
+    const hours = (await (await api(claude, 'GET', '/api/v1/me')).json()).limits.ttl_seconds / 3600;
+    const kept = `${hours} ${hours === 1 ? 'hour' : 'hours'}`;
+    // The fixture keeps the projects of earlier runs, which carry other names.
+    const options = async p => (await p.locator('#project option').allInnerTexts())
+      .filter(t => !t.includes(' · ') || t.includes(suffix));
     // The page the popup captures: another window, as the toolbar button's tab is not the popup's own.
     const target = await sw.evaluate(async url => {
       const w = await chrome.windows.create({url, focused: true});
@@ -203,7 +210,7 @@ async function tabOrder(p) {
       const agents = await p.locator('#agent option').allInnerTexts();
       assert(agents.includes(claudeName) && agents.includes(codexName), agents.join());
       assert.equal(await p.locator('#agent').inputValue(), claudeName, 'the last agent is preselected');
-      assert.deepEqual(await p.locator('#project option').allInnerTexts(), ['Product launch', 'No project']);
+      assert.deepEqual(await options(p), ['Product launch', `Product launch · ${codexName}`, 'No project'], 'another agent\'s project names its owner');
       assert.equal(await p.locator('#project').inputValue(), project, 'the last project is preselected');
       const full = p.getByRole('radio', {name: 'Full page', exact: true});
       assert(await full.isDisabled(), 'Full page is disabled in Chrome');
@@ -212,12 +219,12 @@ async function tabOrder(p) {
       await shoot(p, 'capture', label);
       await hitTargets(p, `capture ${label}`);
       await p.locator('#agent').selectOption(codexName);
-      await p.waitForFunction(() => document.querySelectorAll('#project option').length === 2);
-      assert.deepEqual(await p.locator('#project option').allInnerTexts(), ['Product launch', 'No project'], 'agents of one account share its projects');
-      assert.equal(await p.locator('#project-note').innerText(), 'Without a project the file is kept 24 hours.');
+      await p.waitForFunction(() => document.querySelector('#project-note')?.textContent);
+      assert.deepEqual(await options(p), [`Product launch · ${claudeName}`, 'Product launch', 'No project'], 'agents of one account share its projects');
+      assert.equal(await p.locator('#project-note').innerText(), `Without a project the file is kept ${kept}.`);
       await shoot(p, 'capture-no-project', label);
       await p.locator('#agent').selectOption(claudeName);
-      await p.waitForFunction(() => document.querySelectorAll('#project option').length === 2);
+      await p.waitForFunction(id => document.querySelector('#project')?.value === id, project);
       assert.deepEqual(await tabOrder(p), ['Settings', 'Visible area', 'Add to series', 'agent', 'project', 'title', 'Publish']);
 
       // Firefox, stubbed: without access to all sites Full page says it asks once, and a refusal keeps Visible area.
@@ -272,7 +279,7 @@ async function tabOrder(p) {
       assert.match(made2.name, /^Pricing . Acme \d{4}-\d\d-\d\d \d\d-\d\d\.png$/);
       assert.equal(made2.type, 'png');
       assert.equal(made2.project, project);
-      assert.equal((await files(codex)).length, 0, 'the other agent has nothing');
+      assert.deepEqual((await files(codex)).filter(a => !a.agent), [], 'the other agent has nothing of its own');
       assert.equal(await p.locator('#link').inputValue(), made2.url);
       assert.equal(await p.getByRole('link', {name: /^Open/}).getAttribute('href'), made2.url);
       await p.getByRole('button', {name: 'Copy link', exact: true}).click();
@@ -289,11 +296,23 @@ async function tabOrder(p) {
       await p.locator('img[alt="Screenshot preview"]').waitFor();
       await p.getByRole('button', {name: 'Publish', exact: true}).click();
       await p.getByRole('heading', {name: 'Published', exact: true}).waitFor();
-      assert.match(await p.locator('p.st').innerText(), new RegExp(`^${codexName} · No project, kept 24 hours$`));
-      const own = await files(codex);
+      assert.match(await p.locator('p.st').innerText(), new RegExp(`^${codexName} · No project, kept ${kept}$`));
+      const own = (await files(codex)).filter(a => !a.agent);
       assert.equal(own.length, 1);
       assert.equal(own[0].project, null);
       await api(codex, 'DELETE', `/api/v1/artifacts/${own[0].id}`);
+      await p.close();
+
+      // Into another agent's project: the file is that agent's, and the window says so.
+      p = await popup({server: base.origin, key, refresh: key, last: {agent: codexName, [codexName]: project}});
+      await p.locator('img[alt="Screenshot preview"]').waitFor();
+      assert.equal(await p.locator('#project').inputValue(), project);
+      await p.getByRole('button', {name: 'Publish', exact: true}).click();
+      await p.getByRole('heading', {name: 'Published', exact: true}).waitFor();
+      assert.equal(await p.locator('p.st').innerText(), `${claudeName} · Product launch`);
+      const theirs = (await files(claude)).filter(a => !a.agent);
+      assert.equal(theirs.length, 1, 'the project\'s agent owns the file');
+      await api(claude, 'DELETE', `/api/v1/artifacts/${theirs[0].id}`);
       await p.close();
 
       // Settings: server, account, Disconnect revokes at once.

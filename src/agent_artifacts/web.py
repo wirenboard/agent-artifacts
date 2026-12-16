@@ -43,7 +43,18 @@ from . import kinds, pages
 from .account_pages import AccountPages
 from .admin import admin_routes
 from .agent_oauth import AgentOAuth
-from .api import ApiError, bearer, error, iso, json_body, on_api_error, require_account, require_agent, user_json
+from .api import (
+    ApiError,
+    bearer,
+    error,
+    iso,
+    item_owner,
+    json_body,
+    on_api_error,
+    require_account,
+    require_agent,
+    user_json,
+)
 from .comments import _workspace_author, comment_routes, one_line
 from .config import Config, normal_host
 from .credentials import hash_key
@@ -148,7 +159,7 @@ def create_app(
             check_destination=functools.partial(destination_store.check, destination),
         )
 
-    def as_json(a: Artifact, agent: str | None = None) -> dict:
+    def as_json(a: Artifact, agent: str) -> dict:
         body = {
             "id": a.id,
             "url": f"{config.public_url}/a/{a.id}",
@@ -168,11 +179,11 @@ def create_app(
         }
         if a.version_id is not None:
             body["version_url"] = f"{config.public_url}/a/{a.id}/versions/{a.version_id}"
-        if agent is not None and a.owner != agent:
+        if a.owner != agent:
             body["agent"] = a.owner  # a peer's file, listed because it is the same account's
         return body
 
-    def project_json(p: Project, agent: str | None = None) -> dict:
+    def project_json(p: Project, agent: str) -> dict:
         body = {
             "id": p.id,
             "url": f"{config.public_url}/p/{p.id}",
@@ -181,12 +192,12 @@ def create_app(
             "files": p.files,
             "used_bytes": p.used_bytes,
         }
-        if agent is not None and p.owner != agent:
+        if p.owner != agent:
             body["agent"] = p.owner
         return body
 
-    def linked_subject(owner: str, credential_hash: str) -> str:
-        subject = store.accounts.google_subject_for_agent(owner, credential_hash)
+    def linked_subject(agent: str, credential_hash: str) -> str:
+        subject = store.accounts.google_subject_for_agent(agent, credential_hash)
         if subject is None:
             raise ApiError(
                 403,
@@ -196,9 +207,9 @@ def create_app(
             )
         return subject
 
-    def put_delegated(source, *, owner: str, credential_hash: str, actor: str, **fields):
+    def put_delegated(source, *, owner: str, credential_hash: str, agent: str, **fields):
         assert delegated is not None and destination is not None
-        with delegated.open(linked_subject(actor, credential_hash)) as storage:
+        with delegated.open(linked_subject(agent, credential_hash)) as storage:
             if not destination_store.check(destination):
                 storage.validate_folder()
                 destination_store.pin(destination)
@@ -209,15 +220,15 @@ def create_app(
     moves = DriveMoves(store)
 
     def move_delegated(
-        artifact_id: str, owner: str, credential_hash: str, changes: dict, actor: str
+        artifact_id: str, owner: str, credential_hash: str, changes: dict, agent: str
     ) -> Artifact | None:
         assert delegated is not None
-        with delegated.open(linked_subject(actor, credential_hash)) as storage:
+        with delegated.open(linked_subject(agent, credential_hash)) as storage:
             return moves.move(storage, artifact_id, owner, changes)
 
-    def rename_delegated(artifact_id: str, owner: str, credential_hash: str, title: str, actor: str) -> Artifact | None:
+    def rename_delegated(artifact_id: str, owner: str, credential_hash: str, title: str, agent: str) -> Artifact | None:
         assert delegated is not None
-        subject = linked_subject(actor, credential_hash)
+        subject = linked_subject(agent, credential_hash)
         operation = renames.prepare(artifact_id, owner, title)
         if not isinstance(operation, Rename):
             return operation
@@ -229,7 +240,7 @@ def create_app(
             raise
 
     def rename_project_delegated(
-        project_id: str, owner: str, credential_hash: str, title: str, actor: str
+        project_id: str, owner: str, credential_hash: str, title: str, agent: str
     ) -> Project | None:
         assert delegated is not None
         operation = project_renames.prepare(project_id, owner, title)
@@ -238,7 +249,7 @@ def create_app(
         try:
             if config.drive_read_only:
                 raise ApiError(503, "drive_read_only", "Google Drive writes are paused.")
-            with delegated.open(linked_subject(actor, credential_hash)) as storage:
+            with delegated.open(linked_subject(agent, credential_hash)) as storage:
                 return project_renames.execute(storage, operation, owner)
         except (ApiError, DriveConflict, DriveError):
             project_renames.discard_unsent(operation)
@@ -283,7 +294,7 @@ def create_app(
             project = None if project_field is None else _project_id(project_field)
             if project is not None:
                 # A file lives with its project's owner; across agents of one account that is the peer.
-                project_owner = await run_in_threadpool(store.account_owner, agent, "project", project)
+                project_owner = await item_owner(store, agent, "project", project)
                 if artifact_id is None:
                     owner = project_owner
                 elif project_owner != owner:
@@ -312,11 +323,11 @@ def create_app(
                     if seen[0] != fingerprint:
                         return error(409, "idempotency_key_reused", "this Idempotency-Key was used for another request")
                     if seen[1] is not None:  # the first request is done: answer as it did
-                        first_owner = await run_in_threadpool(store.account_owner, agent, "artifact", seen[1])
+                        first_owner = await item_owner(store, agent, "artifact", seen[1])
                         first = await run_in_threadpool(store.get, seen[1], owner=first_owner)
                         if first is None:
                             return error(404, "not_found", "no such artifact")
-                        return JSONResponse(as_json(first), status_code=201)
+                        return JSONResponse(as_json(first, agent), status_code=201)
                     await asyncio.sleep(0.1)
                 else:
                     return error(409, "idempotency_in_progress", "the first request with this key is still running")
@@ -326,11 +337,12 @@ def create_app(
                     if delegated is None:
                         put = functools.partial(store.put_drive, drive)
                     else:
-                        put = functools.partial(put_delegated, credential_hash=store.agent_key_hash(agent), actor=agent)
+                        put = functools.partial(put_delegated, credential_hash=store.agent_key_hash(agent), agent=agent)
                 artifact = await _stored(
                     put,
                     upload.file,
                     owner=owner,
+                    uploaded_by=agent,
                     name=name,
                     kind=kind.name,
                     size=size,
@@ -341,14 +353,21 @@ def create_app(
                     section=section,
                 )
             except QuotaExceeded as e:
+                whose = "your files" if owner == agent else f"this file counts against {owner}, whose files"
+                advice = (
+                    "delete files you no longer need (GET /api/v1/artifacts lists them; "
+                    "those with `agent` are another agent's and free nothing here)"
+                    if owner == agent
+                    else f"only deleting files of {owner} frees space here, ask the person first"
+                )
                 return error(
                     507,
                     "quota_exceeded",
-                    f"your files take {pages.size(e.used)} of {pages.size(e.quota)} and this "
-                    f"one needs {pages.size(size)}; delete files you no longer need "
-                    "(GET /api/v1/artifacts lists them)",
+                    f"{whose} take {pages.size(e.used)} of {pages.size(e.quota)} and this "
+                    f"one needs {pages.size(size)}; {advice}",
                     used_bytes=e.used,
                     quota_bytes=e.quota,
+                    **({} if owner == agent else {"agent": owner}),
                 )
             except StorageFull:
                 return error(507, "storage_full", "the service is out of space, try later")
@@ -440,7 +459,7 @@ def create_app(
     async def item(request: Request) -> Response:
         agent = require_agent(store, request)
         artifact_id = request.path_params["id"]
-        owner = await run_in_threadpool(store.account_owner, agent, "artifact", artifact_id)
+        owner = await item_owner(store, agent, "artifact", artifact_id)
         if request.method == "DELETE":
             try:
                 if await run_in_threadpool(store.delete, artifact_id, owner=owner):
@@ -459,7 +478,7 @@ def create_app(
                 v = data["section"]
                 changes["section"] = None if v is None else _title(v, "section")
             if changes.get("project") is not None:
-                target = await run_in_threadpool(store.account_owner, agent, "project", changes["project"])
+                target = await item_owner(store, agent, "project", changes["project"])
                 if target != owner:
                     return error(409, "project_owner_mismatch", "a file can only move into a project of its own owner")
             if "order" in data:
@@ -526,7 +545,7 @@ def create_app(
     async def agent_content(request: Request) -> Response:
         agent = require_agent(store, request)
         artifact_id = request.path_params["id"]
-        owner = await run_in_threadpool(store.account_owner, agent, "artifact", artifact_id)
+        owner = await item_owner(store, agent, "artifact", artifact_id)
         if request.method == "PUT":
             headers = request.headers.getlist("if-match")
             if not headers:
@@ -598,7 +617,7 @@ def create_app(
         if request.method == "POST":
             data = await json_body(request, {"title"}, {"title"})
             made = await _stored(store.add_project, agent, _title(data["title"]))
-            return JSONResponse(project_json(made), status_code=201)
+            return JSONResponse(project_json(made, agent), status_code=201)
         found = await run_in_threadpool(store.projects_for_account, agent)
         return JSONResponse([project_json(p, agent) for p in found])
 
@@ -618,7 +637,7 @@ def create_app(
     async def project(request: Request) -> Response:
         agent = require_agent(store, request)
         project_id = request.path_params["id"]
-        owner = await run_in_threadpool(store.account_owner, agent, "project", project_id)
+        owner = await item_owner(store, agent, "project", project_id)
         if request.method == "DELETE":
             try:
                 if await run_in_threadpool(store.delete_project, project_id, owner=owner):
@@ -676,8 +695,10 @@ def create_app(
         data = await json_body(request, {"section", "order"}, {"section", "order"})
         section = _title(data["section"], "section")
         order = _sort_order(data["order"])
-        owner = await run_in_threadpool(store.account_owner, agent, "project", request.path_params["id"])
-        result = await run_in_threadpool(store.order_project_section, request.path_params["id"], owner, section, order)
+        owner = await item_owner(store, agent, "project", request.path_params["id"])
+        result = await run_in_threadpool(
+            functools.partial(store.order_project_section, request.path_params["id"], section, order, owner=owner)
+        )
         if result is None:
             return error(404, "not_found", "no such project")
         if not result:
@@ -695,7 +716,7 @@ def create_app(
                 since = math.nan
             if not math.isfinite(since):
                 raise ApiError(400, "bad_request", "since must be a number of seconds")
-        owner = await run_in_threadpool(store.account_owner, agent, "project", request.path_params["id"])
+        owner = await item_owner(store, agent, "project", request.path_params["id"])
         found = await run_in_threadpool(
             functools.partial(store.agent_summary, request.path_params["id"], owner=owner, since=since)
         )
@@ -1181,7 +1202,7 @@ def _title(v: object, field: str = "title") -> str:
 
 
 def _project_id(v: object) -> str:
-    """A project field: an id, or 404 like a project of another agent's."""
+    """A project field: an id, or 404 like a project of another account's."""
     if not isinstance(v, str):
         raise ApiError(400, "bad_request", "project must be a project id")
     if not re.fullmatch(ID_RE, v):

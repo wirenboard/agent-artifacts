@@ -9,6 +9,7 @@
   <div class="account-setup-branches">
     <section id="account-setup-new" data-setup-branch="new" aria-label="New agent"{% if setup_mode == 'claim' %} hidden{% endif %}>
       <form method="post" action="/account/agents/key" class="account-form" data-account-issue{% if setup %} hidden{% endif %}>
+        <p>The agent will be able to read, change and delete every file and project of the account.</p>
         {{ agent_name_field(name_value if name_value is not none else suggested_name, note=name_note, invalid=name_note) }}
         <input type="hidden" name="purpose" value="new">
         <button type="submit" class="btn pri">Create key</button>

@@ -48,7 +48,7 @@ function publishedView() {
     ? `The published frames were cleared from this browser; ${count(rest)} added while publishing ${rest === 1 ? "stays" : "stay"} for a new series.`
     : "The series was cleared from this browser: frames you add start a new one.";
   return `<div class="published"><h2>Published</h2>
-   <p class="st" style="margin:0 0 8px">${esc(p.agent)} · ${p.project ? esc(p.project) : "No project, kept 24 hours"}</p>
+   <p class="st" style="margin:0 0 8px">${esc(p.where)}</p>
    <div class="linkrow"><input type="text" id="link" value="${esc(p.link)}" readonly aria-label="Link to the series"></div>
    <div class="acts"><a class="btn${rest ? "" : " pri"}" id="open" href="${esc(p.link)}" target="_blank" rel="noopener">Open ${ICON.open}</a><button type="button" class="btn" data-act="copy">Copy link</button></div>
    <p class="set-note" role="status">${esc(S.copied ?? "")}</p>
@@ -73,8 +73,8 @@ function formView() {
   return `<form class="account-form" data-form="publish" novalidate>
    <label for="title">Title</label><input id="title" type="text" value="${esc(titleOf())}" maxlength="120" autocomplete="off" ${off}>
    <label for="agent">Agent</label><select id="agent" ${off}>${opts(S.agents.map(a => [a, a]), S.agent)}</select>
-   <label for="project">Project</label><select id="project" aria-describedby="project-note" ${off}>${opts([...S.projects.map(p => [p.id, p.title]), ["", "No project"]], S.project)}</select>
-   ${S.project ? '<p id="project-note" hidden></p>' : '<p id="project-note" class="field-note">Without a project the file is kept 24 hours.</p>'}
+   <label for="project">Project</label><select id="project" aria-describedby="project-note" ${off}>${opts([...S.projects.map(p => [p.id, Server.projectName(p)]), ["", "No project"]], S.project)}</select>
+   ${S.project ? '<p id="project-note" hidden></p>' : '<p id="project-note" class="field-note">Without a project the file is kept ' + Server.kept(S.ttl) + '.</p>'}
    ${S.error ? `<p class="pub-error" role="alert">${esc(S.error)}</p>` : ""}
    ${S.failed ? '<button type="button" class="btn pri" data-act="retry" style="width:100%;margin-top:4px">Retry</button>'
      : `<button type="submit" class="btn pri" ${S.busy ? 'aria-busy="true" disabled' : ""} ${over || !S.agent ? "disabled" : ""} aria-describedby="sizes" style="width:100%;margin-top:4px">${S.busy ? "Publishing…" : "Publish series"}</button>`}
@@ -179,11 +179,13 @@ async function loadAccount() {
     else if (e.message !== "changed") S.error = "Could not reach the server. Check the connection and try again."; // "changed": read again
   }
 }
-// The agent's projects, and its file limit (GET /me as that agent).
+// The projects the agent may publish into, its file limit and how long a file outside them is kept
+// (GET /me as that agent).
 async function loadAgent() {
   const [projects, me] = await Promise.all([call("/api/v1/projects", { headers: asAgent() }), call("/api/v1/me", { headers: asAgent() })]);
   S.projects = projects.ok ? await projects.json() : [];
-  S.limit = me.ok ? (await me.json()).limits?.max_file_bytes ?? 0 : 0;
+  const limits = me.ok ? (await me.json()).limits : undefined;
+  S.limit = limits?.max_file_bytes ?? 0; S.ttl = limits?.ttl_seconds;
   const last = (await store.get("last")).last ?? {};
   S.project = S.projects.some(p => p.id === last[S.agent]) ? last[S.agent] : "";
 }
@@ -207,7 +209,7 @@ function failure(e) {
   }
   if (status === 429) return [true, "Could not publish the series. Wait a minute and try again."];
   if (status === 413) return [false, "The series is over the server's limit for one file. Remove frames and try again."];
-  if (code === "quota_exceeded") return [false, "Could not publish the series. This agent's space is full: delete some of its files and try again."];
+  if (code === "quota_exceeded") return [false, `Could not publish the series. The space of ${Server.owner(S)} is full: delete some of its files and try again.`];
   if (code === "storage_full") return [false, "Could not publish the series. The server is out of space. Ask its administrator."];
   if (status === 403) return [false, "Could not publish the series. This agent cannot publish now. Choose another agent."];
   if (status === 404) return [false, "Could not publish the series. The project is no longer available. Choose another project."];
@@ -248,7 +250,7 @@ async function publish() {
     const last = (await store.get("last")).last ?? {};
     await store.set({ last: { ...last, agent: S.agent, [S.agent]: S.project } });
     const left = new Set((await Series.frames()).map(f => f.id).filter(id => !sent.ids.includes(id)));
-    S.published = { link, agent: S.agent, project: S.projects.find(p => p.id === S.project)?.title ?? "", left };
+    S.published = { link, where: Server.published(S), left };
     S.busy = false; S.title = undefined; S.copied = "";
     await Series.remove(sent.ids);
     await loadFrames();
