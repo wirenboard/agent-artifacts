@@ -64,13 +64,13 @@ const VIEWS = {
      ${S.shot ? `<img src="${S.shot}" alt="Screenshot preview" style="display:block;width:100%">` : ""}</div></div>
     <div class="acts series-start"><button type="button" class="btn" data-act="add" ${off}>Add to series</button></div>
     <form class="account-form" data-form="publish" novalidate>
-     <label for="agent">Agent</label><select id="agent" name="agent" ${off}>${opts(S.agents.map(a => [a, a]), S.agent)}</select>
-     <label for="project">Project</label><select id="project" name="project" aria-describedby="project-note" ${off}>${opts([...S.projects.map(p => [p.id, Server.projectName(p)]), ["", "No project"]], S.project)}</select>
+     <label for="agent">Agent</label><select id="agent" name="agent" ${S.opening ? "disabled" : off}>${opts(S.agents.map(a => [a, a]), S.agent)}</select>
+     <label for="project">Project</label><select id="project" name="project" aria-describedby="project-note" ${S.loading ? "disabled" : off}>${opts([...S.projects.map(p => [p.id, Server.projectName(p)]), ["", "No project"]], S.project)}</select>
      ${S.project ? '<p id="project-note" hidden></p>' : '<p id="project-note" class="field-note">Without a project the file is kept ' + Server.kept(S.ttl) + '.</p>'}
      <label for="title">Title</label><input id="title" type="text" name="title" value="${esc(S.title ?? "")}" maxlength="120" autocomplete="off" ${off}>
      ${S.error ? `<p class="pub-error" role="alert">${esc(S.error)}</p>` : ""}
      ${S.failed ? '<button type="button" class="btn pri" data-act="retry" style="width:100%;margin-top:4px">Retry</button>'
-       : `<button type="submit" class="btn pri" ${S.busy ? 'aria-busy="true" disabled' : ""} ${S.shot ? "" : "disabled"} style="width:100%;margin-top:4px">${S.busy ? "Publishing…" : "Publish"}</button>`}
+       : `<button type="submit" class="btn pri" ${S.busy ? 'aria-busy="true" disabled' : ""} ${S.shot && !S.loading ? "" : "disabled"} style="width:100%;margin-top:4px">${S.busy ? "Publishing…" : "Publish"}</button>`}
      ${S.busy ? `<p class="cap" role="status" style="margin:8px 0 0">Publishing to ${esc(host(S.server))} as ${esc(S.agent)}.</p>` : ""}
     </form>`;
   },
@@ -91,7 +91,6 @@ const go = (view, focus) => { S.view = view; S.note = ""; S.editing = false; S.d
 
 // The server: the account key, refreshed once on a 401 (server.js).
 const call = (path, init) => Server.call(S, path, init);
-const asAgent = () => ({ "X-Artifacts-Agent": S.agent });
 
 // The server whose account page is open: that page names its own origin in a meta tag. Read on the click on the
 // toolbar button (activeTab), only while no server is saved and the build names none, only on https, and taken only
@@ -127,18 +126,8 @@ async function shoot() {
   }
 }
 
-// The projects the agent may publish into, and how long a file outside them is kept (GET /me as that agent).
-async function loadProjects() {
-  const res = await call("/api/v1/projects", { headers: asAgent() });
-  const me = await call("/api/v1/me", { headers: asAgent() }); // one by one: an expired key is refreshed once
-  S.projects = res.ok ? await res.json() : [];
-  S.ttl = me.ok ? (await me.json()).limits?.ttl_seconds : undefined;
-  const last = (await store.get("last")).last ?? {};
-  S.project = S.projects.some(p => p.id === last[S.agent]) ? last[S.agent] : "";
-}
-
 async function openCapture() {
-  S.view = "capture"; S.failed = false;
+  S.view = "capture"; S.failed = false; S.error = ""; S.opening = S.loading = true;
   render();
   try {
     const res = await call("/api/v1/account/agents");
@@ -146,13 +135,14 @@ async function openCapture() {
     S.agents = (await res.json()).filter(a => a.active).map(a => a.name);
     const last = (await store.get("last")).last ?? {};
     S.agent = S.agents.includes(last.agent) ? last.agent : S.agents[0];
-    if (S.agent) await loadProjects();
+    if (S.agent) await Server.loadAgent(S);
     if (!S.shot) await shoot();
     S.error ||= S.agent ? "" : "No agents are linked to this account yet.";
   } catch (e) {
     if (e.message === "revoked") return go("revoked");
     S.error = "Could not reach the server. Check the connection and try again.";
   }
+  S.opening = S.loading = false;
   render();
 }
 
@@ -184,15 +174,7 @@ async function publish() {
   try {
     const bytes = await (await fetch(S.shot)).blob();
     S.sent ??= { key: crypto.randomUUID(), name: fileName(S.title || "Screenshot", "png") };
-    const { key, name } = S.sent;
-    const form = new FormData();
-    form.append("file", bytes, name);
-    form.append("name", name);
-    form.append("title", S.title || "Screenshot");
-    if (S.project) form.append("project", S.project);
-    const res = await call("/api/v1/artifacts", { method: "POST", body: form, headers: { ...asAgent(), "Idempotency-Key": key } });
-    if (!res.ok) throw new Error("upload");
-    S.link = (await res.json()).url;
+    S.link = await Server.upload(S, { ...S.sent, file: bytes, title: S.title || "Screenshot" });
     const last = (await store.get("last")).last ?? {};
     await store.set({ last: { ...last, agent: S.agent, [S.agent]: S.project } });
     S.copied = ""; S.busy = false; S.sent = null;
@@ -200,7 +182,8 @@ async function publish() {
   } catch (e) {
     S.busy = false;
     if (e.message === "revoked") return go("revoked");
-    S.failed = true; S.error = "Could not publish the screenshot. Check the connection and try again.";
+    [S.failed, S.error] = Server.failure(S, e, "screenshot");
+    if (!S.failed) S.sent = null; // nothing was made: the next Publish is a new request
     render(".btn.pri");
   }
 }
@@ -269,7 +252,17 @@ app.addEventListener("click", async e => {
 });
 app.addEventListener("change", async e => {
   S.sent = null; // other choices are another upload: a retry keeps the key only while they stay
-  if (e.target.id === "agent") { S.agent = e.target.value; await loadProjects(); render("#agent"); }
+  if (S.shot && (e.target.id === "agent" || e.target.id === "project")) { S.failed = false; S.error = ""; }
+  if (e.target.id === "agent") {
+    S.agent = e.target.value;
+    const loaded = Server.loadAgent(S);
+    render("#agent");
+    try { await loaded; } catch (e) {
+      if (e.message === "revoked") return go("revoked");
+      S.error = "Could not reach the server. Check the connection and try again.";
+    }
+    render("#agent");
+  }
   if (e.target.id === "project") { S.project = e.target.value; render("#project"); }
 });
 app.addEventListener("input", e => {

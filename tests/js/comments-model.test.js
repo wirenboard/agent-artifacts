@@ -298,3 +298,13 @@ test("a newer agent reply takes an earlier Accept out of the review", () => {
   assert.equal(m.status(itemFor(m, 1))[0][1], "Agent replied again");
   assert.deepEqual(m.acceptable(), [[thread, "accept"]]);
 });
+
+test("an item written before the file was replaced says so", () => {
+  const at = ago(60);
+  const m = model([comment(1), comment(2, { before_replace: true })],
+    [draft("comment", null, { id: 91, created_at: ago(90) }), draft("comment", null, { id: 92, created_at: ago(30) })]);
+  const replaced = (time) => m.items().filter((it) => m.beforeReplace(it, time)).map((it) => it.key);
+  assert.deepEqual(replaced(at), ["d91", "c2"]);
+  // The time is not known until the first answer of the server.
+  assert.deepEqual(replaced(null), ["c2"]);
+});

@@ -79,6 +79,7 @@ pre.mermaid svg{display:block;width:auto;max-width:none!important;height:auto;ma
   th,td{white-space:normal;overflow-wrap:anywhere}
   .diagram-toolbar{display:none}
   .diagram-viewport{max-height:none;overflow:visible}
+  pre.mermaid svg{max-width:100%!important;height:auto!important}
 }
 </style></head><body>
 <script>{{ marked }}</script>
@@ -130,7 +131,13 @@ const renderMetadata = (metadata) => {
   const id = typeof metadata.id === "string" ? metadata.id.trim() : "";
   const note = typeof metadata.owner_notes === "string" ? metadata.owner_notes.trim() : "";
   const checks = Array.isArray(metadata.tests) ? metadata.tests : typeof metadata.tests === "string" ? [metadata.tests] : [];
-  const cleanChecks = checks.filter((value) => typeof value === "string" && value.trim());
+  // A check is text, a list, or "path: note", which YAML reads as a mapping.
+  const checkText = (value) => {
+    if (typeof value === "string") return value;
+    if (Array.isArray(value)) return value.map(checkText).filter(Boolean).join(", ");
+    return Object.entries(value || {}).map(([path, about]) => [path, checkText(about)].filter(Boolean).join(": ")).join(", ");
+  };
+  const cleanChecks = checks.map(checkText).filter((value) => value.trim());
   if (!status && !id && !note && !cleanChecks.length) return null;
 
   const aside = document.createElement("aside");

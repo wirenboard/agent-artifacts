@@ -6,7 +6,7 @@ const historyPins = ({ panel, discussion, content, pinType, saved, signal, focus
   const pins = saved.map(({ n, author, anchor, by_agent, decision, history }) => {
     const look = model.stateOf({ n, author, by_agent, replies: [],
       approved_by: decision === "approved", rejected_by: decision === "rejected" });
-    return { key: `c${n}`, anchor, history, ...look };
+    return { key: `c${n}`, anchor, history, replaced: Boolean(history), ...look };
   });
   const rows = new Map(pins.map(pin => [pin.key, discussion.querySelector("#history-comment-" + pin.key.slice(1))]));
   let selected = null;

@@ -113,6 +113,10 @@ const order = p => p.locator('.frame-where').allInnerTexts();
     const key = await consent(ctx, web, 'https://ndianfncllmhgafjpfoigihmghbjdoaj.chromiumapp.org/cb', 'Connect extension');
     const api = (method, route, extra = {}) => ctx.request.fetch(at(route), {method, ...extra, headers: {Authorization: `Bearer ${claude}`, ...extra.headers}});
     const project = (await (await api('POST', '/api/v1/projects', {data: {title: 'CRM redesign'}})).json()).id;
+    // The account's other agent has a project of the same title.
+    const other = `Codex-${suffix}`;
+    const codex = await consent(ctx, web, `http://127.0.0.1:${loopback.address().port}/callback`, 'Connect agent', other);
+    const shared = (await (await api('POST', '/api/v1/projects', {data: {title: 'CRM redesign'}, headers: {Authorization: `Bearer ${codex}`}})).json()).id;
     await sw.evaluate(d => chrome.storage.local.set(d), {server: base.origin, key, refresh: key, last: {agent, [agent]: project}});
     await web.close();
 
@@ -181,6 +185,12 @@ const order = p => p.locator('.frame-where').allInnerTexts();
     assert.equal(await tab.locator('#title').inputValue(), 'Deals', 'the title starts as the first page\'s');
     assert.equal(await tab.locator('#agent').inputValue(), agent);
     assert.equal(await tab.locator('#project').inputValue(), project);
+    // Agents of earlier runs on the same server have such a project too.
+    const options = (await tab.locator('#project option').allInnerTexts()).filter(t => !t.includes(' · ') || t.endsWith(other));
+    assert.deepEqual(options, ['CRM redesign', `CRM redesign · ${other}`, 'No project']);
+    await tab.locator('#project').selectOption('');
+    assert.equal(await tab.locator('#project-note').innerText(), 'Without a project the file is kept 48 hours.');
+    await tab.locator('#project').selectOption(project);
     assert.match(await tab.locator('#sizes').innerText(), /^3 frames · [\d.]+ KB of 25\.0 MB$/);
     assert.deepEqual(await tabOrder(tab, 8), ['title', 'agent', 'project', 'Publish series', 'Clear series',
       'Caption of frame 1', 'Move frame 1 down', 'Remove frame 1']);
@@ -291,11 +301,13 @@ const order = p => p.locator('.frame-where').allInnerTexts();
     });
     const before = (await (await api('GET', '/api/v1/artifacts')).json()).length;
     await tab.getByLabel('Title', {exact: true}).fill('CRM deals: current screens');
-    // A refusal a Retry would only repeat: its own next step, no Retry.
+    // A refusal a Retry would only repeat: its own next step, no Retry. The space is the project's agent's.
+    await tab.locator('#project').selectOption(shared);
     await tab.getByRole('button', {name: 'Publish series', exact: true}).click();
     await tab.locator('.pub-error').waitFor();
-    assert.equal(await error(), `Could not publish the series. The space of ${agent} is full: delete some of its files and try again.`);
+    assert.equal(await error(), `Could not publish the series. The space of ${other} is full: delete some of its files and try again.`);
     assert.equal(await tab.getByRole('button', {name: 'Retry', exact: true}).count(), 0);
+    await tab.locator('#project').selectOption(project);
     // A failure on the way: the red line and Retry, the series kept.
     await tab.getByRole('button', {name: 'Publish series', exact: true}).click();
     await tab.getByRole('button', {name: 'Retry', exact: true}).waitFor();
@@ -313,11 +325,12 @@ const order = p => p.locator('.frame-where').allInnerTexts();
     await tab.getByRole('button', {name: 'Retry', exact: true}).click();
     await tab.getByRole('heading', {name: 'Published', exact: true}).waitFor({timeout: 15000});
     await ctx.unroute(at('/api/v1/artifacts'));
+    assert.equal(await tab.locator('.published .st').innerText(), `${agent} · CRM redesign`);
     assert.equal(keys.length, 4);
     assert.equal(keys[3], keys[2], 'Retry sends the same Idempotency-Key');
     const list = await (await api('GET', '/api/v1/artifacts')).json();
     assert.equal(list.length, before + 1, 'one file, not two');
-    assert.equal(await tab.locator('#link').inputValue(), list.find(a => a.title === 'CRM deals: current screens').url);
+    assert.equal(await tab.locator('#link').inputValue(), list.find(a => !a.agent && a.title === 'CRM deals: current screens').url);
     // The frame added while publishing is not in the file and stays, with Published above the form.
     await tab.waitForFunction(() => document.querySelectorAll('.frame').length === 1);
     assert.deepEqual(await order(tab), ['Late · https://crm.example.com/late']);
@@ -333,7 +346,7 @@ const order = p => p.locator('.frame-where').allInnerTexts();
     await hitTargets(tab, 'published');
 
     // The file: three frames named Frame N, their data for an agent, no query in an address.
-    const file = list.find(a => a.title === 'CRM deals: current screens');
+    const file = list.find(a => !a.agent && a.title === 'CRM deals: current screens');
     const html = await (await api('GET', `/api/v1/artifacts/${file.id}/content`)).text();
     assert.deepEqual([...html.matchAll(/<img alt="(Frame \d)" style="display:block" src="data:image\/png;base64,/g)].map(m => m[1]), ['Frame 1', 'Frame 2', 'Frame 3']);
     const data = JSON.parse(html.match(/<script type="application\/json" id="series">(.*?)<\/script>/s)[1]);

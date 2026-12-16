@@ -40,9 +40,11 @@
   let pins = [];
   let hovered = null;
   let reported = "";
-  // Elements found for anchors, kept while scrolling; dropped when the
-  // page's size or content changes.
+  // Elements found for anchors, and a tag's elements with their texts, kept
+  // while scrolling; dropped when the page's size or content changes.
   let found = new Map();
+  let texts = new Map();
+  const forget = () => { found = new Map(); texts = new Map(); };
   // The pin buttons drawn, by key, kept across
   // layouts so a pin under the pointer stays the same node.
   const drawn = new Map();
@@ -112,11 +114,11 @@
   // One line without control or bidi characters or lone surrogates (the
   // server refuses all of these), at most `n` code points.
   const clean = (s, n) => [...(s || "").replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069\ud800-\udfff]+/gu, " ")
-    .replace(/\s+/g, " ").trim()].slice(0, n).join("");
+    .replace(/\s+/g, " ").trim()].slice(0, n).join("").trim();
 
   function textOf(el) {
     const t = el.matches("input,select,textarea") ? el.placeholder || "" : el.innerText;
-    return clean(t || el.getAttribute("aria-label") || el.getAttribute("alt") || el.title || "", 200);
+    return clean(t || el.getAttribute("aria-label") || el.getAttribute("alt") || el.getAttribute("title") || "", 200);
   }
 
   // The screen an element is on, by name. Its blocks (section, article,
@@ -154,28 +156,44 @@
   const isHash = (h) => typeof h === "string" && h.length <= 200 && /^#[\x21-\x7e]*$/.test(h);
 
   // A Markdown page's markup is ours and changes between releases, under
-  // comments that stay. So there the anchor's text has the last word when the
-  // selector leads to other text. On an HTML file the selector has it: the
-  // text may be just what the comment asked to change.
+  // comments that stay. So there, when the selector leads to other text, the
+  // element that has the anchor's text is preferred. On an HTML file the
+  // selector has the last word: the text may be just what the comment asked to
+  // change. So it has on a Markdown file when nothing has the text, for an
+  // element without text and, once the file was replaced, for a cell or a link:
+  // another one often says the same.
   const markdown = document.documentElement.hasAttribute("data-markdown");
-  // A diagram is commented by its source, which its drawing replaces.
-  const says = (x, want) => textOf(x).startsWith(want)
-    || clean(x.dataset?.mermaidSource, 200).startsWith(want);
-  // The element of the same tag that says `want`, the nearest to `el`.
-  function nearest(el, want) {
-    const all = [...document.querySelectorAll(el.localName)];
-    const from = all.indexOf(el);
+  // A diagram is commented by its source, which its drawing replaces, also by a
+  // click on the drawing or its controls.
+  const sourceOf = (x) => clean((x.closest("div.diagram")?.querySelector("pre") || x).dataset?.mermaidSource, 200);
+  const shows = (x, want) => textOf(x).startsWith(want) || sourceOf(x).startsWith(want);
+  // The element the selector leads to may not be shown (in a closed <details>):
+  // its text as written counts too.
+  const bare = (t) => t.replace(/\s+/g, "");
+  const says = (x, want) => (want ? shows(x, want) || bare(x.textContent).startsWith(bare(want)) : !textOf(x));
+  // The element of this tag whose whole text is `want`, the nearest to `el`,
+  // or the last one without `el`; without `want`, one with an image. A
+  // diagram's labels are not the document's.
+  function nearest(tag, el, want) {
+    if (!texts.has(tag)) {
+      texts.set(tag, [...document.querySelectorAll(esc(tag))].filter((x) => !x.parentElement?.closest("svg"))
+        .map((x) => [x, textOf(x), sourceOf(x)]));
+    }
+    const all = texts.get(tag);
+    const from = el ? all.findIndex(([x]) => x === el) : all.length;
     let best = null;
     let far = Infinity;
-    all.forEach((x, i) => {
-      if (Math.abs(i - from) < far && says(x, want)) { best = x; far = Math.abs(i - from); }
+    all.forEach(([x, text, source], i) => {
+      const same = want ? text === want || source === want : !text && x.querySelector("img");
+      if (same && Math.abs(i - from) < far) { best = x; far = Math.abs(i - from); }
     });
     return best;
   }
 
   // The selector first; if it matches nothing, the first element whose
-  // visible text starts with the anchor's text, the innermost such.
-  function find(anchor) {
+  // visible text starts with the anchor's text, the innermost such. `replaced`:
+  // the file was replaced after the comment.
+  function lookup(anchor, replaced) {
     const at = (selector) => {
       try {
         const el = selector ? document.querySelector(selector) : null;
@@ -184,21 +202,41 @@
     };
     const want = anchor.text;
     let el = at(anchor.selector);
-    // Before 0.9.4 the document was right in <body>, not in its <main>.
-    if (markdown && !el) el = at(anchor.selector.replace(/^body > /, "body > main > "));
-    if (markdown && el && want && !says(el, want)) el = nearest(el, want) || el;
+    if (markdown && anchor.selector && !(want && el && says(el, want))) {
+      // Before 0.9.4 the document was right in <body>, not in its <main>. From
+      // 0.9.4 to 0.11.0 each table was in a <div>, counted with the diagrams' ones.
+      const now = at(anchor.selector.replace(/^body > (?!main)/, "body > main > ")
+        .replace(/div\.table-wrap:nth-of-type\((\d+)\) > table/, "table:nth-child($1 of table,div)")
+        .replace("div.table-wrap > table", "table")
+        .replace(/div\.diagram:nth-of-type\((\d+)\)/, "div.diagram:nth-child($1 of table,div)"));
+      const moved = now && now !== el && (!want || says(now, want) || !(el || now.closest("div.diagram")));
+      if (moved) el = now;
+      // An image is commented by its paragraph, which has no text: its old
+      // number may be past the last one.
+      const image = !want && !replaced && /^(body > )?p(:nth-of-type\(\d+\))?$/.test(anchor.selector);
+      const stays = want ? replaced && el?.matches("td,th,a") : !image;
+      const tag = el ? el.localName : image ? "p" : "";
+      // Nothing has the text of an old page's line: it was front matter, which is not on the page now.
+      if (tag && !stays && !(el && says(el, want))) el = nearest(tag, el, want) || (moved && want && !replaced ? null : el);
+    }
     if (!el && want) {
-      const raw = (x) => x.dataset?.mermaidSource || x.textContent || x.alt || "";
-      const starts = (x) => x !== host && raw(x).replace(/\s+/g, " ").includes(want) && says(x, want);
+      const raw = (x) => x.dataset?.mermaidSource || x.textContent || x.getAttribute("alt") || "";
+      const starts = (x) => x !== host && raw(x).replace(/\s+/g, " ").includes(want) && shows(x, want);
       el = [...document.body.querySelectorAll("*")].find(starts) || null;
       for (let inner = el; inner; inner = [...inner.children].find(starts)) el = inner;
     }
     return el;
   }
+  // The page's own markup can break a lookup (a form's field named innerText
+  // takes the property's place): that pin is not found, the others are drawn.
+  function find(pin) {
+    try { return lookup(pin.anchor, pin.replaced); } catch { return null; }
+  }
   const visible = (el) => Boolean(el && el.getClientRects().length);
 
-  function located(anchor, key) {
-    if (!found.has(key)) found.set(key, find(anchor));
+  function located(pin) {
+    const { anchor, key } = pin;
+    if (!found.has(key)) found.set(key, find(pin));
     const el = found.get(key);
     if (!el || !el.isConnected || !visible(el)) return null;
     const r = el.getBoundingClientRect();
@@ -264,7 +302,7 @@
     const spots = new Map();
     let fresh = null;
     for (const p of pins) {
-      const at = located(p.anchor, p.key);
+      const at = located(p);
       if (!at) {
         missing.push(p.key);
         const el = found.get(p.key);
@@ -295,7 +333,7 @@
 
   let queued = false;
   function schedule(again = false) {
-    if (again) found = new Map();
+    if (again) forget();
     if (queued) return;
     queued = true;
     requestAnimationFrame(() => { queued = false; layout(); });
@@ -433,7 +471,7 @@
     const anchor = {
       type: "element",
       selector: selectorOf(el),
-      text: textOf(el),
+      text: (markdown && sourceOf(el)) || textOf(el),
       x: fraction(e.clientX - r.left, r.width),
       y: fraction(e.clientY - r.top, r.height),
       width: Math.max(1, Math.round(window.innerWidth)),
@@ -537,8 +575,9 @@
 
   // Scrolls the pin's point, not just its element, to the middle: inside
   // any scrolling box around it, then in the window.
-  function reveal(anchor) {
-    const el = find(anchor);
+  function reveal(pin) {
+    const { anchor } = pin;
+    const el = find(pin);
     if (!visible(el)) return;
     const point = (box) => {
       const r = el.getBoundingClientRect();
@@ -588,7 +627,7 @@
           tone: Object.prototype.hasOwnProperty.call(TONES, p.tone) ? p.tone : "other",
           fill: FILLS.includes(p.fill) ? p.fill : "solid",
           badge: Object.prototype.hasOwnProperty.call(BADGES, p.badge) ? p.badge : "", lit: p.lit === true,
-          history: p.history }));
+          history: p.history, replaced: p.replaced === true }));
       // How they look (the viewer's Settings): large, whose by shape too,
       // and the dot's colour. Set even when red, so the page's own --dot,
       // inherited into the layer, is never used.
@@ -603,7 +642,7 @@
       if (!pin) return;
       // On another screen with an address: go there first, then show it once
       // the page has drawn that screen.
-      if (!visible(find(pin.anchor)) && isHash(pin.anchor.hash) && hashNow() !== pin.anchor.hash) {
+      if (!visible(find(pin)) && isHash(pin.anchor.hash) && hashNow() !== pin.anchor.hash) {
         // Replaced, not pushed: Back leaves the viewer, not the page's screens.
         // From this page's own address, not a relative one: a <base href>
         // would take the frame elsewhere.
@@ -613,15 +652,15 @@
         // Shown once the page has drawn that screen: tried for up to a second.
         let tries = 0;
         const later = () => {
-          found = new Map();
+          forget();
           layout();
-          if (visible(find(pin.anchor))) reveal(pin.anchor);
+          if (visible(find(pin))) reveal(pin);
           else if (++tries < 10) setTimeout(later, 100);
         };
         setTimeout(later, 60);
         return;
       }
-      reveal(pin.anchor);
+      reveal(pin);
     }
   });
   window.addEventListener("scroll", () => schedule(), { capture: true, passive: true });

@@ -2,6 +2,25 @@
 
 ## [Unreleased]
 
+## [0.12.1] - 2026-12-16
+
+- A pin on a table cell or a link of a Markdown file stays there after its text
+  was changed as asked. In 0.12.0 it moved to another one with the old text.
+- Pins made on tables and most diagrams of Markdown files with 0.9.4 to 0.11.0,
+  and on images before 0.9.4, are placed where they were put.
+- A comment on a diagram keeps the diagram's source as its text, so the pin
+  stays with that diagram when others are added.
+- Markup in a page that breaks the search for one pin no longer hides all pins.
+- Wide and zoomed diagrams print in full. Checks in front matter written as
+  `path: note` are shown again.
+- The browser extension says why a screenshot cannot be published, as it did
+  for a series: the file or request is too large, or the space of the named
+  agent is full. After a change of **Agent** it waits for that agent's projects
+  before **Publish**; without a connection it shows an error. Update the
+  installed extension to get this.
+- The upgrade notes say how to end an agent's access with accounts off and which
+  earlier releases work with a newer database.
+
 ## [0.12.0] - 2026-12-16
 
 - Agents linked to the same account have equal rights on its files and
@@ -15,14 +34,14 @@
 - Pins of comments made on Markdown files before 0.9.4 are placed on the text
   they were put on again, not on the element that now has its position.
 - A Mermaid diagram that cannot be drawn shows its source instead of an empty
-  space. Front matter values may take any YAML form: multi-line notes and
+  space. Front matter text may take any YAML form: multi-line notes and
   unindented lists are shown whole.
 - Viewing a Markdown file with a diagram no longer takes several megabytes of
-  server memory for each reader. Wide tables and diagrams print in full.
+  server memory for each reader. Wide tables print in full.
 - The browser extension names the owner of another agent's project in **Project**
-  and on **Published**, and the agent whose space is full. It shows how long the
-  server keeps a file without a project instead of always saying 24 hours.
-  Update the installed extension to get this.
+  and on **Published**, and in a series the agent whose space is full. It shows
+  how long the server keeps a file without a project instead of always saying 24
+  hours. Update the installed extension to get this.
 - **Add an agent** says before **Create key** that the agent gets full access to
   the account's files and projects.
 - The CLI's help and the skill say that `list` and `projects` include the files
@@ -30,10 +49,9 @@
 
 ## [0.11.0] - 2026-12-14
 
-- The database moves from version 26 to 27 on the first start; back it up
-  before upgrading. Releases 0.9.3 to 0.10.0 still serve a version 27 database
-  if you roll back, without showing orders; only their Drive inventory and
-  archive tool refuses it.
+- The database moves to version 27 on first start; back it up before
+  upgrading. Releases 0.9.3 to 0.10.0 still serve it if you roll back, without
+  showing orders; only their Drive inventory and archive tool refuses it.
 - Agents can assign an order to project sections and files. Unset orders count
   as zero, with alphabetical ties. Existing projects now use alphabetical
   order by default instead of creation order. The account's expanded project

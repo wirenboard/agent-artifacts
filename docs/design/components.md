@@ -650,8 +650,9 @@ disabled and a caption below the control says why. In Firefox, until the
 extension has access to all sites, the caption says that **Full page** asks for
 it once; the first **Full page** asks the browser, and a refusal keeps
 **Visible area**. A failure is one red
-(`--red`) line in place of the answer, and **Retry** replaces **Publish**; the
-picture and the choices stay. Under the preview a plain **Add to series**
+(`--red`) line in place of the answer, and **Retry** replaces **Publish**; a
+refusal that a Retry would only repeat says what to do next and leaves
+**Publish**. The picture and the choices stay. Under the preview a plain **Add to series**
 starts a series with that visible area.
 
 **Series · N frames** (the settings button on the right) shows the frames as

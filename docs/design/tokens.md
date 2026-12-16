@@ -142,8 +142,12 @@ on the file's own white canvas. Change them together with the tokens.
 
 Markdown pages use a separate reading palette, namespaced `--wb-*` so it
 cannot be confused with the service's own tokens. It follows WB.CAD's light
-and dark surfaces. The document uses a single column on phones; wide tables
-and diagrams scroll within their own wrapper. Mermaid diagrams open fitted to
+and dark surfaces. The document uses a single column on phones. A table is as
+wide as its content and, when wider than the page, scrolls by itself, with no
+wrapper around it: the pins of older comments follow its CSS path. A diagram
+scrolls in its viewport; one that cannot be drawn shows its source as a code
+block. In print, tables and diagrams show in full, without the diagram's
+controls. Mermaid diagrams open fitted to
 the available area and have Fit, zoom out and zoom in controls; the buttons
 have a 44 px hit area on phones. Their palette follows live browser theme
 changes, and the viewport can be focused and scrolled with the keyboard.

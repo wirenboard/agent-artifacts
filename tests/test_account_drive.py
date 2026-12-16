@@ -16,7 +16,7 @@ def peer_of(store):
     return {"Authorization": "Bearer " + store.accounts.issue_agent_key("author-2", google_subject="author")}
 
 
-def test_peer_renames_a_drive_file(report_env, monkeypatch):  # noqa: F811
+def test_peer_renames_a_drive_file(report_env, monkeypatch):
     client, store, _, _, _, first, _ = report_env
     patches, _ = rename_transport(report_env, monkeypatch)
     r = client.patch("/api/v1/artifacts/" + first["id"], headers=peer_of(store), json={"title": "By a peer"})
@@ -24,7 +24,7 @@ def test_peer_renames_a_drive_file(report_env, monkeypatch):  # noqa: F811
     assert len(patches) == 1 and store.get(first["id"]).owner == "author"
 
 
-def test_peer_moves_a_drive_file_and_finishes_an_expired_move(report_env, monkeypatch):  # noqa: F811
+def test_peer_moves_a_drive_file_and_finishes_an_expired_move(report_env, monkeypatch):
     client, store, _, keys, _, first, _ = report_env
     peer = peer_of(store)
     item = upload(client, keys["author"], "loose.txt", b"unfiled").json()
@@ -38,7 +38,7 @@ def test_peer_moves_a_drive_file_and_finishes_an_expired_move(report_env, monkey
     assert actions == [revision.file_id] and store.get(item["id"]).owner == "author"
 
 
-def test_order_is_refused_together_with_a_drive_move_or_rename(report_env, monkeypatch):  # noqa: F811
+def test_order_is_refused_together_with_a_drive_move_or_rename(report_env):
     client, store, _, keys, _, first, _ = report_env
     item = upload(client, keys["author"], "loose.txt", b"unfiled").json()
     href = "/api/v1/artifacts/" + item["id"]
@@ -48,7 +48,7 @@ def test_order_is_refused_together_with_a_drive_move_or_rename(report_env, monke
     assert client.patch(href, headers=keys["author"], json={"order": 3}).json()["order"] == 3
 
 
-def test_peer_renames_a_drive_project(report_env, monkeypatch):  # noqa: F811
+def test_peer_renames_a_drive_project(report_env, monkeypatch):
     client, store, _, _, _, first, _ = report_env
     _, patches = folder_transport(report_env, monkeypatch)
     r = client.patch("/api/v1/projects/" + first["project"], headers=peer_of(store), json={"title": "By a peer"})
@@ -57,7 +57,7 @@ def test_peer_renames_a_drive_project(report_env, monkeypatch):  # noqa: F811
 
 
 @pytest.mark.parametrize("report_env", [False], indirect=True)
-def test_review_requests_stay_with_the_owners_key(report_env):  # noqa: F811
+def test_review_requests_stay_with_the_owners_key(report_env):
     client, store, _, keys, config, first, second = report_env
     peer, path = peer_of(store), urlsplit(first["url"]).path
     headers = browser(client, config, path)
@@ -75,3 +75,16 @@ def test_review_requests_stay_with_the_owners_key(report_env):  # noqa: F811
             assert (bool(row.get("review_closure")), bool(row.get("review_notes"))) == (asked, asked)
         for source in ("source", "notes/source"):
             assert client.get(endpoint(first, source), headers=h).status_code == (200 if asked else 404)
+
+
+def test_peer_upload_into_a_drive_project_is_the_callers_most_recent(report_env):  # noqa: F811
+    client, store, _, _, _, first, _ = report_env
+    peer = peer_of(store)
+    before = {i.name: i.last_upload_at for i in store.agent_infos()}
+    made = client.post(
+        "/api/v1/artifacts", headers=peer, data={"project": first["project"]}, files={"file": ("p.txt", b"peer")}
+    )
+    assert made.status_code == 201 and made.json()["agent"] == "author"
+    assert store.get_drive(made.json()["id"], owner="author") is not None
+    after = {i.name: i.last_upload_at for i in store.agent_infos()}
+    assert after["author-2"] is not None and after["author"] == before["author"]

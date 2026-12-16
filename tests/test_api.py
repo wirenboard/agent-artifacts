@@ -254,6 +254,7 @@ def test_markdown_front_matter_parser_keeps_body_and_reads_selected_metadata():
         "---\n- first\n- second\n---\n# Body\n",
         "---\nstatus: draft\n...\n# Body\n",
         "---\nid: 007\nstatus: 'agreed' # by whom\nowner_notes: |\n  One\n  two\ntests:\n- a.py\n- b.py\n---\n# Body\n",
+        "---\nid: ~\nstatus: agreed\nowner_notes: null\ntests:\n---\n# Body\n",
     ]
     script = (
         f"const jsyaml = require({json.dumps(str(pages.STATIC_DIR / 'js-yaml.umd.min.js'))});\n"
@@ -288,6 +289,7 @@ def test_markdown_front_matter_parser_keeps_body_and_reads_selected_metadata():
             "body": "# Body\n",
             "metadata": {"id": "007", "status": "agreed", "owner_notes": "One\ntwo\n", "tests": ["a.py", "b.py"]},
         },
+        {"body": "# Body\n", "metadata": {"id": None, "status": "agreed", "owner_notes": None, "tests": None}},
     ]
 
 

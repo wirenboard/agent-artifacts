@@ -353,22 +353,20 @@ def create_app(
                     section=section,
                 )
             except QuotaExceeded as e:
-                whose = "your files" if owner == agent else f"this file counts against {owner}, whose files"
-                advice = (
-                    "delete files you no longer need (GET /api/v1/artifacts lists them; "
-                    "those with `agent` are another agent's and free nothing here)"
-                    if owner == agent
-                    else f"only deleting files of {owner} frees space here, ask the person first"
-                )
-                return error(
-                    507,
-                    "quota_exceeded",
-                    f"{whose} take {pages.size(e.used)} of {pages.size(e.quota)} and this "
-                    f"one needs {pages.size(size)}; {advice}",
-                    used_bytes=e.used,
-                    quota_bytes=e.quota,
-                    **({} if owner == agent else {"agent": owner}),
-                )
+                full = f"take {pages.size(e.used)} of {pages.size(e.quota)} and this one needs {pages.size(size)}"
+                extra = {"used_bytes": e.used, "quota_bytes": e.quota}
+                if owner == agent:
+                    text = (
+                        f"your files {full}; delete files you no longer need (GET /api/v1/artifacts lists them; "
+                        "those with `agent` are another agent's and free nothing here)"
+                    )
+                else:
+                    extra["agent"] = owner
+                    text = (
+                        f"this file counts against {owner}, whose files {full}; "
+                        f"only deleting files of {owner} frees space here, ask the person first"
+                    )
+                return error(507, "quota_exceeded", text, **extra)
             except StorageFull:
                 return error(507, "storage_full", "the service is out of space, try later")
             except DriveUploadLimitError:
@@ -697,7 +695,7 @@ def create_app(
         order = _sort_order(data["order"])
         owner = await item_owner(store, agent, "project", request.path_params["id"])
         result = await run_in_threadpool(
-            functools.partial(store.order_project_section, request.path_params["id"], section, order, owner=owner)
+            store.order_project_section, request.path_params["id"], section, order, owner=owner
         )
         if result is None:
             return error(404, "not_found", "no such project")

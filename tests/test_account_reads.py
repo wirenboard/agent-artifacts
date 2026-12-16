@@ -45,7 +45,7 @@ def test_peer_lists_and_reads_files_and_projects(env):
     projects = client.get("/api/v1/projects", headers=auth(keys["laptop"])).json()
     assert [(p["id"], p["agent"]) for p in projects] == [(project["id"], "pc")]
     detail = client.get(f"/api/v1/projects/{project['id']}", headers=auth(keys["laptop"])).json()
-    assert detail["agent"] == "pc" and [a["id"] for a in detail["artifacts"]] == [art["id"]]
+    assert detail["agent"] == "pc" and [(a["id"], a["agent"]) for a in detail["artifacts"]] == [(art["id"], "pc")]
     assert client.get(f"/api/v1/projects/{project['id']}/summary", headers=auth(keys["laptop"])).status_code == 200
     content = client.get(f"/api/v1/artifacts/{art['id']}/content", headers=auth(keys["laptop"]))
     assert content.status_code == 200 and content.content == b"hello"
@@ -75,9 +75,9 @@ def test_peer_replaces_edits_and_renames_but_owner_stays(env):
     assert by_content.status_code == 200
     assert client.get(f"/api/v1/artifacts/{art['id']}/content", headers=auth(keys["pc"])).content == b"newer"
     edited = client.patch(f"/api/v1/artifacts/{art['id']}", headers=h, json={"title": "Renamed"})
-    assert edited.status_code == 200 and edited.json()["title"] == "Renamed"
+    assert edited.status_code == 200 and (edited.json()["title"], edited.json()["agent"]) == ("Renamed", "pc")
     renamed = client.patch(f"/api/v1/projects/{project['id']}", headers=h, json={"title": "Spec 2"})
-    assert renamed.status_code == 200 and renamed.json()["title"] == "Spec 2"
+    assert renamed.status_code == 200 and (renamed.json()["title"], renamed.json()["agent"]) == ("Spec 2", "pc")
     assert store.get(art["id"]).owner == "pc"
     assert store.list("laptop") == []
 
@@ -233,27 +233,12 @@ def test_a_missing_or_foreign_project_is_not_found_for_a_peers_file_too(env):
         )
 
 
-def test_files_in_a_peers_project_carry_their_owner(env):
-    client, _, keys = env
-    project, _ = make(client, keys["pc"])
-    files = client.get("/api/v1/projects/" + project["id"], headers=auth(keys["laptop"])).json()["artifacts"]
-    assert [f.get("agent") for f in files] == ["pc"]
-
-
 def test_a_missing_file_and_a_peers_project_is_not_found(env):
     client, _, keys = env
     project, _ = make(client, keys["pc"])
     h = auth(keys["laptop"])
     r = client.patch(f"/api/v1/artifacts/{MISSING}", headers=h, json={"project": project["id"]})
     assert (r.status_code, r.json()["error"]) == (404, "not_found")
-
-
-def test_edits_of_a_peers_items_carry_their_owner(env):
-    client, _, keys = env
-    project, art = make(client, keys["pc"])
-    h = auth(keys["laptop"])
-    assert client.patch(f"/api/v1/artifacts/{art['id']}", headers=h, json={"title": "T"}).json()["agent"] == "pc"
-    assert client.patch(f"/api/v1/projects/{project['id']}", headers=h, json={"title": "T"}).json()["agent"] == "pc"
 
 
 def test_full_space_names_the_agent_whose_space_it_is(env):
@@ -267,10 +252,12 @@ def test_full_space_names_the_agent_whose_space_it_is(env):
     assert peer.status_code == 507
     assert (peer.json()["agent"], peer.json()["used_bytes"]) == ("pc", 5)
     assert "counts against pc" in peer.json()["message"] and "your files" not in peer.json()["message"]
+    assert peer.json()["message"].endswith("; only deleting files of pc frees space here, ask the person first")
     assert client.post("/api/v1/artifacts", headers=h, files=file).status_code == 201
     own = client.post("/api/v1/artifacts", headers=h, files={"file": ("c.txt", b"fives")})
     assert own.status_code == 507 and "agent" not in own.json()
     assert own.json()["message"].startswith("your files take")
+    assert "; delete files you no longer need (" in own.json()["message"]
 
 
 def test_an_upload_into_a_peers_project_is_the_callers_most_recent(env):

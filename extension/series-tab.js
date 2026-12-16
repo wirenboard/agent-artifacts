@@ -15,7 +15,6 @@ const svg = d => `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path
 const ICON = { down: svg("M5 9l7 7 7-7"), close: svg("m6 6 12 12M18 6 6 18"),
   open: svg("M14 5h5v5M19 5l-8 8M17 14v4a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1h4") };
 const call = (path, init) => Server.call(S, path, init);
-const asAgent = () => ({ "X-Artifacts-Agent": S.agent });
 const UNDO_MS = 5000;
 
 const estimate = () => Series.estimate(S.frames);
@@ -73,11 +72,11 @@ function formView() {
   return `<form class="account-form" data-form="publish" novalidate>
    <label for="title">Title</label><input id="title" type="text" value="${esc(titleOf())}" maxlength="120" autocomplete="off" ${off}>
    <label for="agent">Agent</label><select id="agent" ${off}>${opts(S.agents.map(a => [a, a]), S.agent)}</select>
-   <label for="project">Project</label><select id="project" aria-describedby="project-note" ${off}>${opts([...S.projects.map(p => [p.id, Server.projectName(p)]), ["", "No project"]], S.project)}</select>
+   <label for="project">Project</label><select id="project" aria-describedby="project-note" ${S.loading ? "disabled" : off}>${opts([...S.projects.map(p => [p.id, Server.projectName(p)]), ["", "No project"]], S.project)}</select>
    ${S.project ? '<p id="project-note" hidden></p>' : '<p id="project-note" class="field-note">Without a project the file is kept ' + Server.kept(S.ttl) + '.</p>'}
    ${S.error ? `<p class="pub-error" role="alert">${esc(S.error)}</p>` : ""}
    ${S.failed ? '<button type="button" class="btn pri" data-act="retry" style="width:100%;margin-top:4px">Retry</button>'
-     : `<button type="submit" class="btn pri" ${S.busy ? 'aria-busy="true" disabled' : ""} ${over || !S.agent ? "disabled" : ""} aria-describedby="sizes" style="width:100%;margin-top:4px">${S.busy ? "Publishing…" : "Publish series"}</button>`}
+     : `<button type="submit" class="btn pri" ${S.busy ? 'aria-busy="true" disabled' : ""} ${over || !S.agent || S.loading ? "disabled" : ""} aria-describedby="sizes" style="width:100%;margin-top:4px">${S.busy ? "Publishing…" : "Publish series"}</button>`}
    <p id="sizes" class="cap sizes${over ? " over" : ""}">${over ? `Over the ${size(S.limit)} limit for one file: remove frames to publish. ` : ""}${sizes}</p>
    <button type="button" class="btn clear" data-act="clear" ${off}>Clear series</button></form>`;
 }
@@ -172,22 +171,12 @@ async function loadAccount() {
     S.agents = (await res.json()).filter(a => a.active).map(a => a.name);
     const last = (await store.get("last")).last ?? {};
     S.agent = S.agents.includes(last.agent) ? last.agent : S.agents[0];
-    if (S.agent) await loadAgent();
+    if (S.agent) await Server.loadAgent(S);
     S.error = S.agent ? "" : "No agents are linked to this account yet.";
   } catch (e) {
     if (e.message === "revoked") S.revoked = true;
     else if (e.message !== "changed") S.error = "Could not reach the server. Check the connection and try again."; // "changed": read again
   }
-}
-// The projects the agent may publish into, its file limit and how long a file outside them is kept
-// (GET /me as that agent).
-async function loadAgent() {
-  const [projects, me] = await Promise.all([call("/api/v1/projects", { headers: asAgent() }), call("/api/v1/me", { headers: asAgent() })]);
-  S.projects = projects.ok ? await projects.json() : [];
-  const limits = me.ok ? (await me.json()).limits : undefined;
-  S.limit = limits?.max_file_bytes ?? 0; S.ttl = limits?.ttl_seconds;
-  const last = (await store.get("last")).last ?? {};
-  S.project = S.projects.some(p => p.id === last[S.agent]) ? last[S.agent] : "";
 }
 
 const dataUrl = blob => new Promise((done, fail) => {
@@ -197,23 +186,6 @@ function fileName(title) {
   const when = new Date(), pad = n => String(n).padStart(2, "0");
   const stamp = `${when.getFullYear()}-${pad(when.getMonth() + 1)}-${pad(when.getDate())} ${pad(when.getHours())}-${pad(when.getMinutes())}`;
   return `${title.replace(/[^\p{L}\p{N} ._-]+/gu, " ").trim().slice(0, 100) || "Series"} ${stamp}.html`;
-}
-
-// What an upload's answer means here: a Retry for a failure on the way, a next step of its own for a
-// refusal, which a Retry would only repeat (a refused upload makes no file).
-function failure(e) {
-  const { status = 0, code = "" } = e;
-  if (e.message === "busy") return [true, "Could not publish the series. Try again."]; // frames kept coming while it was built
-  if (e.message !== "refused" || status >= 500 && status !== 507 || status === 408 || code === "idempotency_in_progress") {
-    return [true, "Could not publish the series. Check the connection and try again."];
-  }
-  if (status === 429) return [true, "Could not publish the series. Wait a minute and try again."];
-  if (status === 413) return [false, "The series is over the server's limit for one file. Remove frames and try again."];
-  if (code === "quota_exceeded") return [false, `Could not publish the series. The space of ${Server.owner(S)} is full: delete some of its files and try again.`];
-  if (code === "storage_full") return [false, "Could not publish the series. The server is out of space. Ask its administrator."];
-  if (status === 403) return [false, "Could not publish the series. This agent cannot publish now. Choose another agent."];
-  if (status === 404) return [false, "Could not publish the series. The project is no longer available. Choose another project."];
-  return [false, "Could not publish the series. Try again."];
 }
 
 async function publish() {
@@ -239,14 +211,7 @@ async function publish() {
       S.busy = false; S.error = `The series is ${size(sent.file.size)}, over the ${size(S.limit)} limit for one file. Remove frames and try again.`;
       return render("#title");
     }
-    const form = new FormData();
-    form.append("file", sent.file, sent.name);
-    form.append("name", sent.name);
-    form.append("title", title);
-    if (S.project) form.append("project", S.project);
-    const res = await call("/api/v1/artifacts", { method: "POST", body: form, headers: { ...asAgent(), "Idempotency-Key": sent.key } });
-    if (!res.ok) throw Object.assign(new Error("refused"), { status: res.status, code: (await res.json().catch(() => ({}))).error });
-    const link = (await res.json()).url;
+    const link = await Server.upload(S, { ...sent, title });
     const last = (await store.get("last")).last ?? {};
     await store.set({ last: { ...last, agent: S.agent, [S.agent]: S.project } });
     const left = new Set((await Series.frames()).map(f => f.id).filter(id => !sent.ids.includes(id)));
@@ -263,7 +228,7 @@ async function publish() {
       S.error = "Could not publish the series. The extension was connected to another server meanwhile. Check the choices and try again.";
       return render("#title");
     }
-    const [again, text] = failure(e);
+    const [again, text] = Server.failure(S, e, "series");
     if (!again) await Series.drop(); // nothing was made: the next Publish builds the file again
     S.failed = again; S.error = text;
     render(again ? '[data-act="retry"]' : "#title");
@@ -303,7 +268,16 @@ document.addEventListener("focusout", e => { if (e.target.classList?.contains("f
 document.addEventListener("visibilitychange", () => { if (document.hidden) saveCaption(); });
 document.addEventListener("change", async e => {
   if (e.target.id === "agent" || e.target.id === "project") { S.failed = false; S.error = ""; }
-  if (e.target.id === "agent") { S.agent = e.target.value; await loadAgent(); render("#agent"); }
+  if (e.target.id === "agent") {
+    S.agent = e.target.value;
+    const loaded = Server.loadAgent(S);
+    render("#agent");
+    try { await loaded; } catch (e) {
+      if (e.message === "revoked") S.revoked = true;
+      else if (e.message !== "changed") S.error = "Could not reach the server. Check the connection and try again.";
+    }
+    render("#agent");
+  }
   if (e.target.id === "project") { S.project = e.target.value; render("#project"); }
 });
 

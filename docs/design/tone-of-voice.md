@@ -193,10 +193,10 @@ What happened, then what to do; a full stop after each sentence.
 | New file did not load after a terminal refusal | Could not load the new file. Try again. |
 | Temporary failure opening an update | Continue showing the file while the viewer retries silently. |
 | Copy failed | Could not copy: select the link above and copy it. |
-| Series not published | Could not publish the series. Check the connection and try again. + Retry (also for a 5xx); Could not publish the series. Wait a minute and try again. + Retry (429) |
-| Series refused | Could not publish the series. + The space of AGENT (the project's agent) is full: delete some of its files and try again. / The server is out of space. Ask its administrator. / This agent cannot publish now. Choose another agent. / The project is no longer available. Choose another project. / Try again. (no Retry) |
+| Screenshot or series not published | Could not publish the series (the screenshot). Check the connection and try again. + Retry (also for a 5xx); Could not publish the series. Wait a minute and try again. + Retry (429) |
+| Screenshot or series refused | Could not publish the series (the screenshot). + The space of AGENT (the project's agent) is full: delete some of its files and try again. / The server is out of space. Ask its administrator. / This agent cannot publish now. Choose another agent. / The project is no longer available. Choose another project. / Try again. (no Retry) |
 | Series moved to another server meanwhile | Could not publish the series. The extension was connected to another server meanwhile. Check the choices and try again. |
-| Series over the file limit | Over the 25.0 MB limit for one file: remove frames to publish. (the size line); The series is 26.1 MB, over the 25.0 MB limit for one file. Remove frames and try again. (the file once built); The series is over the server's limit for one file. Remove frames and try again. (413) |
+| Series over the file limit | Over the 25.0 MB limit for one file: remove frames to publish. (the size line); The series is 26.1 MB, over the 25.0 MB limit for one file. Remove frames and try again. (the file once built); The series is over the server's limit for one file. Remove frames and try again. (413; for a screenshot only the first sentence) |
 | Undo over 100 frames | A series holds at most 100 frames: 1 frame not brought back. |
 | Series frame not taken | A series holds at most 100 frames. / Could not capture this page. Open a normal web page and try again. |
 | Expired link (page) | This link has expired or never existed. |

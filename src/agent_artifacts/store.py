@@ -706,6 +706,10 @@ class _DrivePreflightMissing(Exception):
     """A previously live Drive artifact is no longer owned or live."""
 
 
+class NoSuchItem(Exception):
+    """A file or project that is missing or another account's."""
+
+
 class NoSuchProject(Exception):
     """A project field naming no project of the owner's."""
 
@@ -1043,12 +1047,12 @@ class Store:
             ).fetchall()
         return [agent] + [r[0] for r in rows]
 
-    def account_owner(self, agent: str, kind: str, item_id: str) -> str | None:
+    def account_owner(self, agent: str, kind: str, item_id: str) -> str:
         """Whose item ``item_id`` is, for ``agent`` acting on it: ``agent``
         itself, or the peer of the same account that owns it (``kind`` is
-        "artifact" or "project"). None for an unknown id and for another
-        account's; routes get it through ``api.item_owner``, which answers 404
-        then, because the calls below read ``owner=None`` as "no owner check".
+        "artifact" or "project"). Raises NoSuchItem for an unknown id and for
+        another account's, never None: the calls below read ``owner=None`` as
+        "no owner check". Routes get it through ``api.item_owner``.
         Agent-API routes pass the result as ``owner`` to every owner-checked
         call on that item; ``agent`` stays the caller (the Drive subject,
         idempotency keys, review requests, which are the caller's own)."""
@@ -1059,7 +1063,7 @@ class Store:
         with self._conn() as db:
             row = db.execute(sql, (item_id,)).fetchone()
         if row is None or (row[0] != agent and row[0] not in self.account_peers(agent)):
-            return None
+            raise NoSuchItem
         return row[0]
 
     def list_for_account(self, agent: str) -> list[Artifact]:

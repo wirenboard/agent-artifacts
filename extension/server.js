@@ -1,8 +1,8 @@
 // The server as the extension's account: the account key, refreshed once on a 401; a key that cannot
 // be refreshed is revoked. The popup and the series tab pass their state (server, key, refresh). Another
 // page may have changed what is saved meanwhile: a key saved since is used, a disconnection or another
-// server ends the call, and only the key this call sent is ever dropped. Below it, what both pages say
-// about a project, its owner and a file's lifetime.
+// server ends the call, and only the key this call sent is ever dropped. Below it, what both pages load and
+// say about the chosen agent, a project's owner and a file's lifetime.
 globalThis.Server = {
   async call(S, path, init = {}) {
     const store = (globalThis.browser ?? chrome).storage.local;
@@ -27,6 +27,30 @@ globalThis.Server = {
     return send();
   },
 
+  // For the chosen agent: the projects it may publish into, the one it used last, its file limit and how
+  // long a file outside projects is kept. Without the limits a file can still be published. An answer for
+  // an agent no longer chosen, a failure too, is dropped. After a failure no projects are left: the ones
+  // before are named as another agent sees them. While S.loading the form cannot be published.
+  async loadAgent(S) {
+    const { agent } = S;
+    S.loading = true;
+    const read = async (path, none) => {
+      const res = await Server.call(S, path, { headers: { "X-Artifacts-Agent": agent } });
+      return res.ok ? res.json() : none;
+    };
+    const found = { projects: [], project: "", limit: 0, ttl: undefined };
+    let failed;
+    try {
+      const [projects, { limits }] = await Promise.all([read("/api/v1/projects", []), read("/api/v1/me", {}).catch(() => ({}))]);
+      const last = (await (globalThis.browser ?? chrome).storage.local.get("last")).last ?? {};
+      Object.assign(found, { projects, project: projects.some(p => p.id === last[agent]) ? last[agent] : "",
+        limit: limits?.max_file_bytes ?? 0, ttl: limits?.ttl_seconds });
+    } catch (e) { failed = e; }
+    if (S.agent !== agent) return;
+    Object.assign(S, found, { loading: false });
+    if (failed) throw failed;
+  },
+
   // Agents of one account share their projects: the one that owns a project is named when it is not
   // the chosen agent, and a file published there is its file, in its space.
   projectName: p => p.agent ? `${p.title} · ${p.agent}` : p.title,
@@ -35,9 +59,41 @@ globalThis.Server = {
     const project = S.projects.find(p => p.id === S.project);
     return `${Server.owner(S)} · ${project ? project.title : "No project, kept " + Server.kept(S.ttl)}`;
   },
-  // The server's lifetime of a file outside projects, set in whole hours.
+  // The server's lifetime of a file outside projects, in whole hours, never more than it is.
   kept(seconds) {
-    const hours = Math.round(seconds / 3600);
+    const hours = Math.floor(seconds / 3600);
     return hours > 0 ? `${hours} ${hours === 1 ? "hour" : "hours"}` : "for a limited time";
+  },
+
+  // One upload as the chosen agent into the chosen project: the file's link, or an Error "refused" with
+  // the answer's status, code and, for another agent's full space, that agent.
+  async upload(S, { file, name, title, key }) {
+    const form = new FormData();
+    form.append("file", file, name);
+    form.append("name", name);
+    form.append("title", title);
+    if (S.project) form.append("project", S.project);
+    const headers = { "X-Artifacts-Agent": S.agent, "Idempotency-Key": key };
+    const res = await Server.call(S, "/api/v1/artifacts", { method: "POST", body: form, headers });
+    if (res.ok) return (await res.json()).url;
+    const { error, agent } = await res.json().catch(() => ({}));
+    throw Object.assign(new Error("refused"), { status: res.status, code: error, agent });
+  },
+
+  // What a failed upload of a "screenshot" or a "series" means: [whether Retry helps, the line]. A
+  // refusal, which a Retry would only repeat (it made no file), gets a next step of its own.
+  failure(S, e, what) {
+    const { status = 0, code = "", agent } = e, could = `Could not publish the ${what}. `;
+    if (e.message === "busy") return [true, could + "Try again."]; // a series: frames kept coming while it was built
+    if (e.message !== "refused" || status >= 500 && status !== 507 || status === 408 || code === "idempotency_in_progress") {
+      return [true, could + "Check the connection and try again."];
+    }
+    if (status === 429) return [true, could + "Wait a minute and try again."];
+    if (status === 413) return [false, `The ${what} is over the server's limit for one file.${what === "series" ? " Remove frames and try again." : ""}`];
+    if (code === "quota_exceeded") return [false, `${could}The space of ${agent ?? Server.owner(S)} is full: delete some of its files and try again.`];
+    if (code === "storage_full") return [false, could + "The server is out of space. Ask its administrator."];
+    if (status === 403) return [false, could + "This agent cannot publish now. Choose another agent."];
+    if (status === 404) return [false, could + "The project is no longer available. Choose another project."];
+    return [false, could + "Try again."];
   },
 };

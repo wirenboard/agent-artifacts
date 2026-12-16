@@ -10,7 +10,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 
-from .store import AgentInfo, Store
+from .store import AgentInfo, NoSuchItem, Store
 
 MAX_BODY_BYTES = 16 * 1024  # a JSON body, when json_body is strict
 
@@ -69,12 +69,11 @@ def require_agent(store: Store, request: Request) -> str:
 
 async def item_owner(store: Store, agent: str, kind: str, item_id: str) -> str:
     """Whose item it is, for an agent that may act on it: itself or a peer of its
-    account. Else 404, the same for a missing item and for another account's.
-    Never None, which the store reads as "no owner check"."""
-    owner = await run_in_threadpool(store.account_owner, agent, kind, item_id)
-    if owner is None:
-        raise ApiError(404, "not_found", f"no such {kind}")
-    return owner
+    account. Else 404, the same for a missing item and for another account's."""
+    try:
+        return await run_in_threadpool(store.account_owner, agent, kind, item_id)
+    except NoSuchItem:
+        raise ApiError(404, "not_found", f"no such {kind}") from None
 
 
 def require_admin(store: Store, request: Request) -> str:

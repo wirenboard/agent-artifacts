@@ -152,9 +152,13 @@ before signing out the last device.
 
 Disabling `AA_ACCOUNTS` hides the account pages but preserves the visibility
 and cleanup rules for pending deletions. Agents already linked to one account
-keep their access to each other's files; revoke an agent's key to end it. Do not run an older build that does
-not understand pending deletion markers against a database that still has
-any: it would expose those files again. Back up `meta.sqlite` and `files/`
+keep their access to each other's files. To end an agent's access, revoke its
+key under **Agent keys** before you disable accounts, or enable them again for
+it: without the account pages only `agent remove` ends it, and that deletes the
+agent's files and projects too.
+
+Do not run an older build that does not understand pending deletion markers
+against a database that still has any: it would expose those files again. Back up `meta.sqlite` and `files/`
 together and use a build that still honors these markers for a rollback.
 
 ### Storage mode at deployment
@@ -337,9 +341,12 @@ docker compose exec -T app python -m agent_artifacts.healthcheck
 ```
 
 Back up the database first: a new release migrates it on its first start
-(numbered versions, `PRAGMA user_version`), and an older release cannot use
-it afterwards. A newer database is left untouched and logged, but the old
-code's queries fail on it.
+(numbered versions, `PRAGMA user_version`), and an older release may not work
+with it afterwards. A newer database is left untouched and logged. The
+[changelog](../CHANGELOG.md) marks each such release with "The database moves
+to version N" and names the older releases that still serve it, if any. To go
+back to one of those, start the older image on the same database. For any
+other, restore the backup first; what was written since is lost.
 
 To roll back across the migration to version 2 (comments without
 `for_agent` and `read_at`) without losing what was written since, add the

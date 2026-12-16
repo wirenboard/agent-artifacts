@@ -223,8 +223,30 @@ async function tabOrder(p) {
       assert.deepEqual(await options(p), [`Product launch · ${claudeName}`, 'Product launch', 'No project'], 'agents of one account share its projects');
       assert.equal(await p.locator('#project-note').innerText(), `Without a project the file is kept ${kept}.`);
       await shoot(p, 'capture-no-project', label);
+      // Until the chosen agent's projects are here, nothing is published into the other one's.
+      const publishButton = p.getByRole('button', {name: 'Publish', exact: true});
+      let answer;
+      const held = new Promise(done => { answer = done; });
+      const hold = async route => { await held; await route.continue(); };
+      await ctx.route(at('/api/v1/projects'), hold);
       await p.locator('#agent').selectOption(claudeName);
+      assert(await publishButton.isDisabled() && await p.locator('#project').isDisabled(), 'the form waits for the projects');
+      answer();
       await p.waitForFunction(id => document.querySelector('#project')?.value === id, project);
+      assert(await publishButton.isEnabled() && await p.locator('#project').isEnabled());
+      await ctx.unroute(at('/api/v1/projects'), hold);
+      // No connection: the error, and it is gone once the popup reads the server again.
+      const offline = route => route.abort('failed');
+      await ctx.route(at('/api/v1/projects'), offline);
+      await p.locator('#agent').selectOption(codexName);
+      await p.locator('.pub-error').waitFor();
+      assert.equal(await p.locator('.pub-error').innerText(), 'Could not reach the server. Check the connection and try again.');
+      assert.deepEqual(await p.locator('#project option').allInnerTexts(), ['No project']);
+      await ctx.unroute(at('/api/v1/projects'), offline);
+      await p.getByRole('button', {name: 'Settings', exact: true}).click();
+      await p.locator('[data-go="capture"]').first().click();
+      await p.waitForFunction(id => document.querySelector('#project')?.value === id, project);
+      assert.equal(await p.locator('.pub-error').count(), 0);
       assert.deepEqual(await tabOrder(p), ['Settings', 'Visible area', 'Add to series', 'agent', 'project', 'title', 'Publish']);
 
       // Firefox, stubbed: without access to all sites Full page says it asks once, and a refusal keeps Visible area.
@@ -251,6 +273,16 @@ async function tabOrder(p) {
       });
       const before = (await files(claude)).length;
       assert.equal(await p.locator('#title').inputValue(), target.title, 'the title starts as the page title');
+      // A refusal a Retry would only repeat: its own next step, no Retry, and the next Publish is a new request.
+      const refuse = route => route.request().method() === 'POST'
+        ? route.fulfill({status: 507, json: {error: 'quota_exceeded', message: 'full', agent: codexName}}) : route.continue();
+      await ctx.route(at('/api/v1/artifacts'), refuse);
+      await p.getByRole('button', {name: 'Publish', exact: true}).click();
+      await p.locator('.pub-error').waitFor();
+      assert.equal(await p.locator('.pub-error').innerText(), `Could not publish the screenshot. The space of ${codexName} is full: delete some of its files and try again.`);
+      assert.equal(await p.getByRole('button', {name: 'Retry', exact: true}).count(), 0);
+      await shoot(p, 'publish-refused', label);
+      await ctx.unroute(at('/api/v1/artifacts'), refuse);
       await p.getByLabel('Title', {exact: true}).fill('Pricing – Acme');
       await p.getByRole('button', {name: 'Publish', exact: true}).focus();
       await p.keyboard.press('Enter');

@@ -202,6 +202,10 @@ const commentsModel = (state, { pending = new Set(), seen = {}, now = Date.now }
       return { id, title, items: list };
     }).filter((g) => g.items.length);
   }
+  // Whether the file, last replaced at `fileAt`, was replaced after the item
+  // was written. A draft does not say so itself.
+  const beforeReplace = (it, fileAt) => (it.c ? it.c.before_replace === true
+    : Date.parse(it.d.created_at) < Date.parse(fileAt));
   // The items in the list's order, for ‹ › on one item.
   const ordered = () => groups().flatMap((g) => g.items);
   // The items in an order kept from before (keys), so a decision made on
@@ -223,7 +227,7 @@ const commentsModel = (state, { pending = new Set(), seen = {}, now = Date.now }
   return {
     STAR, initial, liveDrafts, draftById, isComment, commentDrafts, actsOn, decisionOn, repliesOn, earlierAccept,
     reviewCount, othersReplies, markSeen, stateOf, items, itemOf, when, status,
-    acceptable, acceptAllShown, proposalCanApprove, groups, ordered, keptOrder, groupCounts,
+    acceptable, acceptAllShown, proposalCanApprove, groups, ordered, keptOrder, groupCounts, beforeReplace,
   };
 };
 
