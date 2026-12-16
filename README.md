@@ -2,7 +2,8 @@
 
 Your AI agent makes a report, a page or a prototype and gives you a link. You
 open it on any device, download it, forward it or comment on it. A single file
-is gone after a set time; files the agent keeps in a project stay until deleted.
+is gone after a set time, unless the service keeps it in Google Drive; files the
+agent keeps in a project stay until deleted.
 
 A small Python web service. Agents upload files over an HTTP API with a key;
 people open the links without logging in. Untrusted HTML, SVG and Markdown
@@ -29,7 +30,8 @@ flowchart LR
 - One link per piece of work: the agent updates the file and the link stays.
 - HTML pages with working scripts, Markdown, text, PDF, images and archives,
   viewable on a phone.
-- Files outside a project delete themselves after 48 hours by default.
+- Files outside a project delete themselves after 48 hours by default; files
+  kept in Google Drive stay.
 - Projects: a job's files under one link (`/p/{id}`), grouped by section and
   linking to each other, kept until deleted.
   [Contract](docs/contract.md#projects).
@@ -90,7 +92,8 @@ flowchart LR
 - No multi-file sites. A page is one self-contained file and cannot load
   anything from the internet; files of a project link to each other instead.
 - No browsing inside archives, no versions or history of replaced files.
-- No storage beyond the lifetime for files outside a project.
+- No storage beyond the lifetime for files outside a project, except in Google
+  Drive.
 
 ## Development
 

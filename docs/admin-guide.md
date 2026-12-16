@@ -92,7 +92,9 @@ new installation starts with.
 
 A new lifetime applies to new uploads and replaces. Files already stored keep
 their expiry, and files in a project have none: they stay until deleted, so
-the space limits, not the lifetime, bound them.
+the space limits, not the lifetime, bound them. None of these limits applies to
+files kept in Google Drive: they stay, and only the space of the Drive bounds
+them. The space in use that `stats` and `users` show leaves them out.
 
 ## Remove a person
 

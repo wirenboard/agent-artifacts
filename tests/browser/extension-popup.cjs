@@ -222,6 +222,7 @@ async function tabOrder(p) {
       await p.waitForFunction(() => document.querySelector('#project-note')?.textContent);
       assert.deepEqual(await options(p), [`Product launch · ${claudeName}`, 'Product launch', 'No project'], 'agents of one account share its projects');
       assert.equal(await p.locator('#project-note').innerText(), `Without a project the file is kept ${kept}.`);
+      assert.deepEqual(await p.evaluate(() => [null, undefined, 3600].map(s => Server.kept(s))), ['until deleted', 'for a limited time', '1 hour']);
       await shoot(p, 'capture-no-project', label);
       // Until the chosen agent's projects are here, nothing is published into the other one's.
       const publishButton = p.getByRole('button', {name: 'Publish', exact: true});

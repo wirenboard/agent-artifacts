@@ -3,6 +3,7 @@
 import io
 import sqlite3
 import threading
+import time
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 
@@ -102,6 +103,12 @@ def put(store, drive, content, artifact_id=None, **kwargs):
     )
 
 
+def expire(store, artifact_id, at):
+    """As a file put in Google Drive by 0.12.2 or older, which gave it a lifetime."""
+    with store._conn(write=True) as db:
+        db.execute("UPDATE artifacts SET expires_at = ? WHERE id = ?", (at, artifact_id))
+
+
 def read(store, drive, artifact_id):
     artifact, ref = store.get_drive(artifact_id, owner="alice")
     with drive.open_revision(ref) as chunks:
@@ -164,15 +171,66 @@ def test_project_rules_and_owner_rechecked(setup):
     assert read(store, drive, art.id)[1] == b"new"
 
 
-@pytest.mark.parametrize("ttl", [0, -10])
-def test_nonpositive_ttl_rejected_before_drive_write_but_project_allowed(setup, ttl):
-    store, drive, _ = setup
-    store.set_settings(ttl_seconds=ttl)
-    with pytest.raises(DriveArtifactError, match="immediately expire"):
-        put(store, drive, b"old")
-    assert drive.files == {} and store.drive_attempts() == []
+def test_drive_files_have_no_lifetime(setup):
+    store, drive, clock = setup
+    art = put(store, drive, b"old")
+    assert art.expires_at is None
+    store.set_settings(ttl_seconds=0)
+    clock[0] = 10_000_000
+    assert store.purge_expired() == 0
+    assert put(store, drive, b"new", art.id).expires_at is None
+    assert read(store, drive, art.id)[1] == b"new"
     project = store.add_project("alice", "Project")
-    assert put(store, drive, b"new", project=project.id).project == project.id
+    assert store.edit(art.id, owner="alice", changes={"project": project.id}).expires_at is None
+    assert store.edit(art.id, owner="alice", changes={"project": None}).expires_at is None
+
+
+def test_drive_files_take_no_space_on_the_server(setup):
+    store, drive, _ = setup
+    store.set_settings(max_total_bytes=150)
+    put(store, drive, b"x" * 500)
+    art = put(store, drive, b"y" * 500)
+    assert put(store, drive, b"z" * 600, art.id).size == 600
+    info = store.agent_info("alice")
+    assert (info.files, info.used_bytes) == (2, 0)
+    upload = {"owner": "alice", "name": "disk.txt", "kind": "txt"}
+    store.put(io.BytesIO(b"d" * 100), size=100, **upload)  # the whole quota of alice, on disk
+    info = store.agent_info("alice")
+    assert (info.files, info.used_bytes) == (3, 100)
+    with pytest.raises(QuotaExceeded) as full:
+        store.put(io.BytesIO(b"d"), size=1, **upload)
+    assert full.value.used == 100
+    store.add_agent("bob")
+    with pytest.raises(StorageFull):
+        store.put(io.BytesIO(b"d" * 60), size=60, **upload | {"owner": "bob"})
+    assert put(store, drive, b"more").expires_at is None
+
+
+def test_start_drops_the_lifetimes_an_older_release_gave_and_leaves_expired_files_gone(tmp_path):
+    now = time.time()
+    store = Store(tmp_path, max_total_bytes=1000)
+    store.add_agent("alice")
+    drive = FakeDrive()
+    live, expired = put(store, drive, b"live"), put(store, drive, b"gone")
+    disk = store.put(io.BytesIO(b"disk"), owner="alice", name="d.txt", kind="txt", size=4)
+    expire(store, live.id, now + 3600)
+    expire(store, expired.id, now - 1)
+    store = Store(tmp_path, max_total_bytes=1000)
+    assert store.get(live.id).expires_at is None
+    assert store.get(expired.id) is None
+    assert store.get(disk.id).expires_at == disk.expires_at
+
+
+def test_start_leaves_drive_lifetimes_in_a_newer_database(tmp_path):
+    store = Store(tmp_path, max_total_bytes=1000)
+    store.add_agent("alice")
+    art = put(store, FakeDrive(), b"live")
+    at = time.time() + 3600
+    expire(store, art.id, at)
+    with sqlite3.connect(tmp_path / "meta.sqlite") as db:
+        version = db.execute("PRAGMA user_version").fetchone()[0]
+        db.execute(f"PRAGMA user_version = {version + 1}")
+    assert Store(tmp_path, max_total_bytes=1000).get(art.id).expires_at == at
 
 
 def test_failed_version_insert_rolls_back_publication_and_keeps_attempt(setup):
@@ -231,14 +289,6 @@ def test_version_backfill_migrates_existing_drive_reference_and_is_stable(setup)
     assert reopened_again.get_drive_version(art.id, version) == (snapshot, ref)
 
 
-def test_initial_quota_failure_creates_no_remote_file(setup):
-    store, drive, _ = setup
-    with pytest.raises(QuotaExceeded):
-        put(store, drive, b"x" * 101)
-    assert store.list("alice") == []
-    assert drive.files == {}
-
-
 @pytest.mark.parametrize(
     ("kwargs", "error"),
     [
@@ -263,26 +313,20 @@ def test_initial_project_file_limit_has_no_remote_mutation(setup, monkeypatch):
     assert drive.files == {"file1": [b"old"]}
 
 
-def test_initial_missing_owner_total_capacity_and_replace_quota(setup):
+def test_initial_missing_owner_has_no_remote_mutation(setup):
     store, drive, _ = setup
     with pytest.raises(sqlite3.IntegrityError):
         store.put_drive(drive, io.BytesIO(b"x"), owner="absent", name="x", kind="txt", size=1)
-    store.set_settings(max_total_bytes=2)
-    with pytest.raises(StorageFull):
-        put(store, drive, b"abc")
     assert drive.files == {}
-    store.set_settings(max_total_bytes=1000)
-    art = put(store, drive, b"old")
-    with pytest.raises(QuotaExceeded):
-        put(store, drive, b"x" * 101, art.id)
-    assert drive.files == {"file1": [b"old"]}
 
 
-@pytest.mark.parametrize("change", ["expiry", "owner", "reference", "quota"])
+@pytest.mark.parametrize("change", ["expiry", "owner", "reference", "project"])
 def test_changes_during_spooling_cause_no_remote_mutation(setup, change):
     store, drive, clock = setup
     art = put(store, drive, b"old")
+    expire(store, art.id, 110)
     store.add_agent("bob")
+    project = store.add_project("alice", "Project")
 
     class ChangingSource(io.BytesIO):
         def read(self, size=-1):
@@ -298,55 +342,73 @@ def test_changes_during_spooling_cause_no_remote_mutation(setup, change):
                         (art.id,),
                     )
             else:
-                store.set_settings(user_quota_bytes=2)
+                store.delete_project(project.id, owner="alice")
             return super().read(size)
 
     def call():
         return store.put_drive(
-            drive, ChangingSource(b"new"), owner="alice", name="a.txt", kind="txt", size=3, artifact_id=art.id
+            drive,
+            ChangingSource(b"new"),
+            owner="alice",
+            name="a.txt",
+            kind="txt",
+            size=3,
+            artifact_id=art.id,
+            project=project.id,
         )
 
     if change in ("expiry", "owner"):
         assert call() is None
     else:
-        with pytest.raises(DriveConflict if change == "reference" else QuotaExceeded):
+        with pytest.raises(DriveConflict if change == "reference" else NoSuchProject):
             call()
     assert drive.files == {"file1": [b"old"]}
 
 
-@pytest.mark.parametrize("change", ["owner", "quota"])
+@pytest.mark.parametrize("change", ["owner", "project"])
 def test_create_changes_during_spooling_create_no_remote_file(setup, change):
     store, drive, _ = setup
+    project = store.add_project("alice", "Project")
 
     class ChangingSource(io.BytesIO):
         def read(self, size=-1):
             if change == "owner":
                 assert store.remove_agent("alice")
             else:
-                store.set_settings(user_quota_bytes=2)
+                store.delete_project(project.id, owner="alice")
             return super().read(size)
 
-    with pytest.raises(sqlite3.IntegrityError if change == "owner" else QuotaExceeded):
-        store.put_drive(drive, ChangingSource(b"new"), owner="alice", name="a", kind="txt", size=3)
+    with pytest.raises(sqlite3.IntegrityError if change == "owner" else NoSuchProject):
+        store.put_drive(
+            drive,
+            ChangingSource(b"new"),
+            owner="alice",
+            name="a",
+            kind="txt",
+            size=3,
+            project=project.id,
+        )
     assert drive.files == {}
 
 
-def test_creation_quota_race_after_send_does_not_publish(setup):
+def test_creation_race_after_send_does_not_publish(setup):
     store, drive, _ = setup
-    drive.after_send = lambda: store.set_settings(user_quota_bytes=2)
-    with pytest.raises(QuotaExceeded):
-        put(store, drive, b"new")
+    project = store.add_project("alice", "Project")
+    drive.after_send = lambda: store.delete_project(project.id, owner="alice")
+    with pytest.raises(NoSuchProject):
+        put(store, drive, b"new", project=project.id)
     assert store.list("alice") == []
     assert drive.files == {"file1": [b"new"]}
 
 
-def test_final_quota_failure_keeps_old_published_revision(setup):
+def test_final_failure_keeps_old_published_revision(setup):
     store, drive, _ = setup
     art = put(store, drive, b"old")
     old = store.get_drive(art.id)
-    drive.after_send = lambda: store.set_settings(user_quota_bytes=2)
-    with pytest.raises(QuotaExceeded):
-        put(store, drive, b"new", art.id)
+    project = store.add_project("alice", "Project")
+    drive.after_send = lambda: store.delete_project(project.id, owner="alice")
+    with pytest.raises(NoSuchProject):
+        put(store, drive, b"new", art.id, project=project.id)
     assert store.get_drive(art.id) == old
     assert read(store, drive, art.id)[1] == b"old"
     assert drive.files[old[1].file_id][-1] == b"new"
@@ -446,9 +508,10 @@ def test_attempt_inspection_missing_marker_and_access_denial(setup):
 def test_known_unpublished_revision_remains_durable(setup):
     store, drive, _ = setup
     art = put(store, drive, b"old")
-    drive.after_send = lambda: store.set_settings(user_quota_bytes=2)
-    with pytest.raises(QuotaExceeded):
-        put(store, drive, b"new", art.id)
+    project = store.add_project("alice", "Project")
+    drive.after_send = lambda: store.delete_project(project.id, owner="alice")
+    with pytest.raises(NoSuchProject):
+        put(store, drive, b"new", art.id, project=project.id)
     [attempt] = store.drive_attempts()
     assert (attempt.previous_revision, attempt.returned_revision) == ("1", "2")
     assert store.inspect_drive_attempt(drive, attempt).status == "observed"
@@ -495,6 +558,7 @@ def test_concurrent_replace_detected_without_sqlite_lock_during_remote_call(setu
 def test_expiry_during_upload_is_not_republished_or_purged(setup):
     store, drive, clock = setup
     art = put(store, drive, b"old")
+    expire(store, art.id, 110)
     drive.entered, drive.resume = threading.Event(), threading.Event()
     with ThreadPoolExecutor(max_workers=1) as executor:
         future = executor.submit(put, store, drive, b"blocked", art.id)

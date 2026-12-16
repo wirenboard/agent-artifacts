@@ -138,7 +138,7 @@ cross-account checks; real multi-account verification is still required.
 ## Offline checks
 
 - `tests/test_account_drive_compat.py`: upgrade with pending disk deletion,
-  quota across providers, protected version URLs and refusal to hard-delete
+  a disk quota that does not stop Drive uploads, protected version URLs and refusal to hard-delete
   Drive-backed items before archive-aware closure.
 - `tests/test_drive_web.py`: legacy disk replacement, exact Drive revision
   delivery and provider failures.

@@ -120,3 +120,10 @@ test('a failure says what to do next, and offers Retry only where it can help', 
   assert.deepEqual([...Server.failure(state(), new TypeError('Failed to fetch'), 'screenshot')], [true, could + 'Check the connection and try again.']);
   assert.deepEqual([...Server.failure(state(), new Error('busy'), 'series')], [true, 'Could not publish the series. Try again.']);
 });
+
+test('without a lifetime on the server a file is kept until deleted', async () => {
+  const { Server } = load({ '/api/v1/projects': [200, []], '/api/v1/me': [200, { limits: { max_file_bytes: 10, ttl_seconds: null } }] });
+  const S = state();
+  await Server.loadAgent(S);
+  assert.equal(Server.published(S), 'laptop · No project, kept until deleted');
+});

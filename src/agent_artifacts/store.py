@@ -434,6 +434,15 @@ def _repair_comment_seq(db: sqlite3.Connection) -> None:
     )
 
 
+def _drop_drive_lifetimes(db: sqlite3.Connection) -> None:
+    """Files in Google Drive have no lifetime; 0.12.2 and older gave them one,
+    also after a rollback. Those whose lifetime has ended stay gone."""
+    db.execute(
+        "UPDATE artifacts SET expires_at = NULL WHERE expires_at > ? AND id IN (SELECT artifact_id FROM drive_refs)",
+        (time.time(),),
+    )
+
+
 # _MIGRATIONS[i] takes a database from version i (PRAGMA user_version) to
 # i + 1. Append only: each runs once, in one transaction with its version bump,
 # so a start cut short leaves a version the next start goes on from.
@@ -485,6 +494,8 @@ def _migrate(db: sqlite3.Connection) -> None:
                     )
                 else:
                     _repair_comment_seq(db)
+                    if version >= 9:  # the version that brought drive_refs
+                        _drop_drive_lifetimes(db)
                 db.execute("COMMIT")
                 return
             # Already at version 1 without the number: only stamped, so its
@@ -510,7 +521,7 @@ class Artifact:
     kind: str
     size: int
     created_at: float
-    expires_at: float | None  # None: in a project, kept until deleted
+    expires_at: float | None  # None: in a project or in Google Drive, kept until deleted
     comments: int = 0
     open_comments: int = 0
     updated_at: float = 0.0  # the last upload: replaced, else created
@@ -878,14 +889,16 @@ class Store:
         return bool(row and row[0])
 
     def agent_infos(self, name: str | None = None) -> list[AgentInfo]:
-        """Every agent with its space in use, or only ``name``."""
+        """Every agent with its space in use, or only ``name``. Files in Google
+        Drive are counted as files, but take no space here."""
         with self._conn() as db:
             rows = db.execute(
                 "SELECT a.name, a.admin, a.quota_bytes, a.last_upload_at, "
-                "COALESCE(SUM(f.size), 0), COUNT(f.id) FROM agents a "
+                "COALESCE(SUM(f.size) FILTER (WHERE d.artifact_id IS NULL), 0), COUNT(f.id) FROM agents a "
                 "LEFT JOIN artifacts f ON f.owner = a.name "
                 "AND (f.expires_at IS NULL OR f.expires_at > :now OR EXISTS "
-                "(SELECT 1 FROM account_deletions d WHERE d.artifact_id = f.id)) "
+                "(SELECT 1 FROM account_deletions x WHERE x.artifact_id = f.id)) "
+                "LEFT JOIN drive_refs d ON d.artifact_id = f.id "
                 "WHERE :name IS NULL OR a.name = :name GROUP BY a.name ORDER BY a.name",
                 {"now": self.clock(), "name": name},
             ).fetchall()
@@ -1352,12 +1365,10 @@ class Store:
             elif db.execute("SELECT 1 FROM agents WHERE name = ?", (owner,)).fetchone() is None:
                 raise sqlite3.IntegrityError("FOREIGN KEY constraint failed")
             placed = self._validate_put(
-                db, new_id, owner, size, project, section, replacing=expected is not None, now=now
+                db, new_id, owner, size, project, section, replacing=expected is not None, now=now, in_drive=True
             )
             if placed is None:
                 raise _DrivePreflightMissing
-            if placed[0] is None and self.settings(db)["ttl_seconds"] <= 0:
-                raise DriveArtifactError("Drive artifact would immediately expire")
             if old_artifact is not None:
                 managed = db.execute("SELECT preferred FROM drive_names WHERE artifact_id = ?", (new_id,)).fetchone()
                 if managed and (
@@ -1446,6 +1457,7 @@ class Store:
                 replacing=expected is not None,
                 uploaded_by=uploaded_by,
                 now=now,
+                in_drive=True,
             )
             if artifact is None:
                 return None
@@ -1481,6 +1493,7 @@ class Store:
         replacing: bool,
         uploaded_by: str | None,
         now: float,
+        in_drive: bool = False,
         allow_expired: bool = False,
     ) -> Artifact | None:
         placed = self._validate_put(
@@ -1492,11 +1505,11 @@ class Store:
             section,
             replacing=replacing,
             now=now,
+            in_drive=in_drive,
         )
         if placed is None:
             return None
-        ttl = self.settings(db)["ttl_seconds"]
-        expires = None if placed[0] is not None else now + ttl
+        expires = None if placed[0] is not None or in_drive else now + self.settings(db)["ttl_seconds"]
         if not replacing:
             db.execute(
                 "INSERT INTO artifacts (id, owner, name, title, kind, size, created_at, "
@@ -1533,27 +1546,31 @@ class Store:
         *,
         replacing: bool,
         now: float,
+        in_drive: bool,
     ) -> tuple[str | None, str | None, float | None] | None:
         """Apply the common quota, liveness and placement rules without writing."""
         live = "(expires_at IS NULL OR expires_at > ?)"
-        # Pending disk bytes still occupy quota, even after their old TTL.
-        retained = "(" + live + " OR id IN (SELECT artifact_id FROM account_deletions))"  # noqa: S608 (constant SQL; values are parameters)
-        settings = self.settings(db)
-        quota = self._quota_for(owner, db)
-        if quota is not None:
-            own = db.execute(
-                f"SELECT COALESCE(SUM(size), 0) FROM artifacts "  # noqa: S608
-                f"WHERE owner = ? AND id != ? AND {retained}",
-                (owner, new_id, now),
+        if not in_drive:  # the quota and the total limit bound this server's disk only
+            # Pending disk bytes still occupy quota, even after their old TTL.
+            retained = (
+                f"({live} OR id IN (SELECT artifact_id FROM account_deletions)) "  # noqa: S608 (constant SQL; values are parameters)
+                "AND id NOT IN (SELECT artifact_id FROM drive_refs)"
+            )
+            quota = self._quota_for(owner, db)
+            if quota is not None:
+                own = db.execute(
+                    f"SELECT COALESCE(SUM(size), 0) FROM artifacts "  # noqa: S608
+                    f"WHERE owner = ? AND id != ? AND {retained}",
+                    (owner, new_id, now),
+                ).fetchone()[0]
+                if own + size > quota:
+                    raise QuotaExceeded(own, quota)
+            used = db.execute(
+                f"SELECT COALESCE(SUM(size), 0) FROM artifacts WHERE id != ? AND {retained}",  # noqa: S608
+                (new_id, now),
             ).fetchone()[0]
-            if own + size > quota:
-                raise QuotaExceeded(own, quota)
-        used = db.execute(
-            f"SELECT COALESCE(SUM(size), 0) FROM artifacts WHERE id != ? AND {retained}",  # noqa: S608
-            (new_id, now),
-        ).fetchone()[0]
-        if used + size > settings["max_total_bytes"]:
-            raise StorageFull
+            if used + size > self.settings(db)["max_total_bytes"]:
+                raise StorageFull
         old = (None, None, None)
         if replacing:
             old = db.execute(
@@ -1600,8 +1617,9 @@ class Store:
             expires = row[3]
             if placed[0] is not None:
                 expires = None
-            elif row[0] is not None:  # taken out: a new lifetime from now
-                expires = now + self.settings(db)["ttl_seconds"]
+            elif row[0] is not None:  # taken out: a new lifetime from now, none in Google Drive
+                in_drive = db.execute("SELECT 1 FROM drive_refs WHERE artifact_id = ?", (artifact_id,)).fetchone()
+                expires = None if in_drive else now + self.settings(db)["ttl_seconds"]
             db.execute(
                 "UPDATE artifacts SET title = COALESCE(?, title), expires_at = ?, project = ?, "
                 "section = ?, added_at = ? WHERE id = ?",

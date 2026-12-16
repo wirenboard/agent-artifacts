@@ -1020,6 +1020,21 @@ def test_cli_says_when_nothing_watches_or_work_waits(server, monkeypatch):
     assert json.loads(out) == {"event": "timeout"} and "start it again" in err
 
 
+def test_watch_hint_leaves_another_agents_comments_alone(server, monkeypatch, capsys):
+    url, store, home = server
+    mod = _load_cli(monkeypatch, url, store.add_agent("alice"), lambda _: None)
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.delenv("XDG_STATE_HOME", raising=False)
+    monkeypatch.syspath_prepend(str(CLI.parent))
+    link = f"{url}/a/{'a' * 22}"
+    answer = {"id": "a" * 22, "url": link, "project": "p" * 22}
+    client = mod.Client(url, "k")
+    mod._watch_hint(client, json.dumps(answer))
+    assert f"`wait {url}/p/{'p' * 22} --take`" in capsys.readouterr().err
+    mod._watch_hint(client, json.dumps(answer | {"agent": "peer"}))
+    assert f"`wait {link}` in the background" in capsys.readouterr().err
+
+
 def test_watch_hints_never_break_a_command(server, monkeypatch, capsys):
     url, store, home = server
     key = store.add_agent("alice")

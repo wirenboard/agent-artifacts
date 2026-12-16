@@ -6,6 +6,7 @@ import pytest
 from test_drive_moves import transport
 from test_drive_project_rename import folder_transport
 from test_drive_rename import rename_transport
+from test_drive_store import expire
 from test_drive_web import upload
 from test_review_submissions import browser, submission
 from test_workspace_review_routes import endpoint
@@ -28,11 +29,11 @@ def test_peer_moves_a_drive_file_and_finishes_an_expired_move(report_env, monkey
     client, store, _, keys, _, first, _ = report_env
     peer = peer_of(store)
     item = upload(client, keys["author"], "loose.txt", b"unfiled").json()
-    artifact, revision = store.get_drive(item["id"], owner="author")
+    _, revision = store.get_drive(item["id"], owner="author")
     actions = transport(report_env, monkeypatch, lose=(revision.file_id,))
     href, change = "/api/v1/artifacts/" + item["id"], {"project": first["project"]}
     assert client.patch(href, headers=peer, json=change).status_code == 503
-    store.clock = lambda: artifact.expires_at + 1
+    expire(store, item["id"], store.clock() - 1)
     done = client.patch(href, headers=peer, json=change)
     assert done.status_code == 200 and done.json()["project"] == first["project"]
     assert actions == [revision.file_id] and store.get(item["id"]).owner == "author"

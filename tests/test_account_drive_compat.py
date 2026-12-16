@@ -36,18 +36,27 @@ def workspace(tmp_path, monkeypatch):
         yield browser, store, drive, agent, now
 
 
-def test_disk_undo_keeps_quota_for_new_drive_uploads(workspace):
+def test_disk_undo_keeps_its_space_but_does_not_stop_drive_uploads(workspace):
     browser, store, drive, agent, now = workspace
     old = put(store, size=9)
     deleted = browser.post("/account/delete", headers={"Origin": MAIN}, data={"kind": "file", "target": old.id})
     assert deleted.status_code == 200 and deleted.url.fragment.startswith("account-undo-")
     now[0] += 15  # after the file's old TTL but before the Undo deadline
     assert browser.get(f"/a/{old.id}/download").status_code == 404
-    failed = upload(browser, agent, "new.txt", b"two")
-    assert failed.status_code == 507 and drive.generated == 0 and store.storage.exists(old.id)
+    assert store.storage.exists(old.id) and store.agent_info("owner").used_bytes == 9
+    made = upload(browser, agent, "new.txt", b"more than the total limit")
+    assert made.status_code == 201 and made.json()["expires_at"] is None
+    assert "kept until deleted" in browser.get(urlsplit(made.json()["url"]).path).text
     now[0] += 60
     assert store.purge_expired() == 1 and not store.storage.exists(old.id)
-    assert upload(browser, agent, "new.txt", b"two").status_code == 201
+    assert store.agent_info("owner").used_bytes == 0
+
+
+def test_me_says_that_drive_uploads_have_no_lifetime_and_no_quota(workspace):
+    browser, store, _, agent, _ = workspace
+    store.set_settings(user_quota_bytes=1000)
+    me = browser.get("/api/v1/me", headers=agent).json()
+    assert me["limits"]["ttl_seconds"] is None and me["quota_bytes"] is None
 
 
 def test_cabinet_does_not_delete_drive_without_archive_policy(workspace):

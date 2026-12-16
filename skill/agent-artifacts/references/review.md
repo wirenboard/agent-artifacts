@@ -55,9 +55,11 @@ A project-wide event never authorizes claiming additional files.
 
 **Watcher with `--take`.** Use it when you do all the review work on the
 watched file or project, the usual case for your own artifacts; otherwise
-watch without `--take` and claim as above. It claims as it reports: a
-`waiting` event lists in `taken` every thread of that file it moved to
-`working` (per file in a project event). Skip step 2 for them, but still
+watch without `--take` and claim as above. A file or project with `agent` is
+another agent's: watch only the file you work on, without `--take`, unless the
+person asked you to handle its comments. A watcher with `--take` claims as it
+reports: a `waiting` event lists in `taken` every thread of that file it moved
+to `working` (per file in a project event). Skip step 2 for them, but still
 read `comments` first: a reply that arrived between the event and the claim
 shows only there. When `taken` is `null` the claim failed: run `take <id>`
 yourself. If a taken thread turns out to be outside your scope, answer it

@@ -65,7 +65,10 @@ requires its own Drive access and the shared artifact URL does not grant
 it.
 
 The service calculates a standalone file's `expires_at` from its last
-upload or replacement. Project files stay until deleted.
+upload or replacement. Project files and files kept in Google Drive have none
+(`expires_at` is `null`). The service cannot delete a file in Google Drive yet:
+`delete` of it, and `project-delete` of a project that holds one, answer
+`409 retention_unresolved`. Say so when the person asks to remove such a file.
 
 ## Files of the account's other agents
 
@@ -92,8 +95,9 @@ the sections, their orders and the files in display order.
 
 `replace` preserves project, section, and title. Use `set <id> --project
 <pid>` for an authorized move, or `set <id> --project none` to make the file
-standalone and subject to expiry. Workspace Drive moves require managed
-folders with equivalent access in the same configured My Drive root.
+standalone; it then expires, unless it is kept in Google Drive. Workspace Drive
+moves require managed folders with equivalent access in the same configured My
+Drive root.
 Files with captured review evidence or a review Doc stay in projects.
 For an unresolved move, retry the identical `set` so discussion and Doc
 history remain with the original artifact.

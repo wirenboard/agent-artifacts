@@ -10,8 +10,8 @@ valid. Moving has no bearing on what was reviewed.
 - Resolve the owner and linked Workspace subject from the current agent key.
   Use the approved bound root and the same signed-in writer, never a browser
   grant from someone else or a disk fallback. Honor the Drive write pause.
-- Check the current visible artifact and both project scopes, including Undo
-  and destination quota. A project destination is owned by the same agent.
+- Check the current visible artifact and both project scopes, including Undo.
+  A project destination is owned by the same agent.
   Resolve both managed folders inside the same configured root. Use the existing
   create/reconcile path if the destination does not have a folder yet.
 - Verify the source folder, blob file, head revision, managed name and any

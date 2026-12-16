@@ -25,7 +25,10 @@ You give MB, hours and days; answers come in bytes and seconds, as the
 service sends them. Show sizes to the user in MB and times in hours. Sizes are
 at least 1 MB, times at least an hour. A new lifetime applies to uploads from
 then on: files already stored keep their expiry. `max-total-mb` cannot exceed
-what the disk can hold, and the error says how much it can.
+what the disk can hold, and the error says how much it can. The lifetime, the
+quotas and the total limit are only for files on the server's disk: files in
+Google Drive have none of them, and `used_bytes` in `users` and `stats` leaves
+them out, while `files` counts them.
 
 **Invites.** `artifacts_cli.py invite` prints JSON with `url`. Give that link
 to the user to pass on. It is shown only now: the service keeps only its hash.

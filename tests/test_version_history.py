@@ -4,7 +4,7 @@ import json
 from contextlib import contextmanager
 
 import pytest
-from test_drive_store import FakeDrive, put
+from test_drive_store import FakeDrive, expire, put
 
 from agent_artifacts.pin_history import PinHistory
 from agent_artifacts.review_submissions import ReviewSubmission
@@ -213,7 +213,7 @@ def test_history_requires_a_visible_live_artifact(history_store, hidden_scope):
         publish(store, item, "a", text="Must disappear from history")
     assert history(store, item, file_id) is not None
     if hidden_scope == "expired":
-        now[0] = item.expires_at
+        expire(store, item.id, now[0])
     elif hidden_scope == "deleted":
         with store._conn(write=True) as db:
             db.execute("DELETE FROM drive_refs WHERE artifact_id=?", (item.id,))

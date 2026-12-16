@@ -432,9 +432,12 @@ def create_app(
             raise ApiError(401, "unauthorized", "missing or unknown agent key")
         settings = store.settings()
         body = user_json(info, settings["user_quota_bytes"])
+        to_drive = drive is not None or delegated is not None  # no quota and no lifetime there
+        if to_drive:
+            body["quota_bytes"] = None
         # What uploads are held to now, from the values the checks use.
         body["limits"] = {
-            "ttl_seconds": settings["ttl_seconds"],
+            "ttl_seconds": None if to_drive else settings["ttl_seconds"],
             "max_file_bytes": config.max_file_bytes,
             "max_text_bytes": kinds.MAX_TEXT_BYTES,
             "types": kinds.extensions(),

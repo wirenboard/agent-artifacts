@@ -76,7 +76,7 @@ screenshots of a tab.
   source path in the project's existing notes or handoff. Update this
   mapping after each replacement.
 - Share the stable review URL, or the project URL for the whole job. Include
-  the expiry for standalone files. Use the exact `version_url` when citing
+  the expiry when `expires_at` is not `null`. Use the exact `version_url` when citing
   a reviewed or verified version. Use short link labels and the reader's
   language.
 

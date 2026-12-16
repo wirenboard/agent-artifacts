@@ -126,8 +126,8 @@ class ReviewReports:
         self.origin = public_url.rstrip("/")
 
     def _owned_file(self, db, artifact_id: str, owner: str) -> str:
-        # Ordinary version URLs expire for unfiled artifacts. Do not promise a
-        # lasting Docs citation without a retention policy for those objects.
+        # Reports are only for files in a project: how long a cited file outside
+        # one is kept is not decided yet.
         row = db.execute(
             "SELECT d.file_id FROM visible_artifacts a JOIN drive_refs d ON d.artifact_id = a.id "
             "WHERE a.id = ? AND a.owner = ? AND a.project IS NOT NULL AND a.expires_at IS NULL",

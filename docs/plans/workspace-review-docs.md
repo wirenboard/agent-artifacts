@@ -86,8 +86,8 @@ Leave `AA_REVIEW_DOCS` unset or `0` to keep the report endpoints off. Use
 `AA_REVIEW_DOCS=1` with configured Workspace Drive storage.
 Only a current key for the artifact's owning agent can use these commands.
 The agent must be linked to a Workspace account; Drive and Docs use that
-account's grant. A report currently requires a Drive artifact in a project
-so its exact links do not have the unfiled artifact deadline. Archive and
+account's grant. A report currently requires a Drive artifact in a project:
+how long a cited file outside one is kept is not decided yet. Archive and
 unfiled-report retention remain separate work.
 
 ### Finalize a browser closure

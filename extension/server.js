@@ -59,8 +59,9 @@ globalThis.Server = {
     const project = S.projects.find(p => p.id === S.project);
     return `${Server.owner(S)} · ${project ? project.title : "No project, kept " + Server.kept(S.ttl)}`;
   },
-  // The server's lifetime of a file outside projects, in whole hours, never more than it is.
+  // The server's lifetime of a file outside projects, in whole hours, never more than it is; null is none.
   kept(seconds) {
+    if (seconds === null) return "until deleted";
     const hours = Math.floor(seconds / 3600);
     return hours > 0 ? `${hours} ${hours === 1 ? "hour" : "hours"}` : "for a limited time";
   },

@@ -10,6 +10,7 @@ import requests
 from starlette.testclient import TestClient
 from test_drive_archive import close
 from test_drive_rename import sign_reader
+from test_drive_store import expire
 from test_drive_web import upload
 from test_workspace_drive import reply
 from test_workspace_review_routes import endpoint, round_body  # noqa: F401
@@ -154,18 +155,36 @@ def test_expired_pending_move_can_only_be_reconciled_by_its_owner(report_env, mo
     client, store, _, keys, _, first, _ = report_env
     owner = keys["author"]
     item = upload(client, owner, "expiring.txt", b"retained bytes").json()
-    artifact, revision = store.get_drive(item["id"], owner="author")
+    _, revision = store.get_drive(item["id"], owner="author")
     actions = transport(report_env, monkeypatch, lose=(revision.file_id,))
     href = "/api/v1/artifacts/" + item["id"]
     change = {"project": first["project"]}
     assert client.patch(href, headers=owner, json=change).status_code == 503
-    store.clock = lambda: artifact.expires_at + 1
+    expire(store, item["id"], store.clock() - 1)
     assert store.get(item["id"]) is None
     assert client.patch(href, headers=keys["viewer"], json=change).status_code == 404
     assert client.patch(href, headers=owner, json=change | {"title": "Different"}).status_code == 409
     result = client.patch(href, headers=owner, json=change)
     assert result.status_code == 200 and result.json()["version_url"] == item["version_url"]
     assert store.get(item["id"]).expires_at is None and actions == [revision.file_id]
+
+
+def test_file_taken_out_of_a_project_has_no_lifetime(report_env, monkeypatch):
+    client, store, _, keys, _, first, _ = report_env
+    owner = keys["author"]
+    item = upload(client, owner, "filed.txt", b"bytes", project=first["project"]).json()
+    _, revision = store.get_drive(item["id"], owner="author")
+    actions = transport(report_env, monkeypatch)
+    moved = client.patch("/api/v1/artifacts/" + item["id"], headers=owner, json={"project": None})
+    assert moved.status_code == 200 and actions == [revision.file_id]
+    assert (moved.json()["project"], moved.json()["expires_at"]) == (None, None)
+
+
+def test_me_has_no_lifetime_and_no_quota_with_a_persons_own_drive(report_env):
+    client, store, _, keys, _, _, _ = report_env
+    store.set_settings(user_quota_bytes=1000)
+    me = client.get("/api/v1/me", headers=keys["author"]).json()
+    assert me["limits"]["ttl_seconds"] is None and me["quota_bytes"] is None
 
 
 def test_doc_preflight_does_not_move_blob_when_doc_is_outside_its_folder(report_env, monkeypatch):

@@ -100,7 +100,7 @@ again.
 - "Show me this diagram as a link", "share this screenshot", "zip the results
   and give me a link".
 - "Update the page at the same link." The agent replaces the file, the link
-  stays the same and its lifetime starts again.
+  stays the same and its lifetime, if it has one, starts again.
 - "Put the contracts and the mockups in one project." You get one link to a
   project page listing the files by section; they stay until deleted, and
   the files can link to each other. A dot on a file's line means something
@@ -187,9 +187,9 @@ account.
 
 | What | Limit |
 | --- | --- |
-| Lifetime of a link | 48 hours unless the service is set otherwise; starts again on each update; none for files in a project |
+| Lifetime of a link | 48 hours unless the service is set otherwise; starts again on each update; none for files in a project or in Google Drive |
 | One file | 25 MB; Markdown and text 2 MB |
-| All your live files | 500 MB unless the admin gave you another limit |
+| All your live files | 500 MB unless the admin gave you another limit; none for files in Google Drive |
 | File types | `.html` `.htm` `.md` `.txt` `.pdf` `.png` `.jpg` `.jpeg` `.gif` `.webp` `.svg` `.zip` `.tar.gz` `.tgz` |
 
 File and invitation deadlines show the date, time and UTC offset in your
@@ -201,7 +201,8 @@ When your space is full, an upload fails with `quota_exceeded`. The agent then
 deletes a file only if it clearly superseded it in the same project (an
 earlier variant, a duplicate) and tells you which; otherwise it asks what to
 delete. Files outside a project also go away on their own when their
-lifetime ends.
+lifetime ends, except those kept in Google Drive: they have no lifetime, and the
+service cannot delete them yet, so their links keep working.
 
 A page cannot load anything from the internet: no CDN scripts, web fonts or
 external images. The skill already tells the agent to put everything into one

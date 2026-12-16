@@ -278,17 +278,14 @@ class DriveMoves:
             active, a, placed = self._validate(db, move, owner)
             if not active.blob_sent or (doc is not None and not active.doc_sent):
                 raise DriveConflict("move has no durable dispatch claim")
-            expires = (
-                None if move.new_project is not None else self.store.clock() + self.store.settings(db)["ttl_seconds"]
-            )
             title = json.loads(move.request).get("title", a.title)
             db.execute(
                 "UPDATE drive_names SET folder_id=?,name=?,name_key=?,preferred=? WHERE artifact_id=?",
                 (move.new_folder, move.new_name, move.new_name_key, move.preferred, move.artifact_id),
             )
             db.execute(
-                "UPDATE artifacts SET title=?,expires_at=?,project=?,section=?,added_at=? WHERE id=?",
-                (title, expires, *placed, move.artifact_id),
+                "UPDATE artifacts SET title=?,expires_at=NULL,project=?,section=?,added_at=? WHERE id=?",
+                (title, *placed, move.artifact_id),
             )
             db.execute("DELETE FROM drive_moves WHERE operation_id=?", (move.operation_id,))
             return DriveRenames._with_version(db, self.store._artifact(db, move.artifact_id, owner))

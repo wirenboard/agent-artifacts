@@ -14,7 +14,7 @@ size. Hidden in full screen.
 | Part | Viewer | Project page |
 | --- | --- | --- |
 | Title (h1, 14 bold, one line, ellipsis) | file title | project title |
-| Second line (12, muted; deadline wraps as needed) | "12.3 KB · expires Nov 24, 2026 at 10:00 UTC+03:00"; in a project: the project title button | "3 files · kept until deleted" |
+| Second line (12, muted; deadline wraps as needed) | "12.3 KB · expires Nov 24, 2026 at 10:00 UTC+03:00", or "12.3 KB · kept until deleted" for a file in Google Drive; in a project: the project title button | "3 files · kept until deleted" |
 | Buttons, right, gap 12 | Comments (desktop only), Full screen, ≡ | Full screen, ≡ |
 
 **Square button** (`.actions .sq`): 32 × 32, radius 9, `--surface` fill, no border,
@@ -644,7 +644,8 @@ On **Publish screenshot**, the [segmented control](#segmented-control)
 **Project**, **Title** and the primary **Publish**. **Project** lists the
 projects of every agent of the account, another agent's as "TITLE · AGENT", and
 **No project**, whose field note gives the server's lifetime: "Without a project
-the file is kept 48 hours." **Published** names the agent that owns the file: the
+the file is kept 48 hours.", or "… kept until deleted." when uploads go to Google
+Drive. **Published** names the agent that owns the file: the
 project's. In Chrome **Full page** is
 disabled and a caption below the control says why. In Firefox, until the
 extension has access to all sites, the caption says that **Full page** asks for

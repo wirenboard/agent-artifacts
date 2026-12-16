@@ -34,6 +34,6 @@ separate one-off tool, only if ever needed.
 2. Drive: the company's shared drive under a service account (recommended:
    files survive people leaving, no personal tokens to keep) or each person's
    own Drive?
-3. Lifetime on Drive: as now (a set time outside a project) or longer?
+3. Lifetime on Drive: decided, none; such files count toward no quota either.
 4. Is the public installation still needed on the same code, or does the
    company one become the main one?

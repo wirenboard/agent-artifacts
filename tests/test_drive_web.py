@@ -15,7 +15,7 @@ import pytest
 from starlette.responses import Response
 from starlette.testclient import TestClient
 from test_drive_storage import FakeDrive as FakeTransport
-from test_drive_store import FakeDrive
+from test_drive_store import FakeDrive, expire
 from test_workspace_web import MAIN, RAW, FakeGoogle, sign_in
 
 from agent_artifacts.config import Config, WorkspaceConfig
@@ -146,8 +146,7 @@ def test_private_version_link_retains_exact_old_bytes_and_metadata(env):
         assert response.status_code == 503 and b"private provider error" not in response.content
     assert store.get_drive(artifact_id) is not None
     drive.failure = None
-    first_expiry = store.get(artifact_id).expires_at
-    store.clock = lambda: first_expiry + 1
+    expire(store, artifact_id, store.clock() - 1)
     assert client.get(path + "/download").status_code == 404
 
 
