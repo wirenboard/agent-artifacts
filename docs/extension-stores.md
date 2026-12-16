@@ -8,8 +8,9 @@ Texts and answers for the Chrome Web Store and addons.mozilla.org.
   own, `kbfakenndogbafdlckfleadnplfpmfpl`, which the server accepts since 0.13.1.
 - **Firefox:** with the repository variable `EXTENSION_AMO_CHANNEL` set to
   `listed`, a release tag submits the version to the catalogue with the texts of
-  `extension/amo-metadata.json`. Screenshots, the privacy policy and the notes
-  for reviewers are added in the Developer Hub.
+  `extension/amo-metadata.json`. Screenshots and the privacy policy are added in
+  the Developer Hub. The notes for reviewers that the workflow sends are general:
+  add the test server and how to sign in there to the notes of every new version.
 
 The extension's page, <https://aadegtyarev.github.io/agent-artifacts/>, is
 `site/`: `.github/workflows/page.yml` publishes it on every change in `main`.
@@ -21,8 +22,9 @@ address of the Firefox listing, and drop the line about GitHub under the buttons
 
 **Name:** Agent Artifacts
 
-**Summary:** Publish a screenshot or a series of them from the current tab to
-Agent Artifacts.
+**Summary:** in Chrome, the `description` of `extension/manifest.json`: Publish a
+screenshot or a series of them from the current tab to Agent Artifacts. Firefox
+gets its texts from `extension/amo-metadata.json`.
 
 **Description:**
 
@@ -45,7 +47,7 @@ Agent Artifacts.
 > Source code, instructions for running a server and questions:
 > https://github.com/aadegtyarev/agent-artifacts
 
-**Homepage:** <https://github.com/aadegtyarev/agent-artifacts>
+**Homepage:** <https://aadegtyarev.github.io/agent-artifacts/>
 
 **Support:** <https://github.com/aadegtyarev/agent-artifacts/issues>
 
@@ -81,6 +83,9 @@ The manifest declares the same data as required: `websiteContent` (the
 screenshots), `browsingActivity` (the titles and, in a series, the addresses of
 the captured pages) and `authenticationInfo` (the key the server issued). All of
 it goes only to the server the person chose.
+
+The first **Full page** asks for access to all sites: Firefox captures the whole
+page (`tabs.captureTab`) only with it. Without it **Visible area** still works.
 
 The package is not minified. `python3 extension/build.py` builds it from this
 repository with the standard library of Python 3.12 or later.

@@ -1,7 +1,7 @@
 name: Extension
 
-# A release tag builds the browser extension and attaches both packages to the tag's
-# GitHub release. addons.mozilla.org signs the Firefox package; a failed signing fails the job and
+# A release tag builds the browser extension and attaches its packages (for Chrome, for the Chrome Web
+# Store and for Firefox) to the tag's GitHub release. addons.mozilla.org signs the Firefox package; a failed signing fails the job and
 # nothing unsigned is attached. With the repository variable EXTENSION_AMO_CHANNEL set to listed, the
 # version goes to the public catalogue instead: people install it there, and the release holds no .xpi.
 on:

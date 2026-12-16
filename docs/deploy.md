@@ -253,9 +253,12 @@ docker compose exec app agent-artifacts agent remove ci-bot   # also deletes its
 | `AA_USER_QUOTA_MB` | `500` | size limit of one key's live files on the server |
 | `AA_PORT` | `8090` | host port on `127.0.0.1` |
 
-Point `AA_EXTENSION_URL` at `https://github.com/aadegtyarev/agent-artifacts/releases/latest`, or at the
-latest release of your fork. `.github/workflows/extension.yml` builds the Chrome zip and the Firefox
-`.xpi` on a release tag and attaches them to the tag's release.
+Point `AA_EXTENSION_URL` at `https://aadegtyarev.github.io/agent-artifacts/`, the extension's page: its
+buttons lead to the packages for Chrome and Firefox. The latest release is not enough: this repository
+submits its Firefox versions to the catalogue of addons.mozilla.org, and their releases hold no `.xpi`.
+For a build of your own, point it at the latest release of your fork: `.github/workflows/extension.yml`
+builds the packages on a release tag and attaches them to the tag's release: the Chrome zip, the zip for
+the Chrome Web Store and the Firefox `.xpi`.
 
 A fork builds an extension of its own: addons.mozilla.org signs an add-on ID only for the account
 that first signed it, so the fork's build needs IDs of its own, and the server must accept them.
@@ -276,9 +279,9 @@ that first signed it, so the fork's build needs IDs of its own, and the server m
 
 With the repository variable `EXTENSION_AMO_CHANNEL` set to `listed`, the workflow submits the version to
 the public catalogue of addons.mozilla.org instead, with the texts of `extension/amo-metadata.json`, and the
-release holds no `.xpi`. A version number can be used once: a version signed for a release page cannot be
-listed later. [Publishing the extension in the stores](extension-stores.md) has the texts and answers for
-both stores.
+release holds no `.xpi`. A fork first puts its own homepage, support address and source into that file. A
+version number can be used once: a version signed for a release page cannot be listed later. [Publishing the
+extension in the stores](extension-stores.md) has the texts and answers for both stores.
 
 `compose.yaml` passes `AA_PUBLIC_URL`, `AA_RAW_URL`, `AA_EXTENSION_URL` and `AA_EXTENSION_IDS` into the
 container.

@@ -88,14 +88,13 @@ Each slice is a separate reviewed pull request.
      - Firefox: `screenshots@agent-artifacts`.
 
      The signing key for the Chrome ID is kept outside the repository.
-   - CI builds the extension on every release tag and attaches the Chrome
-     and Firefox packages to the GitHub release, so `AA_EXTENSION_URL` can
-     point at the latest release.
+   - CI builds the extension on every release tag and attaches its packages to
+     the GitHub release. Since 0.13.1 the Firefox version goes to the catalogue
+     of addons.mozilla.org instead: [the stores](../extension-stores.md).
    - Chrome installs the package unpacked, in developer mode.
    - Firefox installs a package permanently only when it is signed by
      addons.mozilla.org, even when the add-on is not listed there. Until
      signing is set up, Firefox installs it as a temporary add-on.
-   - Publishing in the stores is a separate decision.
 5. **Docs and release.** Docs done in this change; the release is separate.
    - `docs/contract.md`, the design references for the Extensions section and
      the popup, `docs/user-guide.md`, the changelog and the version.
@@ -104,9 +103,6 @@ Each slice is a separate reviewed pull request.
 
 ## Open
 
-- Store distribution (Chrome Web Store, addons.mozilla.org) and who owns the
-  signing keys. Signing the Firefox package in CI uses the repository secrets
-  `AMO_JWT_ISSUER` and `AMO_JWT_SECRET` (set) and the `unlisted` channel.
 - Firefox full-page capture (`tabs.captureTab` with a page rectangle) is
   confirmed in slice 4 on Firefox 159: a 1354 x 2400 page gives a 1354 x 2400
   image. The page height is capped at 16,000 px.
