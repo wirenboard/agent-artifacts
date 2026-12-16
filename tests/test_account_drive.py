@@ -77,7 +77,7 @@ def test_review_requests_stay_with_the_owners_key(report_env):
             assert client.get(endpoint(first, source), headers=h).status_code == (200 if asked else 404)
 
 
-def test_peer_upload_into_a_drive_project_is_the_callers_most_recent(report_env):  # noqa: F811
+def test_peer_upload_into_a_drive_project_is_the_callers_most_recent(report_env):
     client, store, _, _, _, first, _ = report_env
     peer = peer_of(store)
     before = {i.name: i.last_upload_at for i in store.agent_infos()}

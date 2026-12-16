@@ -2,11 +2,30 @@
 
 ## [Unreleased]
 
+## [0.12.2] - 2026-12-16
+
+- Pins of comments made before 0.9.4 on a Markdown file with front matter or
+  diagrams stay in place after the file was replaced with the text changed as
+  asked. In 0.9.4 to 0.12.1 they moved to a neighbouring element. They still can
+  if the same change gave the front matter another form, such as a list in
+  `tests`. Pins made with 0.9.4 to 0.12.1 look the same, and in such a file can
+  now move this way.
+- A pin on a text that the document has three times or more stays in place when
+  that text was changed as asked, as on a cell. If only one other place has the
+  text, the pin moves there.
+- A comment on a line of front matter says "spot not found" instead of pointing
+  at another paragraph.
+- Checks in front matter written without dashes are shown.
+- In the browser extension, typing goes on in the same field when the projects of
+  the chosen agent come late; before, the letters could choose another agent. The
+  series tab no longer says that the extension is not connected while it reads
+  the account. Update the installed extension to get this.
+
 ## [0.12.1] - 2026-12-16
 
 - A pin on a table cell or a link of a Markdown file stays there after its text
   was changed as asked. In 0.12.0 it moved to another one with the old text.
-- Pins made on tables and most diagrams of Markdown files with 0.9.4 to 0.11.0,
+- Pins made on tables and most diagrams of Markdown files with 0.9.5 to 0.11.0,
   and on images before 0.9.4, are placed where they were put.
 - A comment on a diagram keeps the diagram's source as its text, so the pin
   stays with that diagram when others are added.

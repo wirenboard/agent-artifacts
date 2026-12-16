@@ -31,7 +31,9 @@ agent sees it through its API and its watcher gets the comments.
   the extension.
 - Publishing gives the link with **Open** and **Copy link**. A failure shows one
   red line (`--red`) in place of **Publish** with **Retry** under it; the image
-  and choices stay, and a retry never creates a second file.
+  and choices stay, and a retry never creates a second file. After a refusal,
+  which a retry would only repeat, the line says what to do next and **Publish**
+  stays.
 - `/account` lists connected extensions in their own **Extensions** section.
   **Disconnect** revokes the key at once, without a confirmation: connecting
   again takes two clicks. The section links to where the extension can be

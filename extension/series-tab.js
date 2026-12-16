@@ -71,7 +71,7 @@ function formView() {
   const sizes = S.limit ? `${count(S.frames.length)} · ${size(bytes)} of ${size(S.limit)}` : `${count(S.frames.length)} · ${size(bytes)}`;
   return `<form class="account-form" data-form="publish" novalidate>
    <label for="title">Title</label><input id="title" type="text" value="${esc(titleOf())}" maxlength="120" autocomplete="off" ${off}>
-   <label for="agent">Agent</label><select id="agent" ${off}>${opts(S.agents.map(a => [a, a]), S.agent)}</select>
+   <label for="agent">Agent</label><select id="agent" ${S.opening ? "disabled" : off}>${opts(S.agents.map(a => [a, a]), S.agent)}</select>
    <label for="project">Project</label><select id="project" aria-describedby="project-note" ${S.loading ? "disabled" : off}>${opts([...S.projects.map(p => [p.id, Server.projectName(p)]), ["", "No project"]], S.project)}</select>
    ${S.project ? '<p id="project-note" hidden></p>' : '<p id="project-note" class="field-note">Without a project the file is kept ' + Server.kept(S.ttl) + '.</p>'}
    ${S.error ? `<p class="pub-error" role="alert">${esc(S.error)}</p>` : ""}
@@ -85,7 +85,7 @@ function formView() {
 function render(focus) {
   const a = document.activeElement, li = a?.closest?.(".frame");
   const keep = focus ?? (li ? [li.dataset.id, a.dataset.act ?? "cap"] : a?.id ? "#" + a.id : null);
-  const at = a?.selectionStart;
+  const at = a?.selectionStart, to = a?.selectionEnd;
   $("meta").textContent = S.frames.length ? `${count(S.frames.length)} · ${size(estimate())} · kept in this browser until published` : "";
   document.querySelector(".series").classList.toggle("done", !!S.published && !S.frames.length);
   $("frames").innerHTML = framesView();
@@ -99,7 +99,7 @@ function render(focus) {
   } else if (keep) target = document.querySelector(keep);
   if (target && !target.disabled) {
     target.focus({ preventScroll: true });
-    if (at != null && target.setSelectionRange) target.setSelectionRange(at, at);
+    if (at != null && target.setSelectionRange) target.setSelectionRange(at, to);
   }
 }
 
@@ -165,6 +165,8 @@ async function loadAccount() {
   Object.assign(S, { server: saved.server, key: saved.key, refresh: saved.refresh, revoked: !saved.key && S.revoked,
     agents: [], agent: undefined, projects: [], limit: 0, error: "", failed: false });
   if (!S.key) return;
+  S.opening = S.loading = true;
+  render();
   try {
     const res = await call("/api/v1/account/agents");
     if (!res.ok) throw new Error("agents");
@@ -173,10 +175,13 @@ async function loadAccount() {
     S.agent = S.agents.includes(last.agent) ? last.agent : S.agents[0];
     if (S.agent) await Server.loadAgent(S);
     S.error = S.agent ? "" : "No agents are linked to this account yet.";
-  } catch (e) {
-    if (e.message === "revoked") S.revoked = true;
-    else if (e.message !== "changed") S.error = "Could not reach the server. Check the connection and try again."; // "changed": read again
-  }
+  } catch (e) { unread(e); }
+  S.opening = S.loading = false;
+}
+// The server was not read: the key is gone, or the line to show. "changed": it is read again.
+function unread(e) {
+  if (e.message === "revoked") S.revoked = true;
+  else if (e.message !== "changed") S.error = "Could not reach the server. Check the connection and try again.";
 }
 
 const dataUrl = blob => new Promise((done, fail) => {
@@ -272,11 +277,8 @@ document.addEventListener("change", async e => {
     S.agent = e.target.value;
     const loaded = Server.loadAgent(S);
     render("#agent");
-    try { await loaded; } catch (e) {
-      if (e.message === "revoked") S.revoked = true;
-      else if (e.message !== "changed") S.error = "Could not reach the server. Check the connection and try again.";
-    }
-    render("#agent");
+    await loaded.catch(unread);
+    render(); // the focus may be in the title or a caption by now
   }
   if (e.target.id === "project") { S.project = e.target.value; render("#project"); }
 });

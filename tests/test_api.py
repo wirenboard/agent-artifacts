@@ -7,6 +7,7 @@ import shutil
 import subprocess
 import time
 from pathlib import Path
+from unittest.mock import AsyncMock
 
 import pytest
 from starlette.testclient import TestClient
@@ -22,7 +23,9 @@ PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 32
 
 
 @pytest.fixture
-def env(tmp_path):
+def env(tmp_path, monkeypatch):
+    # The app's own first purge runs in the background and, when late, would take what a test purges.
+    monkeypatch.setattr("agent_artifacts.web._purge_forever", AsyncMock())
     config = Config(
         data_dir=tmp_path,
         public_url="https://art.example.org",
@@ -235,6 +238,34 @@ def test_mermaid_bundle_detection_is_conservative(source, expected):
     assert pages._has_mermaid_fence(io.BytesIO(source)) is expected
 
 
+def test_markdown_front_matter_checks_of_any_form_are_text():
+    template = (pages.HERE / "templates" / "markdown.html").read_text(encoding="utf-8")
+    function = re.search(r"const checkText = \(value\) => \{.*?\n  \};", template, re.S)
+    assert function
+    checks = [
+        "a.py",
+        {"a.py": "by hand"},
+        {"a.py": None},
+        {"a.py": "x", "b.py": "y"},
+        ["a.py", {"b.py": "y"}, None],
+        {"a.py": ["x", "y"]},
+        None,
+    ]
+    script = f"{function.group()}\nprocess.stdout.write(JSON.stringify({json.dumps(checks)}.map(checkText)));"
+    node = shutil.which("node")
+    assert node, "Node.js is installed in Dockerfile.ci for browser-related checks"
+    result = subprocess.run([node, "-e", script], capture_output=True, check=True, text=True)  # noqa: S603
+    assert json.loads(result.stdout) == [
+        "a.py",
+        "a.py: by hand",
+        "a.py",
+        "a.py: x, b.py: y",
+        "a.py, b.py: y",
+        "a.py: x, y",
+        "",
+    ]
+
+
 def test_markdown_front_matter_parser_keeps_body_and_reads_selected_metadata():
     template = (pages.HERE / "templates" / "markdown.html").read_text(encoding="utf-8")
     function = re.search(r"const stripFrontMatter = \(source\) => \{.*?\n\};", template, re.S)
@@ -265,7 +296,9 @@ def test_markdown_front_matter_parser_keeps_body_and_reads_selected_metadata():
     node = shutil.which("node")
     assert node, "Node.js is installed in Dockerfile.ci for browser-related checks"
     result = subprocess.run([node, "-e", script], capture_output=True, check=True, text=True)  # noqa: S603
-    assert json.loads(result.stdout) == [
+    parsed = json.loads(result.stdout)
+    assert [p.pop("front") + p["body"] for p in parsed] == [s.removeprefix("\ufeff") for s in sources]
+    assert parsed == [
         {"body": "---\n---\n# Main\n\n---\n\nAfter\n", "metadata": {}},
         {"body": "---\n\n# Release notes\n\nIntro\n\n---\n\n## Section 2\n", "metadata": {}},
         {"body": "---\nTitle:\nImportant content\n---\nLater\n", "metadata": {}},

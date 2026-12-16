@@ -92,6 +92,7 @@ test('an upload goes as the chosen agent, into the chosen project, with its own 
   assert.equal(await Server.upload(state({ project: 'peers' }), file), 'https://art.example.org/a/1');
   await Server.upload(state(), file);
   assert.deepEqual([sent[0].headers['X-Artifacts-Agent'], sent[0].headers['Idempotency-Key']], ['laptop', 'once']);
+  assert.deepEqual([sent[0].body.get('file').name, await sent[0].body.get('file').text()], ['a.png', 'x']);
   assert.deepEqual(sent.map(r => [r.body.get('project'), r.body.get('name'), r.body.get('title')]), [['peers', 'a.png', 'A'], [null, 'a.png', 'A']]);
 });
 
@@ -102,7 +103,7 @@ test('a failure says what to do next, and offers Retry only where it can help', 
     return null;
   };
   const could = 'Could not publish the screenshot. ', full = who => [false, `${could}The space of ${who} is full: delete some of its files and try again.`];
-  assert.deepEqual(await said(507, { error: 'quota_exceeded', agent: 'pc' }), full('pc'));
+  assert.deepEqual(await said(507, { error: 'quota_exceeded', agent: 'nas' }), full('nas'), 'the server names the agent');
   assert.deepEqual(await said(507, { error: 'quota_exceeded' }), full('pc'), 'a server before 0.12.0 does not name the agent');
   assert.deepEqual(await said(507, { error: 'quota_exceeded' }, state()), full('laptop'));
   assert.deepEqual(await said(507, { error: 'storage_full' }), [false, could + 'The server is out of space. Ask its administrator.']);

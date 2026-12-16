@@ -231,8 +231,16 @@ async function tabOrder(p) {
       await ctx.route(at('/api/v1/projects'), hold);
       await p.locator('#agent').selectOption(claudeName);
       assert(await publishButton.isDisabled() && await p.locator('#project').isDisabled(), 'the form waits for the projects');
+      // Typing goes on where it was when they come.
+      await p.locator('#title').fill('');
+      await p.keyboard.type('Cheout');
+      for (let i = 0; i < 3; i++) await p.keyboard.press('ArrowLeft');
       answer();
       await p.waitForFunction(id => document.querySelector('#project')?.value === id, project);
+      await p.keyboard.type('ck');
+      assert.equal(await p.locator('#title').inputValue(), 'Checkout');
+      assert.equal(await p.locator('#agent').inputValue(), claudeName, 'the typing does not choose another agent');
+      await p.locator('#title').fill(target.title);
       assert(await publishButton.isEnabled() && await p.locator('#project').isEnabled());
       await ctx.unroute(at('/api/v1/projects'), hold);
       // No connection: the error, and it is gone once the popup reads the server again.
@@ -248,6 +256,43 @@ async function tabOrder(p) {
       await p.waitForFunction(id => document.querySelector('#project')?.value === id, project);
       assert.equal(await p.locator('.pub-error').count(), 0);
       assert.deepEqual(await tabOrder(p), ['Settings', 'Visible area', 'Add to series', 'agent', 'project', 'title', 'Publish']);
+      // While it reads the agents again the form waits: a choice made now would be replaced.
+      let open;
+      const opening = new Promise(done => { open = done; });
+      const holdAgents = async route => { await opening; await route.continue(); };
+      await ctx.route(at('/api/v1/account/agents'), holdAgents);
+      await p.getByRole('button', {name: 'Settings', exact: true}).click();
+      await p.locator('[data-go="capture"]').first().click();
+      assert(await p.locator('#agent').isDisabled() && await p.locator('#project').isDisabled() && await publishButton.isDisabled(), 'the form waits for the agents');
+      await p.locator('#title').selectText(); // as Tab into the field does: what is typed next takes its place
+      open();
+      await p.waitForFunction(id => document.querySelector('#project')?.value === id && !document.querySelector('#agent').disabled, project);
+      await p.keyboard.type('New');
+      assert.equal(await p.locator('#title').inputValue(), 'New');
+      await p.locator('#title').fill(target.title);
+      await ctx.unroute(at('/api/v1/account/agents'), holdAgents);
+      // Another agent after a failure: no error and Publish again, not a Retry of the other choice.
+      const lost = route => route.request().method() === 'POST' ? route.abort('failed') : route.continue();
+      await ctx.route(at('/api/v1/artifacts'), lost);
+      await publishButton.click();
+      await p.getByRole('button', {name: 'Retry', exact: true}).waitFor();
+      await ctx.unroute(at('/api/v1/artifacts'), lost);
+      await p.locator('#agent').selectOption(codexName);
+      await p.waitForFunction(() => !document.querySelector('#project').disabled);
+      assert.equal(await p.locator('.pub-error').count(), 0);
+      assert(await publishButton.isEnabled());
+      // The key was revoked meanwhile: connect again, not a connection to check.
+      const gone = route => route.fulfill({status: route.request().url() === at('/oauth/token') ? 400 : 401, json: {error: 'invalid_grant'}});
+      await ctx.route(at('/api/v1/projects'), gone);
+      await ctx.route(at('/oauth/token'), gone);
+      await p.locator('#agent').selectOption(claudeName);
+      await p.getByRole('heading', {name: 'Connect again', exact: true}).waitFor();
+      await ctx.unroute(at('/api/v1/projects'), gone);
+      await ctx.unroute(at('/oauth/token'), gone);
+      await p.close();
+      p = await popup({server: base.origin, key, refresh: key, last: {agent: claudeName, [claudeName]: project}});
+      await p.locator('img[alt="Screenshot preview"]').waitFor();
+      await p.waitForFunction(id => document.querySelector('#project:enabled')?.value === id, project);
 
       // Firefox, stubbed: without access to all sites Full page says it asks once, and a refusal keeps Visible area.
       const ff = await popup({server: base.origin, key, refresh: key, last: {agent: claudeName}}, () => {

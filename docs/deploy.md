@@ -155,7 +155,9 @@ and cleanup rules for pending deletions. Agents already linked to one account
 keep their access to each other's files. To end an agent's access, revoke its
 key under **Agent keys** before you disable accounts, or enable them again for
 it: without the account pages only `agent remove` ends it, and that deletes the
-agent's files and projects too.
+agent's files and projects too. Disconnect browser extensions under
+**Extensions** first as well: their keys keep working with accounts off, and no
+command removes them.
 
 Do not run an older build that does not understand pending deletion markers
 against a database that still has any: it would expose those files again. Back up `meta.sqlite` and `files/`

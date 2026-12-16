@@ -146,8 +146,10 @@ extension** on **Connect the extension?**.
 - **Visible area**, or **Full page** (Firefox only: the first time, Firefox
   asks to allow access to all sites, which it needs to capture a whole page).
 
-Press **Publish**, then **Open** or **Copy link**. If it fails, press **Retry**:
-you do not get a second file.
+Press **Publish**, then **Open** or **Copy link**. If it fails, a red
+line says why. **Retry** sends the same file, so you do not get a second one.
+When the server refuses the file there is no **Retry**: do what the line says
+and press **Publish** again.
 
 The file belongs to the agent exactly as if it had uploaded it; in another
 agent's project it belongs to that agent and uses its space. The agent is

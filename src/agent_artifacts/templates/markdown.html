@@ -92,7 +92,7 @@ const stripFrontMatter = (source) => {
   const text = source.replace(/^\uFEFF/, "");
   const firstLineEnd = text.indexOf("\n");
   const firstLine = firstLineEnd < 0 ? "" : text.slice(0, firstLineEnd).replace(/\r$/, "");
-  if (!/^---[ \t]*$/.test(firstLine)) return { body: text, metadata: {} };
+  if (!/^---[ \t]*$/.test(firstLine)) return { front: "", body: text, metadata: {} };
 
   let lineStart = firstLineEnd + 1;
   let metadataEnd = -1;
@@ -109,16 +109,16 @@ const stripFrontMatter = (source) => {
     if (lineEnd < 0) break;
     lineStart = lineEnd + 1;
   }
-  if (metadataEnd < 0) return { body: text, metadata: {} };
+  if (metadataEnd < 0) return { front: "", body: text, metadata: {} };
   let parsed;
   try {
     // Scalars stay as written (id: 007); only null and an empty value are null.
     const schema = jsyaml.FAILSAFE_SCHEMA.withTags(jsyaml.nullCoreTag);
     parsed = jsyaml.load(text.slice(firstLineEnd + 1, metadataEnd), { schema });
   } catch { /* not YAML: text that opens with a rule */ }
-  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return { body: text, metadata: {} };
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return { front: "", body: text, metadata: {} };
   const { status, id, owner_notes, tests } = parsed;
-  return { body: text.slice(bodyStart), metadata: { status, id, owner_notes, tests } };
+  return { front: text.slice(0, bodyStart), body: text.slice(bodyStart), metadata: { status, id, owner_notes, tests } };
 };
 const renderMetadata = (metadata) => {
   const statusLabels = new Map([
@@ -130,14 +130,13 @@ const renderMetadata = (metadata) => {
   const status = typeof metadata.status === "string" ? metadata.status.trim() : "";
   const id = typeof metadata.id === "string" ? metadata.id.trim() : "";
   const note = typeof metadata.owner_notes === "string" ? metadata.owner_notes.trim() : "";
-  const checks = Array.isArray(metadata.tests) ? metadata.tests : typeof metadata.tests === "string" ? [metadata.tests] : [];
   // A check is text, a list, or "path: note", which YAML reads as a mapping.
   const checkText = (value) => {
     if (typeof value === "string") return value;
     if (Array.isArray(value)) return value.map(checkText).filter(Boolean).join(", ");
     return Object.entries(value || {}).map(([path, about]) => [path, checkText(about)].filter(Boolean).join(": ")).join(", ");
   };
-  const cleanChecks = checks.map(checkText).filter((value) => value.trim());
+  const cleanChecks = [metadata.tests].flat().map(checkText).filter((value) => value.trim());
   if (!status && !id && !note && !cleanChecks.length) return null;
 
   const aside = document.createElement("aside");
@@ -185,6 +184,12 @@ const renderMetadata = (metadata) => {
   return aside;
 };
 const parsedSource = stripFrontMatter(SOURCE);
+// Before 0.9.4 front matter was shown as text: the numbers in the pins' selectors of then count it (pins.js).
+const shown = {};
+for (const el of new DOMParser().parseFromString(marked.parse(parsedSource.front), "text/html").body.children) {
+  shown[el.localName] = (shown[el.localName] || 0) + 1;
+}
+document.documentElement.dataset.front = JSON.stringify(shown);
 const doc = document.createElement("main");
 doc.className = "document";
 doc.innerHTML = marked.parse(parsedSource.body);

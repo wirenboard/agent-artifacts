@@ -180,7 +180,7 @@ const order = p => p.locator('.frame-where').allInnerTexts();
     const tab = watch(await opened);
     await tab.waitForURL(`chrome-extension://${ID}/series.html`);
     await tab.setViewportSize({width: 1280, height: 900});
-    await tab.locator('#project option').nth(0).waitFor({state: 'attached'});
+    await tab.locator('#project:enabled').waitFor();
     assert.deepEqual(await order(tab), [`Deals · ${crm}/deals`, `Deal #412 · ${crm}/deals/412`, `Deal #412 · stage · ${crm}/deals/412/stage`]);
     assert.equal(await tab.locator('#title').inputValue(), 'Deals', 'the title starts as the first page\'s');
     assert.equal(await tab.locator('#agent').inputValue(), agent);
@@ -200,8 +200,56 @@ const order = p => p.locator('.frame-where').allInnerTexts();
     const caption = () => tab.evaluate(async () => (await Series.frames())[2].caption);
     for (let i = 0; i < 40 && await caption() !== 'Stage menu open'; i++) await tab.waitForTimeout(50);
     await tab.reload();
-    await tab.locator('#project option').nth(0).waitFor({state: 'attached'});
+    await tab.locator('#project:enabled').waitFor();
     assert.equal(await tab.getByLabel('Caption of frame 3').inputValue(), 'Stage menu open');
+    // Until the account is read the form is there and waits: the extension is connected.
+    const holding = async route => {
+      let go;
+      const held = new Promise(done => { go = done; });
+      const hold = async r => { await held; await r.continue(); };
+      await ctx.route(at(route), hold);
+      return async () => { go(); await tab.locator('#project:enabled').waitFor(); await ctx.unroute(at(route), hold); };
+    };
+    let answer = await holding('/api/v1/account/agents');
+    await tab.reload();
+    const publish = tab.getByRole('button', {name: 'Publish series', exact: true});
+    await publish.waitFor();
+    for (const field of [publish, tab.locator('#agent'), tab.locator('#project')]) assert(await field.isDisabled(), 'the form waits for the account');
+    await tab.locator('#title').selectText(); // as Tab into the field does: what is typed next takes its place
+    await answer();
+    await tab.keyboard.type('New');
+    assert.equal(await tab.locator('#title').inputValue(), 'New');
+    await tab.locator('#title').fill('Deals');
+    // Typing goes on where it was when the chosen agent's projects come late.
+    answer = await holding('/api/v1/projects');
+    await tab.locator('#agent').selectOption(other);
+    assert(await publish.isDisabled() && await tab.locator('#project').isDisabled(), 'the form waits for the projects');
+    await tab.getByLabel('Caption of frame 1').click();
+    await tab.keyboard.type('Cls');
+    await answer();
+    await tab.keyboard.type('!');
+    assert.equal(await tab.getByLabel('Caption of frame 1').inputValue(), 'Cls!');
+    assert.equal(await tab.locator('#agent').inputValue(), other, 'the typing does not choose another agent');
+    await tab.getByLabel('Caption of frame 1').fill('');
+    assert.deepEqual((await tab.locator('#project option').allInnerTexts()).filter(t => !t.includes(' · ') || t.endsWith(agent)),
+      [`CRM redesign · ${agent}`, 'CRM redesign', 'No project'], 'the projects as the other agent sees them');
+    // No connection: the error. A key that was revoked: connect again.
+    const offline = route => route.abort('failed');
+    await ctx.route(at('/api/v1/projects'), offline);
+    await tab.locator('#agent').selectOption(agent);
+    await tab.locator('.pub-error').waitFor();
+    assert.equal(await tab.locator('.pub-error').innerText(), 'Could not reach the server. Check the connection and try again.');
+    await ctx.unroute(at('/api/v1/projects'), offline);
+    const revoked = route => route.fulfill({status: route.request().url() === at('/oauth/token') ? 400 : 401, json: {error: 'invalid_grant'}});
+    await ctx.route(at('/api/v1/projects'), revoked);
+    await ctx.route(at('/oauth/token'), revoked);
+    await tab.locator('#agent').selectOption(other);
+    await tab.getByRole('heading', {name: 'Connect again', exact: true}).waitFor();
+    await ctx.unroute(at('/api/v1/projects'), revoked);
+    await ctx.unroute(at('/oauth/token'), revoked);
+    await sw.evaluate(d => chrome.storage.local.set(d), {key, refresh: key}); // connected again: the form is back
+    await tab.waitForFunction(id => document.querySelector('#project:enabled')?.value === id, project);
+    assert.equal(await tab.locator('.pub-error').count(), 0);
 
     // Arrows move a frame, and focus stays on the moved frame's arrow.
     const where = await order(tab);
@@ -276,12 +324,12 @@ const order = p => p.locator('.frame-where').allInnerTexts();
       return route.fulfill({json: {...answer, limits: {...answer.limits, max_file_bytes: 1000}}});
     });
     await tab.reload();
-    await tab.locator('#project option').nth(0).waitFor({state: 'attached'});
+    await tab.locator('#project:enabled').waitFor();
     assert(await tab.getByRole('button', {name: 'Publish series', exact: true}).isDisabled());
     assert.match(await tab.locator('#sizes').innerText(), /^Over the 1000 B limit for one file: remove frames to publish\. 3 frames · [\d.]+ KB of 1000 B$/);
     await ctx.unroute(at('/api/v1/me'));
     await tab.reload();
-    await tab.locator('#project option').nth(0).waitFor({state: 'attached'});
+    await tab.locator('#project:enabled').waitFor();
 
     // Publishing, routed: a refusal (1), a failure on the way that reaches no server (2), a lost answer
     // (3) and its Retry (4), during which a frame is added elsewhere.

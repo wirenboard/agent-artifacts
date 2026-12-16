@@ -652,7 +652,10 @@ it once; the first **Full page** asks the browser, and a refusal keeps
 **Visible area**. A failure is one red
 (`--red`) line in place of the answer, and **Retry** replaces **Publish**; a
 refusal that a Retry would only repeat says what to do next and leaves
-**Publish**. The picture and the choices stay. Under the preview a plain **Add to series**
+**Publish**. The picture and the choices stay. After a change of
+**Agent**, **Project** and **Publish** are disabled until that agent's projects
+are there; if the server cannot be reached, the red line says so and only **No
+project** is left. Under the preview a plain **Add to series**
 starts a series with that visible area.
 
 **Series · N frames** (the settings button on the right) shows the frames as
@@ -703,7 +706,9 @@ LIMIT limit for one file: remove frames to publish." in `--red` and **Publish
 series** is disabled. A failure on the way is the popup's red line, and
 **Retry** replaces **Publish series** until the series or a choice changes; a refusal that a Retry would only repeat
 (the agent's space or the server full, the agent or the project gone) is the
-red line with its own next step and no **Retry**. While publishing, the frames
+red line with its own next step and no **Retry**. A change of **Agent** waits for
+its projects as in the popup; while the account is read, **Agent** waits too.
+While publishing, the frames
 cannot be moved, captioned or removed, and an **Undo** still on screen goes.
 ✕ and **Clear series** act at once, with the [toast](#toast)'s **Undo**
 ("Frame N removed", "Series cleared · N frames"). After ✕ focus goes to the

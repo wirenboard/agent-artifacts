@@ -1,6 +1,7 @@
 import re
 import sqlite3
 import threading
+from unittest.mock import AsyncMock
 
 import pytest
 from starlette.testclient import TestClient
@@ -16,7 +17,9 @@ TTL = 48 * 3600
 
 
 @pytest.fixture
-def env(tmp_path):
+def env(tmp_path, monkeypatch):
+    # The app's own first purge runs in the background and, when late, would take what a test purges.
+    monkeypatch.setattr("agent_artifacts.web._purge_forever", AsyncMock())
     config = Config(data_dir=tmp_path, public_url="https://art.example.org", max_file_bytes=1000)
     store = Store(tmp_path, max_total_bytes=10**6, ttl_seconds=TTL)
     keys = {name: store.add_agent(name) for name in ("alice", "bob")}

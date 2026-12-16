@@ -78,9 +78,12 @@ const VIEWS = {
 
 function render(focus) {
   const el = document.activeElement, keep = el?.id || (el?.dataset?.mode && `[data-mode="${el.dataset.mode}"]`);
+  const at = el?.selectionStart, to = el?.selectionEnd;
   app.innerHTML = `<div class="join account-page">${VIEWS[S.view]?.() ?? ""}</div>`;
   const target = focus ? app.querySelector(focus) : keep && app.querySelector(keep[0] === "[" ? keep : "#" + keep);
-  (target && !target.disabled ? target : null)?.focus();
+  if (!target || target.disabled) return;
+  target.focus();
+  if (at != null && target.id === el.id) target.setSelectionRange?.(at, to); // an answer came while typing
 }
 function toast(text) {
   app.insertAdjacentHTML("beforeend", `<div class="toast on"><div class="toast-box"><span class="toast-text" role="status">${esc(text)}</span></div></div>`);
@@ -261,7 +264,7 @@ app.addEventListener("change", async e => {
       if (e.message === "revoked") return go("revoked");
       S.error = "Could not reach the server. Check the connection and try again.";
     }
-    render("#agent");
+    render(); // the focus may be in the title by now
   }
   if (e.target.id === "project") { S.project = e.target.value; render("#project"); }
 });

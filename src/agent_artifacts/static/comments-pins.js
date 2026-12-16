@@ -3,7 +3,8 @@
 // script before comments.js, which calls this once with its elements, what
 // to read from the sheet and what to tell it. The sheet decides what a pin
 // or a spot does; this only draws and listens:
-//   pins(): the pins to draw now ({key, label, anchor, tone, fill, badge, lit})
+//   pins(): the pins to draw now ({key, label, anchor, tone, fill, badge, lit,
+//     history, replaced})
 //   picking(): whether a tap on the page is taken as a spot
 //   onPin(key): a pin was tapped
 //   onSpot(anchor): a spot was chosen for a new draft (in comment mode)

@@ -35,7 +35,7 @@
   document.documentElement.append(host);
 
   let picking = false;
-  // {key, label, anchor, tone, fill, badge, lit}; the key "new" is the pin of the
+  // {key, label, anchor, tone, fill, badge, lit, history, replaced}; the key "new" is the pin of the
   // draft being written, its element outlined.
   let pins = [];
   let hovered = null;
@@ -107,6 +107,9 @@
     for (let i = 1; i < parts.length && only(parts.slice(i).join(" > "), el); i++) {
       best = parts.slice(i).join(" > ");
     }
+    // `main` without its class marks today's markup: `lookup` reads another
+    // selector as one of an earlier release.
+    if (markdown && !/^(#|body)/.test(best)) best = best.startsWith("main.document") ? best.replace(".document", "") : `main ${best}`;
     // Too long to keep: the text alone finds it again.
     return length(best) <= 512 ? best : "";
   }
@@ -157,11 +160,11 @@
 
   // A Markdown page's markup is ours and changes between releases, under
   // comments that stay. So there, when the selector leads to other text, the
-  // element that has the anchor's text is preferred. On an HTML file the
+  // only element that has the anchor's text is preferred. On an HTML file the
   // selector has the last word: the text may be just what the comment asked to
-  // change. So it has on a Markdown file when nothing has the text, for an
-  // element without text and, once the file was replaced, for a cell or a link:
-  // another one often says the same.
+  // change. So it has on a Markdown file when no element or several have the
+  // text and, once the file was replaced, for a cell or a link: another one
+  // often says the same.
   const markdown = document.documentElement.hasAttribute("data-markdown");
   // A diagram is commented by its source, which its drawing replaces, also by a
   // click on the drawing or its controls.
@@ -171,23 +174,35 @@
   // its text as written counts too.
   const bare = (t) => t.replace(/\s+/g, "");
   const says = (x, want) => (want ? shows(x, want) || bare(x.textContent).startsWith(bare(want)) : !textOf(x));
-  // The element of this tag whose whole text is `want`, the nearest to `el`,
-  // or the last one without `el`; without `want`, one with an image. A
-  // diagram's labels are not the document's.
-  function nearest(tag, el, want) {
+  // The only element of this tag whose whole text is `want`. A diagram's labels
+  // are not the document's.
+  function single(tag, want) {
     if (!texts.has(tag)) {
       texts.set(tag, [...document.querySelectorAll(esc(tag))].filter((x) => !x.parentElement?.closest("svg"))
         .map((x) => [x, textOf(x), sourceOf(x)]));
     }
-    const all = texts.get(tag);
-    const from = el ? all.findIndex(([x]) => x === el) : all.length;
-    let best = null;
-    let far = Infinity;
-    all.forEach(([x, text, source], i) => {
-      const same = want ? text === want || source === want : !text && x.querySelector("img");
-      if (same && Math.abs(i - from) < far) { best = x; far = Math.abs(i - from); }
-    });
-    return best;
+    const same = texts.get(tag).filter(([, text, source]) => text === want || source === want);
+    return same.length === 1 ? same[0][0] : null;
+  }
+
+  // Where a selector of an earlier release leads in today's markup and, when it
+  // reads as one made before 0.9.4, its number today: less than 1 for front
+  // matter. Then the document was right in <body>, front matter was shown as
+  // text and a diagram was a <pre>, so the number counts them too. From 0.9.5 to
+  // 0.11.0 each table was in a <div>, counted with the diagrams' ones.
+  const front = JSON.parse(document.documentElement.dataset.front || "{}");
+  const KINDS = { pre: "pre,div.diagram", div: "div:not(.diagram)" };
+  function translated(selector, at) {
+    const [, tag, n = 1, rest = ""] = /^(?:body > )?(?!body|main)(\w+)(?::nth-of-type\((\d+)\))?( > .*)?$/.exec(selector) || [];
+    if (!tag) {
+      return [at(selector.replace(/^body > (?!main)/, "body > main > ")
+        .replace(/div\.table-wrap:nth-of-type\((\d+)\)( > table)?/, "table:nth-child($1 of table,div)")
+        .replace(/div\.table-wrap( > table)?/, "table")
+        .replace(/div\.diagram:nth-of-type\((\d+)\)/, "div.diagram:nth-child($1 of table,div)"))];
+    }
+    const number = n - (front[tag] || 0);
+    const el = at(`body > main > :nth-child(${number} of ${KINDS[tag] || tag})${rest}`);
+    return [el?.matches("div.diagram") ? el.querySelector("pre") : el, number];
   }
 
   // The selector first; if it matches nothing, the first element whose
@@ -201,23 +216,20 @@
       } catch { return null; } // a bad selector
     };
     const want = anchor.text;
+    const right = (x) => Boolean(x) && says(x, want);
     let el = at(anchor.selector);
-    if (markdown && anchor.selector && !(want && el && says(el, want))) {
-      // Before 0.9.4 the document was right in <body>, not in its <main>. From
-      // 0.9.4 to 0.11.0 each table was in a <div>, counted with the diagrams' ones.
-      const now = at(anchor.selector.replace(/^body > (?!main)/, "body > main > ")
-        .replace(/div\.table-wrap:nth-of-type\((\d+)\) > table/, "table:nth-child($1 of table,div)")
-        .replace("div.table-wrap > table", "table")
-        .replace(/div\.diagram:nth-of-type\((\d+)\)/, "div.diagram:nth-child($1 of table,div)"));
-      const moved = now && now !== el && (!want || says(now, want) || !(el || now.closest("div.diagram")));
-      if (moved) el = now;
-      // An image is commented by its paragraph, which has no text: its old
-      // number may be past the last one.
-      const image = !want && !replaced && /^(body > )?p(:nth-of-type\(\d+\))?$/.test(anchor.selector);
-      const stays = want ? replaced && el?.matches("td,th,a") : !image;
-      const tag = el ? el.localName : image ? "p" : "";
-      // Nothing has the text of an old page's line: it was front matter, which is not on the page now.
-      if (tag && !stays && !(el && says(el, want))) el = nearest(tag, el, want) || (moved && want && !replaced ? null : el);
+    if (markdown && anchor.selector && !anchor.selector.startsWith("main ")) {
+      const [now, number] = translated(anchor.selector, at);
+      if (right(now)) el = now;
+      // In a replaced file the untranslated number may lead to a neighbour that
+      // still has the text the comment asked to change.
+      else if (number !== undefined) { if (replaced || !right(el)) el = number < 1 ? null : now || el; }
+      // A later release counted diagrams alone: this one may be another now.
+      else if (!right(el) && !now?.closest("div.diagram")) el = el || now;
+    }
+    if (markdown && want && el && !right(el) && !(replaced && el.matches("td,th,a"))) {
+      // The controls of a diagram all have its source: its drawing stands for them.
+      el = single(el.localName, want) || (el.closest("div.diagram") && single("pre", want)) || el;
     }
     if (!el && want) {
       const raw = (x) => x.dataset?.mermaidSource || x.textContent || x.getAttribute("alt") || "";

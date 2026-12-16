@@ -1127,9 +1127,10 @@ the file was replaced while it was open.
   `{"type": "point", "x", "y"}`, the point as fractions (0 to 1) of the
   image's width and height. On a page it is `{"type": "element", "selector",
   "text", "x", "y", "width"}`: a CSS selector of the element tapped (at most
-  512 characters), the start of its visible text (at most 200), the point as
-  fractions of the element's box, and the window width in pixels at the time,
-  which tells the agent which layout the person saw. It may also carry
+  512 characters), the start of its visible text (at most 200; for a diagram of
+  a Markdown file, of its source), the point as fractions of the element's box,
+  and the window width in pixels at the time, which tells the agent which layout
+  the person saw. It may also carry
   `screen`, the name of the screen the element was on (at most 80: the
   outermost section, article, dialog or labelled block around it or itself,
   not main and not a control, by its
@@ -1291,13 +1292,17 @@ talk only through `postMessage`:
 A pin is placed by its selector; if that matches nothing, by the first
 element whose visible text starts with the anchor's `text`; if neither, it is
 not drawn. On a rendered Markdown page, whose markup changes with the service,
-a selector that leads to an element with other text gives way to the nearest
-element of the same tag whose whole text (its first 200 characters) is the
-anchor's `text`, if there is one. An anchor on a diagram, its drawing or its
-controls has the diagram's source as `text` and goes by it. When the file was
-replaced after the comment, a table cell and a link keep their selector: the
-text may be what the comment asked to change, and another element often says
-the same. When the element is on the page but not shown (another screen of
+a selector starts with `main` or an id (or is `body`, around the document).
+Another one was made by an earlier
+release and is read in the markup of that release, where front matter was text
+of the page and diagrams were code blocks. When the element it leads to has
+other text, the only element of the same tag whose whole text (its first 200
+characters) is the anchor's `text` takes its place; if several have it, none. An
+anchor on a diagram, its drawing or its controls has the diagram's source as
+`text` and goes by it. When the file was replaced after the comment, a table
+cell and a link keep their selector: the text may be what the comment asked to
+change, and another element often says the same.
+When the element is on the page but not shown (another screen of
 an app, a closed tab), the script reports it in `hidden` beside `missing`
 and the item says "on another screen"; otherwise it says "spot not found" and
 shows the anchor's text. The text match of an element that is not shown uses
