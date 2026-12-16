@@ -132,6 +132,10 @@ def test_projects(server):
     assert (art["project"], art["section"], art["expires_at"]) == (p["id"], "Mockups", None)
     out = cli(home, "replace", art["id"], str(page), "--section", "Docs", env=env)[1]
     assert (json.loads(out)["project"], json.loads(out)["section"]) == (p["id"], "Docs")
+    assert json.loads(cli(home, "set", art["id"], "--order", "-2", env=env)[1])["order"] == -2
+    assert json.loads(cli(home, "project-section-order", p["id"], "Docs", "3", env=env)[1])["order"] == 3
+    assert json.loads(cli(home, "project", p["id"], env=env)[1])["sections"] == [{"name": "Docs", "order": 3}]
+    assert json.loads(cli(home, "set", art["id"], "--order", "none", env=env)[1])["order"] is None
     assert json.loads(cli(home, "set", art["id"], "--section", "none", env=env)[1])["section"] is None
     out = json.loads(cli(home, "set", art["id"], "--project", "none", env=env)[1])
     assert out["project"] is None and out["expires_at"] is not None
@@ -1043,3 +1047,19 @@ def test_watch_hints_never_break_a_command(server, monkeypatch, capsys):
     ended = json.loads(mod.run(["wait", art["id"], "--once", "--timeout", "1"]))
     assert ended == {"event": "timeout"}
     assert "nothing on this computer" not in capsys.readouterr().err
+
+
+def test_cli_clears_a_section_order_and_refuses_a_non_number(server):
+    url, store, home = server
+    settings = {"AGENT_ARTIFACTS_URL": url, "AGENT_ARTIFACTS_KEY": store.add_agent("alice")}
+    page = home / "a.html"
+    page.write_text("<h1>hi</h1>")
+    p = json.loads(cli(home, "project-new", "Landing", env=settings)[1])["id"]
+    art = json.loads(cli(home, "upload", str(page), "--project", p, "--section", "Docs", env=settings)[1])["id"]
+    assert json.loads(cli(home, "project-section-order", p, "Docs", "3", env=settings)[1])["order"] == 3
+    assert cli(home, "project-section-order", p, "Docs", "first", env=settings)[0] == 2
+    assert json.loads(cli(home, "project", p, env=settings)[1])["sections"] == [{"name": "Docs", "order": 3}]
+    assert json.loads(cli(home, "project-section-order", p, "Docs", "none", env=settings)[1])["order"] is None
+    assert json.loads(cli(home, "set", art, "--order", "5", env=settings)[1])["order"] == 5
+    assert cli(home, "set", art, "--order", "first", env=settings)[0] == 2
+    assert json.loads(cli(home, "list", env=settings)[1])[0]["order"] == 5

@@ -58,7 +58,8 @@ different key, the old file is kept next to it as `env.bak-<date>-<time>`.
 
 If you have an account on the service, you can skip the key: `login`
 opens **Connect an agent?** in your browser, you sign in if asked and press
-**Connect agent**, and it saves a new key the same way:
+**Connect agent**, and it saves a new key the same way. Every agent of your
+account can read, change and delete all files and projects of the account:
 
 ```bash
 uv run ~/.claude/skills/agent-artifacts/scripts/artifacts_cli.py login https://art.example.org
@@ -140,15 +141,44 @@ extension** on **Connect the extension?**.
 
 **Publish.** Open the page, open the extension and choose:
 
-- the agent and the project; **No project** keeps the file 24 hours;
+- the agent and the project; another agent's project carries that agent's name.
+  Without a project the file is kept as long as the note under the field says;
 - **Visible area**, or **Full page** (Firefox only: the first time, Firefox
   asks to allow access to all sites, which it needs to capture a whole page).
 
-Press **Publish**, then **Open** or **Copy link**. If it fails, press **Retry**:
-you do not get a second file.
+Press **Publish**, then **Open** or **Copy link**. If it fails, a red
+line says why. **Retry** sends the same file, so you do not get a second one.
+When the server refuses the file there is no **Retry**: do what the line says
+and press **Publish** again.
 
-The file belongs to the agent exactly as if it had uploaded it. The agent is
+The file belongs to the agent exactly as if it had uploaded it; in another
+agent's project it belongs to that agent and uses its space. The agent is
 not notified; it sees the file in its project.
+
+**A series.** To show a way through an interface, collect frames and publish
+them as one file:
+
+- on each screen press Alt+Shift+S (change it in the browser's shortcut
+  settings), or right-click the page and choose **Agent Artifacts** › **Add to
+  series**: the visible area is added at once and the number on the
+  extension's icon grows;
+- for a menu or a tooltip, choose **Add to series in 3 s** in the same menu (or
+  **In 3 s** in the extension, once the series has a frame) and open it: the
+  icon counts 3-2-1, then takes the frame. In Firefox stay on the same page
+  while it counts, unless you allowed access to all sites for **Full page**:
+  otherwise the icon shows "!" and nothing is added;
+- or press **Add to series** under the preview in the extension.
+
+The frames stay in this browser until you publish or clear them; nothing is
+sent before. Open the extension and press **Review and publish**, or choose
+**Open series** in the page's menu. In the tab, write captions, move frames
+with the arrows or by dragging, and remove one with ✕ (**Undo** brings it
+back). Choose the agent and the project, press **Publish series**, then
+**Open** or **Copy link**; **Retry** after a failure sends the same file.
+Publishing clears the frames it sent; frames you add meanwhile stay for the
+next series. The series is one HTML file, held to the server's limit for one
+file: the tab shows its size. Addresses are published without their query and
+`#` part; a page that is not on the web (a local file) has no address.
 
 **Disconnect.** In the extension's settings, or under **Extensions** in the
 account.

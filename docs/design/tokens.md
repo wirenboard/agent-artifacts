@@ -133,12 +133,40 @@ theme.
 ### Where tokens do not reach
 
 Pins (`pin.css`, also drawn inside a page's sandbox), the outline of a
-pointed element (`pins.js`) and the plain-text and Markdown pages get no
-tokens: they write the **light** values out (`--blue-fill`, `--orange`,
+pointed element (`pins.js`) and plain-text pages get no tokens: they write the
+**light** values out (`--blue-fill`, `--orange`,
 `--purple-fill`, `--faint`, the dot's `--dot-*` (in pin-marks.js;
 `--dot-red` as pin.css's fallback), `--shadow-2`, `--fg`,
 `--surface`, `--line`, `--muted`, `--tint`) in both themes, since they sit
 on the file's own white canvas. Change them together with the tokens.
+
+Markdown pages use a separate reading palette, namespaced `--wb-*` so it
+cannot be confused with the service's own tokens. It follows WB.CAD's light
+and dark surfaces. The document uses a single column on phones. A table is as
+wide as its content and, when wider than the page, scrolls by itself, with no
+wrapper around it: the pins of older comments follow its CSS path. A diagram
+scrolls in its viewport; one that cannot be drawn shows its source as a code
+block. In print, tables and diagrams show in full, without the diagram's
+controls. Mermaid diagrams open fitted to
+the available area and have Fit, zoom out and zoom in controls; the buttons
+have a 44 px hit area on phones. Their palette follows live browser theme
+changes, and the viewport can be focused and scrolled with the keyboard.
+Recognized YAML front matter stays out of the prose and appears as a compact
+metadata block: status and ID, plus owner context and check references when present.
+Status is written in Russian words, not conveyed by colour alone. Unknown
+fields and empty values stay hidden; the original Markdown remains available
+to download.
+
+| Token | Light | Dark | Used for |
+| --- | --- | --- | --- |
+| `--wb-bg` | `#F6F5F2` | `#100F0F` | page, code blocks, table headings, quote and ID label backgrounds |
+| `--wb-surface` | `#FFFFFF` | `#1C1B1A` | document sheet, flowchart nodes and sequence actors |
+| `--wb-line` | `#DAD8CE` | `#343331` | borders, separators, diagram outlines and lifelines |
+| `--wb-fg` | `#1C1B1A` | `#CECDC3` | body text, diagram labels, actors and messages |
+| `--wb-mut` | `#6F6E69` | `#878580` | quote text |
+| `--wb-acc` | `#AF3800` | `#DA702C` | links, quote rule, specification ID marker and diagram arrows |
+| `--wb-warn` | `#F6E2C8` | `#3F2A12` | tertiary diagram nodes |
+| `--wb-room` | `#F3F1EA` | `#232221` | secondary diagram nodes |
 
 ### Contrast
 

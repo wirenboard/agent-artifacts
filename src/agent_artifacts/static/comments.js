@@ -1244,7 +1244,7 @@
   function pinList() {
     const shown = items().filter((it) => pinnable(it.anchor) && !draftVersionNote(it)).map((it) => ({
       key: it.key, label: it.label, anchor: it.anchor, tone: it.tone, fill: it.fill, badge: it.badge,
-      history: it.c?.pin_history,
+      history: it.c?.pin_history, replaced: model.beforeReplace(it, fileAt),
       lit: S.sel === it.key && (S.view === "item"
         || (S.view === "list" && (desk.matches || S.pos !== "strip"))),
     }));

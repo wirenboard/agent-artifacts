@@ -49,7 +49,7 @@ def test_anchor_checks_in_the_viewer():
 
 def test_anchors_made_and_checked_in_the_frame():
     assert number(r"return length\(best\) <= (\d+) \? best", PINS_JS) == comments.MAX_SELECTOR
-    assert number(r'el\.title \|\| "", (\d+)\);', PINS_JS) == comments.MAX_ANCHOR_TEXT
+    assert number(r'getAttribute\("title"\) \|\| "", (\d+)\);', PINS_JS) == comments.MAX_ANCHOR_TEXT
     assert number(r'document\.title \|\| "", (\d+)\);', PINS_JS) == comments.MAX_SCREEN
     length, hash_re = one(r"const isHash = .+?h\.length <= (\d+) && /\^(#.+?)\$/\.test\(h\)", PINS_JS)
     assert int(length) == comments.MAX_HASH

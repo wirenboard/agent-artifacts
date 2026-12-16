@@ -415,6 +415,14 @@ def _migrate_to_v26(db: sqlite3.Connection) -> None:
         db.execute(statement)
 
 
+def _migrate_to_v27(db: sqlite3.Connection) -> None:
+    db.execute("ALTER TABLE artifacts ADD COLUMN sort_order INTEGER")
+    db.execute(
+        "CREATE TABLE project_section_order (project TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE, "
+        "section TEXT NOT NULL, position INTEGER NOT NULL, PRIMARY KEY (project, section))"
+    )
+
+
 def _repair_comment_seq(db: sqlite3.Connection) -> None:
     """A counter behind its comments (added to a database that had comments,
     or comments written by an older version after a rollback) would hand out
@@ -456,6 +464,7 @@ _MIGRATIONS: tuple[Callable[[sqlite3.Connection], None], ...] = (
     _migrate_to_v24,
     _migrate_to_v25,
     _migrate_to_v26,
+    _migrate_to_v27,
 )
 
 
@@ -509,6 +518,7 @@ class Artifact:
     project: str | None = None
     section: str | None = None
     revision: str = field(default="", compare=False)
+    order: int | None = None
     version_id: str | None = field(default=None, compare=False)
 
 
@@ -519,7 +529,7 @@ _ARTIFACT_SQL = (
     "(SELECT COUNT(*) FROM comments c WHERE c.artifact_id = a.id AND c.resolved_at IS NULL), "
     "COALESCE(a.replaced_at, a.created_at), "
     # Rows written by older code after a rollback have no title.
-    "COALESCE(a.title, a.name), a.project, a.section, a.revision "
+    "COALESCE(a.title, a.name), a.project, a.section, a.revision, a.sort_order "
     "FROM visible_artifacts a"
 )
 
@@ -694,6 +704,10 @@ class DriveArtifactError(Exception):
 
 class _DrivePreflightMissing(Exception):
     """A previously live Drive artifact is no longer owned or live."""
+
+
+class NoSuchItem(Exception):
+    """A file or project that is missing or another account's."""
 
 
 class NoSuchProject(Exception):
@@ -1020,6 +1034,43 @@ class Store:
         ).fetchone()
         return Artifact(*row) if row else None
 
+    def account_peers(self, agent: str) -> list[str]:
+        """``agent`` and every other agent linked to the same account, itself
+        first. Only an explicit account link counts, never a name or a
+        resemblance; an unlinked agent has no peers."""
+        with self._conn() as db:
+            rows = db.execute(
+                "SELECT agent FROM account_agents WHERE account_id = "
+                "(SELECT account_id FROM account_agents WHERE agent = ?) AND agent != ? "
+                "ORDER BY agent",
+                (agent, agent),
+            ).fetchall()
+        return [agent] + [r[0] for r in rows]
+
+    def account_owner(self, agent: str, kind: str, item_id: str) -> str:
+        """Whose item ``item_id`` is, for ``agent`` acting on it: ``agent``
+        itself, or the peer of the same account that owns it (``kind`` is
+        "artifact" or "project"). Raises NoSuchItem for an unknown id and for
+        another account's, never None: the calls below read ``owner=None`` as
+        "no owner check". Routes get it through ``api.item_owner``.
+        Agent-API routes pass the result as ``owner`` to every owner-checked
+        call on that item; ``agent`` stays the caller (the Drive subject,
+        idempotency keys, review requests, which are the caller's own)."""
+        sql = {
+            "artifact": "SELECT owner FROM visible_artifacts WHERE id = ?",
+            "project": "SELECT owner FROM visible_projects WHERE id = ?",
+        }[kind]
+        with self._conn() as db:
+            row = db.execute(sql, (item_id,)).fetchone()
+        if row is None or (row[0] != agent and row[0] not in self.account_peers(agent)):
+            raise NoSuchItem
+        return row[0]
+
+    def list_for_account(self, agent: str) -> list[Artifact]:
+        """The live files of ``agent`` and of its peers, oldest first."""
+        found = [a for name in self.account_peers(agent) for a in self.list(name)]
+        return sorted(found, key=lambda a: (a.created_at, a.id))
+
     def list(self, owner: str) -> list[Artifact]:
         with self._conn() as db:
             rows = db.execute(
@@ -1034,6 +1085,7 @@ class Store:
         src: BinaryIO,
         *,
         owner: str,
+        uploaded_by: str | None = None,
         name: str,
         kind: str,
         size: int,
@@ -1047,7 +1099,8 @@ class Store:
         it. Returns None when there is no such artifact of ``owner``'s.
         Without a ``title`` a new artifact takes its name, a replaced one keeps
         its title; the same for ``project`` and ``section``, which cannot be
-        cleared here. Raises what _placed raises, storing nothing."""
+        cleared here. ``uploaded_by`` is the agent that sent it, when that is
+        not the owner. Raises what _placed raises, storing nothing."""
         new_id = artifact_id or secrets.token_urlsafe(16)
         with self.storage.stage(new_id, src) as staged:
             now = self.clock()
@@ -1079,6 +1132,7 @@ class Store:
                     project,
                     section,
                     replacing=artifact_id is not None,
+                    uploaded_by=uploaded_by,
                     now=now,
                     allow_expired=True,
                 )
@@ -1247,6 +1301,7 @@ class Store:
         src: BinaryIO,
         *,
         owner: str,
+        uploaded_by: str | None = None,
         name: str,
         kind: str,
         size: int,
@@ -1389,6 +1444,7 @@ class Store:
                 project,
                 section,
                 replacing=expected is not None,
+                uploaded_by=uploaded_by,
                 now=now,
             )
             if artifact is None:
@@ -1423,6 +1479,7 @@ class Store:
         section: str | None,
         *,
         replacing: bool,
+        uploaded_by: str | None,
         now: float,
         allow_expired: bool = False,
     ) -> Artifact | None:
@@ -1456,7 +1513,7 @@ class Store:
                 "added_at = ? WHERE id = ?",
                 (name, title, kind, size, expires, self.clock(), *placed, new_id),
             )
-        db.execute("UPDATE agents SET last_upload_at = ? WHERE name = ?", (now, owner))
+        db.execute("UPDATE agents SET last_upload_at = ? WHERE name = ?", (now, uploaded_by or owner))
         artifact = self._artifact(db, new_id, now=now)
         if artifact is None and allow_expired and expires is not None and expires <= now:
             row = db.execute(f"{_ARTIFACT_SQL} WHERE a.id = ?", (new_id,)).fetchone()
@@ -1513,9 +1570,9 @@ class Store:
         return placed
 
     def edit(self, artifact_id: str, *, owner: str, changes: dict) -> Artifact | None:
-        """Change a live artifact's ``title``, ``project`` or ``section``
-        (the keys of ``changes``; None clears the last two) without uploading
-        it again; None when ``owner`` has no such artifact. Raises what
+        """Change a live artifact's ``title``, ``project``, ``section`` or
+        ``order`` (the keys of ``changes``; None clears the last three) without
+        uploading it again; None when ``owner`` has no such artifact. Raises what
         _placed raises."""
         now = self.clock()
         with self._conn(write=True) as db:
@@ -1550,6 +1607,8 @@ class Store:
                 "section = ?, added_at = ? WHERE id = ?",
                 (changes.get("title"), expires, *placed, artifact_id),
             )
+            if "order" in changes:
+                db.execute("UPDATE artifacts SET sort_order = ? WHERE id = ?", (changes["order"], artifact_id))
             edited = self._artifact(db, artifact_id)
             if managed:
                 from .drive_rename import DriveRenames
@@ -1619,6 +1678,11 @@ class Store:
             ).fetchall()
         return [Project(*r) for r in rows]
 
+    def projects_for_account(self, agent: str) -> list[Project]:
+        """The projects of ``agent`` and of its peers, oldest first."""
+        found = [p for name in self.account_peers(agent) for p in self.projects(name)]
+        return sorted(found, key=lambda p: (p.created_at, p.id))
+
     def _project(self, db: sqlite3.Connection, project_id: str, owner: str | None) -> Project | None:
         row = db.execute(
             f"{_PROJECT_SQL} WHERE p.id = :id AND (:owner IS NULL OR p.owner = :owner) GROUP BY p.id",
@@ -1630,6 +1694,31 @@ class Store:
         """``owner``'s project and its files, in the project page's order."""
         return self._project_files(project_id, owner)
 
+    def order_project_section(self, project_id: str, section: str, order: int | None, *, owner: str) -> bool | None:
+        """Set or clear the order of an existing section."""
+        with self._conn(write=True) as db:
+            if self._project(db, project_id, owner) is None:
+                return None
+            if not db.execute(
+                "SELECT 1 FROM visible_artifacts WHERE project = ? AND section = ?", (project_id, section)
+            ).fetchone():
+                return False
+            if order is None:
+                db.execute("DELETE FROM project_section_order WHERE project = ? AND section = ?", (project_id, section))
+            else:
+                db.execute(
+                    "INSERT INTO project_section_order VALUES (?, ?, ?) ON CONFLICT(project, section) "
+                    "DO UPDATE SET position = excluded.position",
+                    (project_id, section, order),
+                )
+            return True
+
+    def project_section_orders(self, project_id: str) -> dict[str, int]:
+        with self._conn() as db:
+            return dict(
+                db.execute("SELECT section, position FROM project_section_order WHERE project = ?", (project_id,))
+            )
+
     def public_project(self, project_id: str) -> tuple[Project, list[Artifact]] | None:
         """Anyone's project and its files, for its page: whoever has the link
         may see it. Kept apart from ``project`` so an API call cannot drop
@@ -1639,8 +1728,7 @@ class Store:
     def _project_files(self, project_id: str, owner: str | None) -> tuple[Project, list[Artifact]] | None:
         """A project (``owner``'s only, unless None) and its files in the
         project page's order: those without a section first, then each
-        section by when its earliest file was added; inside, by when added;
-        ties by id."""
+        section by order and name; within each group by order and title."""
         with self._conn() as db:
             # Visibility and the section ordering must use the same snapshot.
             db.execute("BEGIN")
@@ -1651,23 +1739,23 @@ class Store:
                 f"{_ARTIFACT_SQL} WHERE a.project = ? ORDER BY a.added_at, a.id",  # noqa: S608
                 (project_id,),
             ).fetchall()
-            # When each section's earliest file was added: one grouped
-            # query, not a subquery per row.
-            first = dict(
+            saved = dict(
                 db.execute(
-                    "SELECT section, MIN(added_at) FROM visible_artifacts "
-                    "WHERE project = ? AND section IS NOT NULL GROUP BY section",
-                    (project_id,),
+                    "SELECT section, position FROM project_section_order WHERE project = ?", (project_id,)
                 ).fetchall()
             )
         files = [Artifact(*r) for r in rows]
-        loose = [a for a in files if a.section is None]
+
+        def file_key(a: Artifact) -> tuple:
+            return (a.order if a.order is not None else 0, a.title.casefold(), a.title, a.id)
+
+        loose = sorted((a for a in files if a.section is None), key=file_key)
         sections: dict[str, list[Artifact]] = {}
         for a in files:
             if a.section is not None:
                 sections.setdefault(a.section, []).append(a)
-        order = sorted(sections, key=lambda s: (first[s], s))
-        return project, loose + [a for s in order for a in sections[s]]
+        order = sorted(sections, key=lambda s: (saved.get(s, 0), s.casefold(), s))
+        return project, loose + [a for s in order for a in sorted(sections[s], key=file_key)]
 
     def project_summary(self, project_id: str, key_hash: str | None) -> dict | None:
         """For the project page's dot: per file of the project, the open

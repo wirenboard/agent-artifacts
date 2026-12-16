@@ -22,6 +22,18 @@ when requested or needed for the handoff. PDF, SVG, and archives support
 whole-file comments. If page- or element-level pins matter, use supported
 views and stable page or screen anchors.
 
+For Markdown, keep YAML front matter when the source needs it: the viewer shows
+selected metadata (status, ID, owner notes and tests), while downloads preserve
+the original block. Square-bracket IDs
+beginning `[R-`, `[AC-`, `[D-`, or `[Q-` render as compact labels outside code
+blocks. Mermaid fences render offline in the viewer; use its common diagram
+types such as flowcharts and sequence diagrams. Mermaid Tiny does not include
+architecture or mind map diagrams. The reading page follows the WB.CAD light
+and dark theme; wide tables, diagrams, and code blocks scroll within their own
+area on phone widths. Mermaid diagrams open fitted to the visible area and have
+Fit, zoom out, and zoom in controls. Their palette follows browser theme
+changes while open, and the viewport supports keyboard scrolling when zoomed.
+
 ## Interface workflow
 
 1. **Read the product references and establish the baseline.** For an

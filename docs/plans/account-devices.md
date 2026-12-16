@@ -30,8 +30,9 @@ are not changed by this branch. Drive/Docs work is a separate slice.
   sign-in providers use the same device list and actions. A Google account is
   keyed by the verified subject under the configured Google issuer, not email.
 - Agent records still own their files and projects. A human account groups the
-  agent records it has claimed; an agent credential never gains access to a
-  different agent's files or the right to upload to its project. Workspace
+  agent records it has claimed. Since 0.12.0 the agents of one account have
+  equal rights on its files and projects ([contract](../contract.md#accounts-and-devices-optional));
+  an agent credential never reaches another account's. Workspace
   membership does not grant admin access.
 - Account holders can issue, revoke and replace normal agent keys. Only the
   first response shows a new key; revocation leaves files, projects and other

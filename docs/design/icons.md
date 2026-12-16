@@ -16,7 +16,7 @@ Sizes below are before Text scaling.
 | ![menu](icons/menu.svg) | `menu` | icons.html | 19 header, 22 floating | ≡ in the header and the floating ≡ |
 | ![account row actions](icons/account-dots.svg) | `dots` | icons.html | 18, filled `currentColor` | Share and Delete for one file or project in Your account |
 | ![corners](icons/corners.svg) | `corners` | icons.html | 44 (the whole button), stroke 1, 70% | floating ≡ at rest: two corners of Exit full screen, the hint that a double tap leaves full screen |
-| ![close](icons/close.svg) | `close` | icons.html | 22 | floating ≡ while its menu is open |
+| ![close](icons/close.svg) | `close` | icons.html, extension/series-tab.js | 22; 18 in the series tab | floating ≡ while its menu is open; Remove frame N in the extension's series tab |
 | ![files](icons/files.svg) | `files` | icons.html | 20 | menu Project files (dots drawn with stroke 3); a project's square in Your account |
 | ![external](icons/external.svg) | `external` | icons.html | 20 | menu Open separately and Open in Google Drive |
 | ![share](icons/share.svg) | `share` | icons.html | 20 | menu Share… |
@@ -28,7 +28,7 @@ Sizes below are before Text scaling.
 | ![send](icons/send.svg) | `send` | comments.js | 18, stroke 2.4 | the round send button in the comment and reply fields |
 | ![left](icons/left.svg) | `left` | comments.js | 18 | item view: previous |
 | ![right](icons/right.svg) | `right` | comments.js | 18 item view, 15 group title | item view: next; a folded group title |
-| ![down](icons/down.svg) | `down` | comments.js, icons.html | 18 fold, 15 group title | fold button (⌄) on a phone; an open group title; a project's fold square and Other devices in Your account, turned right while folded |
+| ![down](icons/down.svg) | `down` | comments.js, icons.html, extension/series-tab.js | 18 fold, 15 group title | fold button (⌄) on a phone; an open group title; a project's fold square and Other devices in Your account, turned right while folded; Move frame N down in the extension's series tab, and turned over for up |
 | ![star](icons/star.svg) | `star` | pin-marks.js | 12 × 12 grid, filled `currentColor`; 20 in a normal pin, 18 in a normal list pin, 19 in the agent avatar | agent pins, avatar and Settings preview |
 | ![approved proposal](icons/approved-proposal.svg) | `approved` | pin-marks.js | same grid and size as `star`; the scaled star and check share one mark | approved agent proposal; leaves the badge position free |
 

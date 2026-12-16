@@ -127,6 +127,13 @@ async function tabOrder(p) {
     const connectExtension = () => consent(ctx, web, 'https://ndianfncllmhgafjpfoigihmghbjdoaj.chromiumapp.org/cb', 'Connect extension');
     const made = await api(claude, 'POST', '/api/v1/projects', {data: {title: 'Product launch'}});
     const project = (await made.json()).id;
+    // The other agent has a project of the same title: the list tells them apart.
+    await api(codex, 'POST', '/api/v1/projects', {data: {title: 'Product launch'}});
+    const hours = (await (await api(claude, 'GET', '/api/v1/me')).json()).limits.ttl_seconds / 3600;
+    const kept = `${hours} ${hours === 1 ? 'hour' : 'hours'}`;
+    // The fixture keeps the projects of earlier runs, which carry other names.
+    const options = async p => (await p.locator('#project option').allInnerTexts())
+      .filter(t => !t.includes(' · ') || t.includes(suffix));
     // The page the popup captures: another window, as the toolbar button's tab is not the popup's own.
     const target = await sw.evaluate(async url => {
       const w = await chrome.windows.create({url, focused: true});
@@ -203,7 +210,7 @@ async function tabOrder(p) {
       const agents = await p.locator('#agent option').allInnerTexts();
       assert(agents.includes(claudeName) && agents.includes(codexName), agents.join());
       assert.equal(await p.locator('#agent').inputValue(), claudeName, 'the last agent is preselected');
-      assert.deepEqual(await p.locator('#project option').allInnerTexts(), ['Product launch', 'No project']);
+      assert.deepEqual(await options(p), ['Product launch', `Product launch · ${codexName}`, 'No project'], 'another agent\'s project names its owner');
       assert.equal(await p.locator('#project').inputValue(), project, 'the last project is preselected');
       const full = p.getByRole('radio', {name: 'Full page', exact: true});
       assert(await full.isDisabled(), 'Full page is disabled in Chrome');
@@ -212,13 +219,80 @@ async function tabOrder(p) {
       await shoot(p, 'capture', label);
       await hitTargets(p, `capture ${label}`);
       await p.locator('#agent').selectOption(codexName);
-      await p.waitForFunction(() => document.querySelectorAll('#project option').length === 1);
-      assert.deepEqual(await p.locator('#project option').allInnerTexts(), ['No project'], 'projects follow the agent');
-      assert.equal(await p.locator('#project-note').innerText(), 'Without a project the file is kept 24 hours.');
+      await p.waitForFunction(() => document.querySelector('#project-note')?.textContent);
+      assert.deepEqual(await options(p), [`Product launch · ${claudeName}`, 'Product launch', 'No project'], 'agents of one account share its projects');
+      assert.equal(await p.locator('#project-note').innerText(), `Without a project the file is kept ${kept}.`);
       await shoot(p, 'capture-no-project', label);
+      // Until the chosen agent's projects are here, nothing is published into the other one's.
+      const publishButton = p.getByRole('button', {name: 'Publish', exact: true});
+      let answer;
+      const held = new Promise(done => { answer = done; });
+      const hold = async route => { await held; await route.continue(); };
+      await ctx.route(at('/api/v1/projects'), hold);
       await p.locator('#agent').selectOption(claudeName);
-      await p.waitForFunction(() => document.querySelectorAll('#project option').length === 2);
-      assert.deepEqual(await tabOrder(p), ['Settings', 'Visible area', 'agent', 'project', 'title', 'Publish']);
+      assert(await publishButton.isDisabled() && await p.locator('#project').isDisabled(), 'the form waits for the projects');
+      // Typing goes on where it was when they come.
+      await p.locator('#title').fill('');
+      await p.keyboard.type('Cheout');
+      for (let i = 0; i < 3; i++) await p.keyboard.press('ArrowLeft');
+      answer();
+      await p.waitForFunction(id => document.querySelector('#project')?.value === id, project);
+      await p.keyboard.type('ck');
+      assert.equal(await p.locator('#title').inputValue(), 'Checkout');
+      assert.equal(await p.locator('#agent').inputValue(), claudeName, 'the typing does not choose another agent');
+      await p.locator('#title').fill(target.title);
+      assert(await publishButton.isEnabled() && await p.locator('#project').isEnabled());
+      await ctx.unroute(at('/api/v1/projects'), hold);
+      // No connection: the error, and it is gone once the popup reads the server again.
+      const offline = route => route.abort('failed');
+      await ctx.route(at('/api/v1/projects'), offline);
+      await p.locator('#agent').selectOption(codexName);
+      await p.locator('.pub-error').waitFor();
+      assert.equal(await p.locator('.pub-error').innerText(), 'Could not reach the server. Check the connection and try again.');
+      assert.deepEqual(await p.locator('#project option').allInnerTexts(), ['No project']);
+      await ctx.unroute(at('/api/v1/projects'), offline);
+      await p.getByRole('button', {name: 'Settings', exact: true}).click();
+      await p.locator('[data-go="capture"]').first().click();
+      await p.waitForFunction(id => document.querySelector('#project')?.value === id, project);
+      assert.equal(await p.locator('.pub-error').count(), 0);
+      assert.deepEqual(await tabOrder(p), ['Settings', 'Visible area', 'Add to series', 'agent', 'project', 'title', 'Publish']);
+      // While it reads the agents again the form waits: a choice made now would be replaced.
+      let open;
+      const opening = new Promise(done => { open = done; });
+      const holdAgents = async route => { await opening; await route.continue(); };
+      await ctx.route(at('/api/v1/account/agents'), holdAgents);
+      await p.getByRole('button', {name: 'Settings', exact: true}).click();
+      await p.locator('[data-go="capture"]').first().click();
+      assert(await p.locator('#agent').isDisabled() && await p.locator('#project').isDisabled() && await publishButton.isDisabled(), 'the form waits for the agents');
+      await p.locator('#title').selectText(); // as Tab into the field does: what is typed next takes its place
+      open();
+      await p.waitForFunction(id => document.querySelector('#project')?.value === id && !document.querySelector('#agent').disabled, project);
+      await p.keyboard.type('New');
+      assert.equal(await p.locator('#title').inputValue(), 'New');
+      await p.locator('#title').fill(target.title);
+      await ctx.unroute(at('/api/v1/account/agents'), holdAgents);
+      // Another agent after a failure: no error and Publish again, not a Retry of the other choice.
+      const lost = route => route.request().method() === 'POST' ? route.abort('failed') : route.continue();
+      await ctx.route(at('/api/v1/artifacts'), lost);
+      await publishButton.click();
+      await p.getByRole('button', {name: 'Retry', exact: true}).waitFor();
+      await ctx.unroute(at('/api/v1/artifacts'), lost);
+      await p.locator('#agent').selectOption(codexName);
+      await p.waitForFunction(() => !document.querySelector('#project').disabled);
+      assert.equal(await p.locator('.pub-error').count(), 0);
+      assert(await publishButton.isEnabled());
+      // The key was revoked meanwhile: connect again, not a connection to check.
+      const gone = route => route.fulfill({status: route.request().url() === at('/oauth/token') ? 400 : 401, json: {error: 'invalid_grant'}});
+      await ctx.route(at('/api/v1/projects'), gone);
+      await ctx.route(at('/oauth/token'), gone);
+      await p.locator('#agent').selectOption(claudeName);
+      await p.getByRole('heading', {name: 'Connect again', exact: true}).waitFor();
+      await ctx.unroute(at('/api/v1/projects'), gone);
+      await ctx.unroute(at('/oauth/token'), gone);
+      await p.close();
+      p = await popup({server: base.origin, key, refresh: key, last: {agent: claudeName, [claudeName]: project}});
+      await p.locator('img[alt="Screenshot preview"]').waitFor();
+      await p.waitForFunction(id => document.querySelector('#project:enabled')?.value === id, project);
 
       // Firefox, stubbed: without access to all sites Full page says it asks once, and a refusal keeps Visible area.
       const ff = await popup({server: base.origin, key, refresh: key, last: {agent: claudeName}}, () => {
@@ -244,6 +318,16 @@ async function tabOrder(p) {
       });
       const before = (await files(claude)).length;
       assert.equal(await p.locator('#title').inputValue(), target.title, 'the title starts as the page title');
+      // A refusal a Retry would only repeat: its own next step, no Retry, and the next Publish is a new request.
+      const refuse = route => route.request().method() === 'POST'
+        ? route.fulfill({status: 507, json: {error: 'quota_exceeded', message: 'full', agent: codexName}}) : route.continue();
+      await ctx.route(at('/api/v1/artifacts'), refuse);
+      await p.getByRole('button', {name: 'Publish', exact: true}).click();
+      await p.locator('.pub-error').waitFor();
+      assert.equal(await p.locator('.pub-error').innerText(), `Could not publish the screenshot. The space of ${codexName} is full: delete some of its files and try again.`);
+      assert.equal(await p.getByRole('button', {name: 'Retry', exact: true}).count(), 0);
+      await shoot(p, 'publish-refused', label);
+      await ctx.unroute(at('/api/v1/artifacts'), refuse);
       await p.getByLabel('Title', {exact: true}).fill('Pricing – Acme');
       await p.getByRole('button', {name: 'Publish', exact: true}).focus();
       await p.keyboard.press('Enter');
@@ -272,7 +356,7 @@ async function tabOrder(p) {
       assert.match(made2.name, /^Pricing . Acme \d{4}-\d\d-\d\d \d\d-\d\d\.png$/);
       assert.equal(made2.type, 'png');
       assert.equal(made2.project, project);
-      assert.equal((await files(codex)).length, 0, 'the other agent has nothing');
+      assert.deepEqual((await files(codex)).filter(a => !a.agent), [], 'the other agent has nothing of its own');
       assert.equal(await p.locator('#link').inputValue(), made2.url);
       assert.equal(await p.getByRole('link', {name: /^Open/}).getAttribute('href'), made2.url);
       await p.getByRole('button', {name: 'Copy link', exact: true}).click();
@@ -289,11 +373,23 @@ async function tabOrder(p) {
       await p.locator('img[alt="Screenshot preview"]').waitFor();
       await p.getByRole('button', {name: 'Publish', exact: true}).click();
       await p.getByRole('heading', {name: 'Published', exact: true}).waitFor();
-      assert.match(await p.locator('p.st').innerText(), new RegExp(`^${codexName} · No project, kept 24 hours$`));
-      const own = await files(codex);
+      assert.match(await p.locator('p.st').innerText(), new RegExp(`^${codexName} · No project, kept ${kept}$`));
+      const own = (await files(codex)).filter(a => !a.agent);
       assert.equal(own.length, 1);
       assert.equal(own[0].project, null);
       await api(codex, 'DELETE', `/api/v1/artifacts/${own[0].id}`);
+      await p.close();
+
+      // Into another agent's project: the file is that agent's, and the window says so.
+      p = await popup({server: base.origin, key, refresh: key, last: {agent: codexName, [codexName]: project}});
+      await p.locator('img[alt="Screenshot preview"]').waitFor();
+      assert.equal(await p.locator('#project').inputValue(), project);
+      await p.getByRole('button', {name: 'Publish', exact: true}).click();
+      await p.getByRole('heading', {name: 'Published', exact: true}).waitFor();
+      assert.equal(await p.locator('p.st').innerText(), `${claudeName} · Product launch`);
+      const theirs = (await files(claude)).filter(a => !a.agent);
+      assert.equal(theirs.length, 1, 'the project\'s agent owns the file');
+      await api(claude, 'DELETE', `/api/v1/artifacts/${theirs[0].id}`);
       await p.close();
 
       // Settings: server, account, Disconnect revokes at once.
@@ -376,6 +472,30 @@ async function tabOrder(p) {
       await shoot(p, 'settings-connected', label);
     }
     await p.close();
+
+    // A Retry in another minute is the same request: the file name is made once, with the key. The clock
+    // here moves a minute on each new Date(); a name made again would be refused (409).
+    {
+      const r = await popup({server: base.origin, key: await connectExtension(), last: {agent: codexName}}, () => {
+        const Real = Date; let calls = 0;
+        globalThis.Date = class extends Real { constructor(...a) { super(...(a.length ? a : [Real.now() + 61000 * calls++])); } static now() { return Real.now(); } };
+      });
+      await r.locator('img[alt="Screenshot preview"]').waitFor();
+      const sent = [];
+      await ctx.route(at('/api/v1/artifacts'), async route => {
+        if (route.request().method() !== 'POST') return route.continue();
+        sent.push(route.request().postDataBuffer().toString('latin1').match(/filename="([^"]*)"/)[1]);
+        if (sent.length === 1) { await route.fetch(); return route.abort('failed'); }
+        return route.continue();
+      });
+      await r.getByRole('button', {name: 'Publish', exact: true}).click();
+      await r.getByRole('button', {name: 'Retry', exact: true}).click();
+      await r.getByRole('heading', {name: 'Published', exact: true}).waitFor();
+      await ctx.unroute(at('/api/v1/artifacts'));
+      assert.equal(sent.length, 2);
+      assert.equal(sent[0], sent[1], 'Retry sends the same file name');
+      await r.close();
+    }
 
     // Publishing: the busy state while the upload is on its way.
     p = await popup({server: base.origin, key: await connectExtension(), last: {agent: codexName}});

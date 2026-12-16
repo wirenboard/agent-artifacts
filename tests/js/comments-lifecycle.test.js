@@ -274,3 +274,16 @@ test('a review is not sent before the drafts it would publish are known', () => 
   context.fields.general.value = ' ';
   assert.equal(context.sendBlocked(false), true);
 });
+
+test('the page is told which comments and drafts are older than the file', () => {
+  const commentsModel = require('../../src/agent_artifacts/static/comments-model.js');
+  const anchor = { type: 'element', selector: 'td', text: 'No', x: 0.5, y: 0.5 };
+  const comment = (n, before) => ({ id: n, n, author: 'A', text: 'a', anchor, replies: [], before_replace: before });
+  const draft = (id, at) => ({ id, kind: 'comment', text: 'a', anchor, created_at: `2026-12-16T${at}:00Z` });
+  const S = { comments: [comment(1, true), comment(2, false)], drafts: [draft(3, '10:00'), draft(4, '12:00')], sel: null, view: 'list', pos: 'm', compose: null };
+  const model = commentsModel(S);
+  const context = vm.createContext({ S, model, items: model.items, pinnable: () => true, draftVersionNote: () => null,
+    desk: { matches: true }, sheet: { dataset: {} }, fileAt: '2026-12-16T11:00:00Z' });
+  vm.runInContext(part('  function pinList()', '  // A tap on a pin'), context);
+  assert.deepEqual(Array.from(context.pinList(), p => [p.key, p.replaced]).sort(), [['c1', true], ['c2', false], ['d3', true], ['d4', false]]);
+});

@@ -8,7 +8,7 @@
   <p role="status" data-claim-status hidden></p>
   <button type="button" class="btn" data-claim-retry hidden>Try again</button>
   <form method="post" action="/account/claim" class="account-form" data-claim-confirm{% if not claim_preview %} hidden{% endif %}>
-    <p>Link <strong data-claim-name>{{ claim_preview.agent if claim_preview else '' }}</strong> and its files and projects to {% if email %}<strong>{{ email }}</strong>{% elif signed_in %}this account{% else %}a new account{% endif %}.</p>
+    <p>Link <strong data-claim-name>{{ claim_preview.agent if claim_preview else '' }}</strong> and its files and projects to {% if email %}<strong>{{ email }}</strong>{% elif signed_in %}this account{% else %}a new account{% endif %}. A linked agent can read, change and delete every file and project of the account, and the account's other agents can do the same with this agent's.</p>
     <input type="hidden" name="code" value="{{ claim_code or '' }}">
     <input type="hidden" name="proof" value="{{ claim_preview.proof if claim_preview else '' }}">
     <input type="hidden" name="confirm" value="1">

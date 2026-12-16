@@ -35,6 +35,17 @@ FIREFOX_ID = "screenshots@agent-artifacts"
 FIREFOX_ID_RE = re.compile(r"[A-Za-z0-9._-]*@[A-Za-z0-9._-]+|\{[0-9A-Fa-f]{8}(-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}\}")
 HOST_RE = re.compile(r"[a-z0-9_-]+(\.[a-z0-9_-]+)*")  # the host names the popup accepts
 PRESET = 'const PRESET_SERVER = "";'
+# Copied as they are; popup.js is written with the preset server, site.css and the icons from elsewhere.
+FILES = (
+    "background.js",
+    "series.js",
+    "server.js",
+    "popup.html",
+    "popup.css",
+    "series.html",
+    "series.css",
+    "series-tab.js",
+)
 
 
 def chrome_id(key: str) -> str:
@@ -76,7 +87,7 @@ def manifest(browser: str, version: str, firefox_id: str, chrome_key: str) -> di
         data["key"] = chrome_key
     else:
         # Firefox runs the background as an event page.
-        data["background"] = {"scripts": ["background.js"]}
+        data["background"] = {"scripts": ["series.js", "background.js"]}
         # tabs.captureTab needs access to all sites in Firefox; asked on the first Full page.
         data["optional_host_permissions"] = [*data["optional_host_permissions"], "<all_urls>"]
         data["browser_specific_settings"] = {
@@ -108,7 +119,7 @@ def build(server: str = "", firefox_id: str = FIREFOX_ID, chrome_key: str = "", 
     for browser in ("chrome", "firefox"):
         out = dist / browser
         out.mkdir(parents=True)
-        for name in ("background.js", "popup.html", "popup.css"):
+        for name in FILES:
             shutil.copy(SRC / name, out / name)
         (out / "popup.js").write_text(popup)
         shutil.copy(ROOT / "src/agent_artifacts/static/site.css", out / "site.css")

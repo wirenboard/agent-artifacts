@@ -3,8 +3,11 @@ import io
 import json
 import os
 import re
+import shutil
+import subprocess
 import time
 from pathlib import Path
+from unittest.mock import AsyncMock
 
 import pytest
 from starlette.testclient import TestClient
@@ -20,7 +23,9 @@ PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 32
 
 
 @pytest.fixture
-def env(tmp_path):
+def env(tmp_path, monkeypatch):
+    # The app's own first purge runs in the background and, when late, would take what a test purges.
+    monkeypatch.setattr("agent_artifacts.web._purge_forever", AsyncMock())
     config = Config(
         data_dir=tmp_path,
         public_url="https://art.example.org",
@@ -174,6 +179,161 @@ def test_markdown_is_sent_for_the_browser_to_render(env):
     # The source sits in a <script> as JSON with "<" escaped: it cannot end it.
     assert "</script><script>x()" not in raw.text
     assert json.dumps(text).replace("<", "\\u003c") in raw.text
+
+
+def test_markdown_front_matter_and_mermaid_renderers_are_added_without_changing_source(env):
+    client, _, keys = env
+    plain = upload(client, keys["alice"], "plain.md", b"# Plain\n").json()
+    plain_page = client.get(f"/a/{plain['id']}/raw").text
+    assert 'globalThis["mermaid"]' not in plain_page
+
+    source = (
+        "---\nid: test\nstatus: agreed\n"
+        'owner_notes: "Visible context"\ntests:\n'
+        "  - tests/test_api.py::front_matter\n---\n\n"
+        "# Render test\n\nSee [R-DS-001] and [AC-DS-001].\n\n"
+        "```mermaid\nflowchart LR\n  A --> B\n```\n"
+    )
+    art = upload(client, keys["alice"], "render-test.md", source.encode()).json()
+    page = client.get(f"/a/{art['id']}/raw").text
+    assert 'globalThis["mermaid"]' in page
+    assert "jsyaml={}" in page  # without its parser every front matter shows as text
+    assert "const stripFrontMatter" in page
+    assert "const renderMetadata" in page
+    assert 'agreed", "Согласовано"' in page
+    assert "Примечание · " in page
+    assert "Проверки" in page
+    assert json.dumps(source).replace("<", "\\u003c") in page
+    assert 'securityLevel: "strict"' in page
+    assert "flowchart: { useMaxWidth: false }" in page
+    assert "sequence: { useMaxWidth: false }" in page
+    assert 'getPropertyValue("--wb-fg")' in page
+    assert "nodeTextColor: colors.fg" in page
+    assert "signalTextColor: colors.fg" in page
+    assert "pre.dataset.mermaidSource = code.textContent" in page
+    assert 'matchMedia("(prefers-color-scheme: dark)").addEventListener("change"' in page
+    assert 'makeButton("Fit", "Fit diagram to screen")' in page
+    assert 'makeButton("−", "Zoom out")' in page
+    assert 'makeButton("+", "Zoom in")' in page
+    assert "parseFloat(getComputedStyle(viewport).maxHeight)" in page
+    assert "const fitScale = Math.min(1, availableWidth / width, availableHeight / height)" in page
+    assert "minimum = Math.min(0.1, fitScale)" in page
+    assert "viewport.tabIndex = 0" in page
+
+
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        (b"# Plain\n", False),
+        (b"> ```mermaid\ngraph TD\n", True),
+        (b"- > ~~~MERMAID\ngraph TD\n", True),
+        (b"\xef\xbb\xbf```mermaid\n", True),
+        (b"---\nkey: |\n  ```mermaid\n...\n# Plain\n", True),
+        (b"---\nkey: x\n\n```mermaid\n", True),
+        (b"```text\n```mermaid\n", True),
+        (b"> " * 100000 + b"plain\n", False),
+    ],
+)
+def test_mermaid_bundle_detection_is_conservative(source, expected):
+    assert pages._has_mermaid_fence(io.BytesIO(source)) is expected
+
+
+def test_markdown_front_matter_checks_of_any_form_are_text():
+    template = (pages.HERE / "templates" / "markdown.html").read_text(encoding="utf-8")
+    function = re.search(r"const checkText = \(value\) => \{.*?\n  \};", template, re.S)
+    assert function
+    checks = [
+        "a.py",
+        {"a.py": "by hand"},
+        {"a.py": None},
+        {"a.py": "x", "b.py": "y"},
+        ["a.py", {"b.py": "y"}, None],
+        {"a.py": ["x", "y"]},
+        None,
+    ]
+    script = f"{function.group()}\nprocess.stdout.write(JSON.stringify({json.dumps(checks)}.map(checkText)));"
+    node = shutil.which("node")
+    assert node, "Node.js is installed in Dockerfile.ci for browser-related checks"
+    result = subprocess.run([node, "-e", script], capture_output=True, check=True, text=True)  # noqa: S603
+    assert json.loads(result.stdout) == [
+        "a.py",
+        "a.py: by hand",
+        "a.py",
+        "a.py: x, b.py: y",
+        "a.py, b.py: y",
+        "a.py: x, y",
+        "",
+    ]
+
+
+def test_markdown_front_matter_parser_keeps_body_and_reads_selected_metadata():
+    template = (pages.HERE / "templates" / "markdown.html").read_text(encoding="utf-8")
+    function = re.search(r"const stripFrontMatter = \(source\) => \{.*?\n\};", template, re.S)
+    assert function
+    sources = [
+        "---\n---\n# Main\n\n---\n\nAfter\n",
+        "---\n\n# Release notes\n\nIntro\n\n---\n\n## Section 2\n",
+        "---\nTitle:\nImportant content\n---\nLater\n",
+        '---\n"title": secret\n---\n# Body\n',
+        "---\n_private: secret\n---\n# Body\n",
+        "---\n\nstatus: draft\n---\n# Body\n",
+        "\ufeff---\nid: doc\nstatus: agreed\n"
+        'owner_notes: "Context: kept"\ntests:\n'
+        "  - tests/a.py::test_a\n---\n# Body\n",
+        "---\nstatus: draft\n",
+        "# No front matter\n",
+        "---\n- first\n- second\n---\n# Body\n",
+        "---\nstatus: draft\n...\n# Body\n",
+        "---\nid: 007\nstatus: 'agreed' # by whom\nowner_notes: |\n  One\n  two\ntests:\n- a.py\n- b.py\n---\n# Body\n",
+        "---\nid: ~\nstatus: agreed\nowner_notes: null\ntests:\n---\n# Body\n",
+    ]
+    script = (
+        f"const jsyaml = require({json.dumps(str(pages.STATIC_DIR / 'js-yaml.umd.min.js'))});\n"
+        + function.group()
+        + f"\nconst sources = {json.dumps(sources)};\n"
+        + "process.stdout.write(JSON.stringify(sources.map(stripFrontMatter)));"
+    )
+    node = shutil.which("node")
+    assert node, "Node.js is installed in Dockerfile.ci for browser-related checks"
+    result = subprocess.run([node, "-e", script], capture_output=True, check=True, text=True)  # noqa: S603
+    parsed = json.loads(result.stdout)
+    assert [p.pop("front") + p["body"] for p in parsed] == [s.removeprefix("\ufeff") for s in sources]
+    assert parsed == [
+        {"body": "---\n---\n# Main\n\n---\n\nAfter\n", "metadata": {}},
+        {"body": "---\n\n# Release notes\n\nIntro\n\n---\n\n## Section 2\n", "metadata": {}},
+        {"body": "---\nTitle:\nImportant content\n---\nLater\n", "metadata": {}},
+        {"body": "# Body\n", "metadata": {}},
+        {"body": "# Body\n", "metadata": {}},
+        {"body": "# Body\n", "metadata": {"status": "draft"}},
+        {
+            "body": "# Body\n",
+            "metadata": {
+                "id": "doc",
+                "status": "agreed",
+                "owner_notes": "Context: kept",
+                "tests": ["tests/a.py::test_a"],
+            },
+        },
+        {"body": "---\nstatus: draft\n", "metadata": {}},
+        {"body": "# No front matter\n", "metadata": {}},
+        {"body": "---\n- first\n- second\n---\n# Body\n", "metadata": {}},
+        {"body": "# Body\n", "metadata": {"status": "draft"}},
+        {
+            "body": "# Body\n",
+            "metadata": {"id": "007", "status": "agreed", "owner_notes": "One\ntwo\n", "tests": ["a.py", "b.py"]},
+        },
+        {"body": "# Body\n", "metadata": {"id": None, "status": "agreed", "owner_notes": None, "tests": None}},
+    ]
+
+
+def test_mermaid_is_sent_from_one_copy_in_memory():
+    def sent():
+        return list(pages.markdown_page(io.BytesIO(b"# Hi\n\n```mermaid\ngraph TD\n```\n"), "Page")[0])
+
+    first, second = sent(), sent()
+    shared = [a for a, b in zip(first, second, strict=True) if a is b]
+    assert sum(map(len, shared)) == (pages.STATIC_DIR / "mermaid.tiny.bundle.js").stat().st_size
+    assert b"\x00" not in b"".join(first)
 
 
 @pytest.mark.parametrize(

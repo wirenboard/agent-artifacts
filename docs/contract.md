@@ -40,7 +40,7 @@ skill and its `artifacts_cli.py` command.
 - Keeping files outside a project beyond their lifetime.
 - Versions or a history of replaced files. A replace overwrites; an agent
   that wants to keep the old one uploads a new file instead.
-- Projects shared between agents, nested sections, hand-set ordering, and
+- Projects shared between accounts, nested sections, and
   comments on a project as a whole.
 - Also out: devices, owner identity, mentions, notifications, editing or
   deleting a published comment from the viewer, and pins on PDFs, SVG and
@@ -54,7 +54,7 @@ content's magic bytes where the format has them. A mismatch is rejected.
 | Extension | Shown as | Extra downloads |
 | --- | --- | --- |
 | `.html`, `.htm` | the page, in a sandbox | — |
-| `.md` | rendered in the viewer's browser, in a sandbox | — |
+| `.md` | rendered in the viewer's browser, with selected YAML front matter shown as metadata, in a sandbox | — |
 | `.txt` | plain text, dark on white, in a sandbox | — |
 | `.pdf` | the browser's PDF viewer | — |
 | `.png`, `.jpg`, `.jpeg`, `.gif`, `.webp` | the image, fitted | — |
@@ -79,18 +79,22 @@ The values a running service applies now are in `limits` of
 ## HTTP API
 
 Agent calls carry `Authorization: Bearer <agent key>`. An artifact belongs to
-the agent that created it; another agent's artifact answers `404`, the same as
-a missing one.
+the agent that created it, or to the owner of the project it was uploaded into;
+an artifact of another account answers `404`, the same as a missing one. Agents
+linked to one account share their artifacts, see
+[Peer agents](#accounts-and-devices-optional); "the owner" of a file or comment
+below means the owning agent or such a peer, unless a call is said to need the
+owner's own key.
 
 | Call | Purpose | Answer |
 | --- | --- | --- |
 | `POST /api/v1/artifacts` | upload; multipart field `file`, optional fields `name`, `title`, `project` and `section`; optional `Idempotency-Key` header | `201` + artifact JSON, `409 idempotency_key_reused` or `idempotency_in_progress` |
 | `PUT /api/v1/artifacts/{id}` | replace the file, same fields; resets the lifetime; the type may change | `200` + artifact JSON |
-| `GET /api/v1/artifacts/{id}/content` | owner's exact current file with its original name and `X-Artifact-Revision` | `200` + original bytes |
+| `GET /api/v1/artifacts/{id}/content` | the exact current file with its original name and `X-Artifact-Revision` | `200` + original bytes |
 | `PUT /api/v1/artifacts/{id}/content` | replace with the same multipart fields and a quoted `If-Match` revision from the download | `200` + artifact JSON, `412 revision_conflict` if the revision changed |
-| `PATCH /api/v1/artifacts/{id}` | any of `{"title", "project", "section"}`, without uploading again | `200` + artifact JSON |
+| `PATCH /api/v1/artifacts/{id}` | any of `{"title", "project", "section", "order"}`, without uploading again | `200` + artifact JSON |
 | `DELETE /api/v1/artifacts/{id}` | delete now | `204` |
-| `GET /api/v1/artifacts` | the calling agent's live artifacts, those in projects too | `200` + list |
+| `GET /api/v1/artifacts` | the live artifacts of the calling agent and its peers, those in projects too | `200` + list |
 | `GET /api/v1/me` | the calling agent's name, space and role, and the limits its uploads are held to now | `200` + user JSON, see [Admin calls](#admin-calls), with `limits` |
 | `POST /api/v1/me/key` | a new key for the calling agent; the old one stops working, the files stay | `200` + `{"name", "key"}` |
 | `GET /api/v1/account/agents` | account key only: the agents linked to its account, most recent upload first | `200` + `[{"name", "active"}]` |
@@ -121,8 +125,9 @@ that arrives while the first one still runs waits for it, then answers the same
 way, or `409 idempotency_in_progress` after 30 seconds. A refused or failed
 upload frees its key. Keys are per agent and work with disk and Drive storage.
 
-Content calls require the agent's own key. Workspace Drive downloads use
-that agent's linked Google account and its Drive access. The revision is an
+Content calls require an agent key, a peer's included, not an account key.
+Workspace Drive downloads use the calling agent's linked Google account and
+its Drive access. The revision is an
 opaque identifier that changes on each successful content upload and is also
 returned as `revision` in artifact JSON. A move, title edit, or comment on
 its own keeps the content revision. Guarded replacement requires one strong
@@ -148,11 +153,11 @@ upload or replace; a `PATCH` does not change it.
 The `PATCH` body follows the [rules for the public calls](#comments): JSON
 only, at most 16 KB, with `Content-Length`. It needs at least one known
 field; an empty body, an unknown field or `"title": null` answers `400
-bad_request`. Another agent's, a missing or an expired artifact answers `404
+bad_request`. An artifact of another account, a missing or an expired one answers `404
 not_found`. `null` clears `project` or `section`, see [Projects](#projects).
 
 A Workspace Drive-backed file can change projects without a replace. Write
-through the current owner's linked Workspace account. Both managed folders
+through the calling agent's linked Workspace account. Both managed folders
 must be in the same configured My Drive root, with verifiably equivalent
 access. A real project change may include `title` and `section`. The
 artifact ID, Drive file, exact revisions, comments and mapped review Doc
@@ -173,6 +178,7 @@ Artifact JSON:
   "title": "Q3 report",
   "project": null,
   "section": null,
+  "order": null,
   "type": "html",
   "size": 48213,
   "created_at": "2026-11-20T10:00:00Z",
@@ -190,11 +196,13 @@ Errors are `{"error": "<code>", "message": "<text>"}` with codes
 `type_mismatch`, `quota_exceeded`, `storage_full`, `too_many` (a limit of
 [Projects](#projects)), `too_many_comments`, `too_many_drafts`,
 `too_many_replies`, and `forbidden` for admin calls. `quota_exceeded` also
-carries `used_bytes` and `quota_bytes`; a replace counts only the new file's
-size. Uploads must carry `Content-Length`; a body
+carries `used_bytes` and `quota_bytes`, and `agent` when the full space is a
+[peer's](#accounts-and-devices-optional) (its file, or an upload into its
+project): only that agent's files count there. A replace counts only the new
+file's size. Uploads must carry `Content-Length`; a body
 larger than the file limit is refused before it is read.
 
-Comments on the caller's own artifact (see [Comments](#comments)):
+Comments on an artifact of the caller or a peer (see [Comments](#comments)):
 
 | Call | Purpose | Answer |
 | --- | --- | --- |
@@ -218,9 +226,10 @@ limits are what bounds them.
 | Call | Purpose | Answer |
 | --- | --- | --- |
 | `POST /api/v1/projects` | `{"title"}` | `201` + project JSON |
-| `GET /api/v1/projects` | the caller's projects | `200` + list of project JSON |
+| `GET /api/v1/projects` | the projects of the calling agent and its peers | `200` + list of project JSON |
 | `GET /api/v1/projects/{id}` | one project with its files | `200` + project JSON with `"artifacts"`: a list of artifact JSON |
 | `PATCH /api/v1/projects/{id}` | `{"title"}` | `200` + project JSON |
+| `PUT /api/v1/projects/{id}/sections/order` | `{"section", "order"}`: sets a section's order, `null` clears it | `200` + `{"section", "order"}`, `404` when the project has no such section, `400` for an `order` that is not a signed 32-bit integer |
 | `DELETE /api/v1/projects/{id}` | delete the project and every file in it | `204` |
 | `GET /api/v1/projects/{id}/summary[?since=T]` | what is new for the agent on any file, in one request | `200` + `{"now", "files": [{"id", "title", "waiting", "accepted"}]}` |
 
@@ -239,13 +248,18 @@ server's time in seconds; the CLI passes the first answer's `now` as
 `since` on every later poll.
 
 `files` is the number of files; `GET /api/v1/projects/{id}` adds them as the
-list `artifacts`, in the project's order: files without a section first,
-then the sections, each ordered by when its earliest current file was added
-to the project, and inside a section the files in the order they were added
-to the project; ties go by id. `url` is the [project's page](#the-project-page).
+list `artifacts` and `sections` (names and optional order), in the project's
+order. Files without a section come first. Sections and files in each group
+sort by their integer `order`, then case-insensitively by name or title; a
+missing order counts as zero. Equal names use the original text, and files
+with equal titles use their IDs. `PATCH /api/v1/artifacts/{id}` sets a file's
+`order`; `null` clears it. A file keeps its order when it moves. A Drive-backed
+file takes `order` in a request of its own: together with a new title or
+project it answers `409 storage_conflict`. Orders are signed 32-bit integers. `url` is the
+[project's page](#the-project-page).
 
-- The project id is 128 random bits, like an artifact id. Another agent's
-  project answers `404`, the same as a missing one.
+- The project id is 128 random bits, like an artifact id. A project of
+  another account answers `404`, the same as a missing one.
 - A file in a project is as open as the project: its viewer page shows the
   project's file list, so anyone with the link to one file sees the titles
   of the project's other files and can open them. Moving a file into a
@@ -284,8 +298,9 @@ trimming, so "Mockups" and "mockups" are two sections.
 
 | Case | Answer |
 | --- | --- |
-| a project that does not exist or is another agent's, in a path or a field | `404 not_found` |
+| a project that does not exist or belongs to another account, in a path or a field | `404 not_found` |
 | an empty or unknown PATCH, `title: null`, an empty or too long text | `400 bad_request` |
+| a file and a project of two different agents of the account | `409 project_owner_mismatch` |
 | a section without a project | `400 bad_request` |
 | over a limit in the table below | `409 too_many` |
 
@@ -666,6 +681,15 @@ project routes still work without signing in.
   reads the tag of the open https tab (with `activeTab` and `scripting`, for
   at most half a second) and fills in that origin only when it is the tab's
   own; a build's server comes first, so no page stands in for it.
+  The extension also keeps a series of screenshots in the browser (IndexedDB)
+  and sends nothing of it before **Publish series**, which is one
+  `POST /api/v1/artifacts` of an HTML file as the chosen agent, with an
+  `Idempotency-Key` kept for **Retry**; it reads that agent's
+  `limits.max_file_bytes` from `GET /api/v1/me`. The popup and the series tab
+  also read `limits.ttl_seconds` there for the note under **Project**. For the
+  series it asks
+  `contextMenus` (the page's menu) and declares the Alt+Shift+S shortcut
+  (`commands`, no permission).
   With no keys and no setting the section is hidden.
 - **Create key** and **Connect agent** accept spaces in the name: the service
   trims it and turns each run of whitespace, with the hyphens touching it,
@@ -768,6 +792,23 @@ Without accounts these paths answer `404`.
   refresh sets last used). It is no agent: it acts only as
   described under [HTTP API](#http-api), and any other agent call answers `403`. An account has at most 10; **Disconnect** under
   **Extensions** or `/oauth/revoke` removes one.
+
+**Peer agents.** Agents linked to the same account (**Link agent**, a key
+created in **Agent keys**, or **Connect agent** after `login`) have equal rights on every file and project of that
+account. `GET /api/v1/artifacts` and `GET /api/v1/projects` list the items of
+all of them, and an item of another agent carries `agent`, the name of the
+agent that owns it (an agent's own items do not carry it). Every other agent
+call that takes a file or project id (read, replace, edit, rename, delete,
+comments, replies, `take`, drafts) works on a peer's item as on one's own. The
+file stays registered to its first owner: its quota, project and links do not
+change, and Drive writes go through the calling agent's linked Google account.
+The upload itself counts as the calling agent's most recent one.
+A file is put only into a project of its own owner: uploading with a peer's project registers the new file to that peer (its quota), and moving a file into a project of a different owner answers `409 project_owner_mismatch`. The `review-report` calls of Workspace reviews, and the review requests that come with them, stay with the owner's own key.
+
+Linking an agent therefore gives it full access to every file and project of the account, and the claim page, the connect page and **Add an agent** say so.
+Peers are found only through the account link, never by name; an agent not
+linked to any account has none, and an agent of another account sees and
+changes nothing of the above.
 
 ### Invite pages (no auth by default)
 
@@ -1086,9 +1127,10 @@ the file was replaced while it was open.
   `{"type": "point", "x", "y"}`, the point as fractions (0 to 1) of the
   image's width and height. On a page it is `{"type": "element", "selector",
   "text", "x", "y", "width"}`: a CSS selector of the element tapped (at most
-  512 characters), the start of its visible text (at most 200), the point as
-  fractions of the element's box, and the window width in pixels at the time,
-  which tells the agent which layout the person saw. It may also carry
+  512 characters), the start of its visible text (at most 200; for a diagram of
+  a Markdown file, of its source), the point as fractions of the element's box,
+  and the window width in pixels at the time, which tells the agent which layout
+  the person saw. It may also carry
   `screen`, the name of the screen the element was on (at most 80: the
   outermost section, article, dialog or labelled block around it or itself,
   not main and not a control, by its
@@ -1192,7 +1234,7 @@ Errors are JSON, never a page:
 
 | Case | Answer |
 | --- | --- |
-| no such artifact, or expired; the owner calls on another agent's artifact | `404 not_found` |
+| no such artifact, or expired; a call on another account's artifact | `404 not_found` |
 | no such comment number or draft, or a draft of another key | `404 not_found` |
 | an anchor of the wrong type for the file (a point on a page, an element on an image, any anchor on a PDF, SVG or archive), a number outside 0..1, a field too long or of the wrong type, unknown fields | `400 bad_request` |
 
@@ -1218,7 +1260,8 @@ talk only through `postMessage`:
   sends the pins to draw: a key, a short label (a number or a letter), the
   anchor, whose (own or other's), the fill (draft, awaiting approval, in
   force, rejected), the badge (the agent's state, the person's unsent
-  decision or an unseen reply) and whether it is lit, never texts or names;
+  decision or an unseen reply), whether the file was replaced after it and
+  whether it is lit, never texts or names;
   with them, whether pins are large and shaped (Settings), each taken only
   when it is `true`, and the dot's colour by name (Settings → Dot), taken
   only when it is the string `red`, `green` or `yellow` (anything else is red)
@@ -1248,7 +1291,18 @@ talk only through `postMessage`:
 
 A pin is placed by its selector; if that matches nothing, by the first
 element whose visible text starts with the anchor's `text`; if neither, it is
-not drawn. When the element is on the page but not shown (another screen of
+not drawn. On a rendered Markdown page, whose markup changes with the service,
+a selector starts with `main` or an id (or is `body`, around the document).
+Another one was made by an earlier
+release and is read in the markup of that release, where front matter was text
+of the page and diagrams were code blocks. When the element it leads to has
+other text, the only element of the same tag whose whole text (its first 200
+characters) is the anchor's `text` takes its place; if several have it, none. An
+anchor on a diagram, its drawing or its controls has the diagram's source as
+`text` and goes by it. When the file was replaced after the comment, a table
+cell and a link keep their selector: the text may be what the comment asked to
+change, and another element often says the same.
+When the element is on the page but not shown (another screen of
 an app, a closed tab), the script reports it in `hidden` beside `missing`
 and the item says "on another screen"; otherwise it says "spot not found" and
 shows the anchor's text. The text match of an element that is not shown uses
@@ -1272,8 +1326,9 @@ browser, how many replies of others it has shown for each comment
 ## Security
 
 **Links.** `id` is 128 random bits, URL-safe base64. It cannot be listed or
-guessed; the only listing is the owner agent's own `GET /api/v1/artifacts`.
-A project id is made the same way, and only its owner agent lists it.
+guessed; the only listing is the agent's own `GET /api/v1/artifacts`, plus
+those of the agents linked to the same account (see **Peer agents**).
+A project id is made the same way, and only those agents list it.
 
 **Agent keys.** Created by `agent-artifacts agent add <name>`, which prints the
 key once. Only its SHA-256 is stored. `agent remove <name>` revokes it and
@@ -1349,8 +1404,28 @@ a `<script>` (with `<` escaped, so the text cannot close the tag) together with
 a vendored copy of [marked](https://github.com/markedjs/marked)
 (`src/agent_artifacts/static/marked.umd.js`, v18.1.3, checked against the npm
 package's integrity hash); the viewer's browser renders it in the same sandbox.
+The viewer also includes js-yaml 5.6.0 (`src/agent_artifacts/static/js-yaml.umd.min.js`,
+checked against the npm package's integrity hash) to read front matter.
 Raw HTML inside the Markdown, event handlers included, is not filtered: it runs
 in the same sandbox with the same limits as an HTML artifact.
+
+A YAML front matter block at the start of the file (`---` through `---` or
+`...`) is replaced by selected metadata (status, ID, owner notes and tests).
+The block must parse as a YAML mapping. Text that is also a valid YAML mapping
+between these markers is treated as metadata. The stored file and its download are
+unchanged. Square-bracket IDs beginning `R-`, `AC-`, `D-` or `Q-` are shown as
+compact labels outside code blocks. Mermaid code fences render with the vendored
+Mermaid Tiny 12.4.1 bundle. A conservative scan includes the bundle for possible
+Mermaid fences, including some text that is not rendered as a diagram. The
+renderer uses strict security mode and limits diagram text and edge
+counts; a syntax error, or a type it does not draw, leaves the source visible. It supports the common
+diagram types in Mermaid Tiny, but not Mermaid's architecture or mind map
+diagrams. The light and dark reading styles follow the WB.CAD theme.
+Each diagram opens scaled to fit its visible area and has keyboard-accessible
+Fit, zoom out and zoom in controls. The control panel uses the page's actual
+light or dark palette and updates if the browser theme changes while open.
+The diagram viewport can take keyboard focus and scroll with the arrow keys
+after zooming.
 
 Images and PDFs are served without the sandbox, which would stop the browser's
 PDF viewer, but with `frame-ancestors 'self'`. The viewer page sends
@@ -1401,9 +1476,10 @@ the bare 22-character id or the file's `/a/{id}` or project's `/p/{id}` link;
 anything else exits 2 before any request. Files
 get `upload FILE [NAME]` and `replace ID FILE [NAME]`, both with the options
 `--title TEXT`, `--project ID` and `--section TEXT`, and `set ID [--title
-TEXT] [--project ID|none] [--section TEXT|none]`, which changes the details
+TEXT] [--project ID|none] [--section TEXT|none] [--order INTEGER|none]`, which changes the details
 alone (`none` clears). Projects get `project-new TITLE`, `projects`,
-`project ID`, `project-rename ID TITLE` and `project-delete ID`. Comments
+`project ID`, `project-rename ID TITLE`, `project-section-order ID SECTION INTEGER|none`
+and `project-delete ID`. Comments
 get the commands `comments ID`, `comment ID TEXT [--anchor JSON]`, `take ID`,
 `reply ID N TEXT [--wrote|--asked]`,
 `resolve ID N`, `reopen ID N` and `delete-comment ID N`, and `drop-drafts ID`

@@ -571,3 +571,19 @@ def test_refresh_rejections_are_not_retried_or_logged(monkeypatch, status, body,
         refresh_access(POLICY, REFRESH["author"], timeout=3)
     assert len(calls) == 1 and calls[0][1]["allow_redirects"] is False
     assert "sensitive value" not in str(exc.value) and REFRESH["author"] not in str(exc.value)
+
+
+def test_peer_agent_of_the_same_google_account_reads_and_replaces_through_its_own_subject(env):
+    client, store, _, keys, _, calls, _, _, _ = env
+    login(client, "author")
+    store.accounts.issue_agent_key("agent-author-2", google_subject="author")
+    peer = {"Authorization": "Bearer " + store.accounts.issue_agent_key("agent-author-3", google_subject="author")}
+    first = upload(client, keys["author"], "report.txt", DATA).json()
+    path = f"/api/v1/artifacts/{first['id']}"
+    client.cookies.clear()
+    assert client.get(path + "/content", headers=peer).content == DATA
+    replaced = client.put(path, headers=peer, files={"file": ("report.txt", b"peer bytes")})
+    assert replaced.status_code == 200 and replaced.json()["agent"] == "agent-author"
+    assert calls["operations"][-1][0] == "author"
+    assert store.get(first["id"]).owner == "agent-author"
+    assert client.get(path + "/content", headers=keys["author"]).content == b"peer bytes"

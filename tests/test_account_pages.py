@@ -144,6 +144,33 @@ def test_public_browser_claims_pairs_and_revokes_one_device(tmp_path):
         assert receiver.get(f"/a/{member}").status_code == 200
 
 
+def test_account_project_shows_sections_in_project_order(tmp_path):
+    store = Store(tmp_path, max_total_bytes=1_000_000)
+    key = store.add_agent("alice-agent")
+    headers = {"Authorization": f"Bearer {key}"}
+    with TestClient(create_app(Config(tmp_path, BASE, accounts=True), store), base_url=BASE) as client:
+        project = client.post("/api/v1/projects", headers=headers, json={"title": "Review"}).json()["id"]
+        for title, section in [("Zebra", "Beta"), ("Apple", "Beta"), ("Other", "Alpha")]:
+            response = client.post(
+                "/api/v1/artifacts",
+                headers=headers,
+                files={"file": ("a.md", b"x")},
+                data={"title": title, "project": project, "section": section},
+            )
+            assert response.status_code == 201
+        response = client.put(
+            f"/api/v1/projects/{project}/sections/order", headers=headers, json={"section": "Beta", "order": -1}
+        )
+        assert response.status_code == 200
+        assert use_claim(client, request_claim(client, key)).status_code == 303
+        page = client.get("/account").text
+        positions = [
+            page.index(text)
+            for text in (">Beta</h4>", ">Apple</span>", ">Zebra</span>", ">Alpha</h4>", ">Other</span>")
+        ]
+        assert positions == sorted(positions)
+
+
 class FakeGoogle:
     def __init__(self, config, public_url, raw_url):
         self.callbacks = {url + "/auth/callback" for url in (public_url, raw_url) if url}

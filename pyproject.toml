@@ -1,6 +1,6 @@
 [project]
 name = "agent-artifacts"
-version = "0.9.3"
+version = "0.12.2"
 description = "Share files from AI agents as short-lived links"
 readme = "README.md"
 license = "MIT"
@@ -44,6 +44,7 @@ ignore = ["S101"]
 # Test values, not secrets.
 "tests/**" = ["S105", "S106"]
 # Fixtures imported from another test module and used as test arguments.
+"tests/test_account_drive.py" = ["F811"]
 "tests/test_drive_archive.py" = ["F811"]
 "tests/test_drive_moves.py" = ["F811"]
 "tests/test_drive_project_rename.py" = ["F811"]

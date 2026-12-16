@@ -309,6 +309,10 @@ class AccountPages:
                 for a in self.store.list(agent.name):
                     (grouped[a.project] if a.project else standalone).append(a)
                 projects.extend(self.store.projects(agent.name))
+            for project in projects:
+                found = self.store.project(project.id, owner=project.owner)
+                if found is not None:
+                    grouped[project.id] = found[1]
             has_recovery = False
             if principal.device:
                 token = request.cookies[DEVICE_COOKIE]

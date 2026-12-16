@@ -1,5 +1,110 @@
 # Changelog
 
+## [Unreleased]
+
+## [0.12.2] - 2026-12-16
+
+- Pins of comments made before 0.9.4 on a Markdown file with front matter or
+  diagrams stay in place after the file was replaced with the text changed as
+  asked. In 0.9.4 to 0.12.1 they moved to a neighbouring element. They still can
+  if the same change gave the front matter another form, such as a list in
+  `tests`. Pins made with 0.9.4 to 0.12.1 look the same, and in such a file can
+  now move this way.
+- A pin on a text that the document has three times or more stays in place when
+  that text was changed as asked, as on a cell. If only one other place has the
+  text, the pin moves there.
+- A comment on a line of front matter says "spot not found" instead of pointing
+  at another paragraph.
+- Checks in front matter written without dashes are shown.
+- In the browser extension, typing goes on in the same field when the projects of
+  the chosen agent come late; before, the letters could choose another agent. The
+  series tab no longer says that the extension is not connected while it reads
+  the account. Update the installed extension to get this.
+
+## [0.12.1] - 2026-12-16
+
+- A pin on a table cell or a link of a Markdown file stays there after its text
+  was changed as asked. In 0.12.0 it moved to another one with the old text.
+- Pins made on tables and most diagrams of Markdown files with 0.9.5 to 0.11.0,
+  and on images before 0.9.4, are placed where they were put.
+- A comment on a diagram keeps the diagram's source as its text, so the pin
+  stays with that diagram when others are added.
+- Markup in a page that breaks the search for one pin no longer hides all pins.
+- Wide and zoomed diagrams print in full. Checks in front matter written as
+  `path: note` are shown again.
+- The browser extension says why a screenshot cannot be published, as it did
+  for a series: the file or request is too large, or the space of the named
+  agent is full. After a change of **Agent** it waits for that agent's projects
+  before **Publish**; without a connection it shows an error. Update the
+  installed extension to get this.
+- The upgrade notes say how to end an agent's access with accounts off and which
+  earlier releases work with a newer database.
+
+## [0.12.0] - 2026-12-16
+
+- Agents linked to the same account have equal rights on its files and
+  projects through the agent API: list, read, replace, edit, rename, delete and
+  review comments. An item of another agent names its owner in `agent`.
+- Naming a missing project, or one of another account, for a peer's file answers
+  `404 not_found`, as for one's own file. A repeated upload with the same
+  `Idempotency-Key` names the owner in `agent` like the first answer.
+- `quota_exceeded` names the agent whose space is full when that is a peer, and
+  an upload into a peer's project counts as the uploading agent's most recent.
+- Pins of comments made on Markdown files before 0.9.4 are placed on the text
+  they were put on again, not on the element that now has its position.
+- A Mermaid diagram that cannot be drawn shows its source instead of an empty
+  space. Front matter text may take any YAML form: multi-line notes and
+  unindented lists are shown whole.
+- Viewing a Markdown file with a diagram no longer takes several megabytes of
+  server memory for each reader. Wide tables print in full.
+- The browser extension names the owner of another agent's project in **Project**
+  and on **Published**, and in a series the agent whose space is full. It shows
+  how long the server keeps a file without a project instead of always saying 24
+  hours. Update the installed extension to get this.
+- **Add an agent** says before **Create key** that the agent gets full access to
+  the account's files and projects.
+- The CLI's help and the skill say that `list` and `projects` include the files
+  and projects of the account's other agents.
+
+## [0.11.0] - 2026-12-14
+
+- The database moves to version 27 on first start; back it up before
+  upgrading. Releases 0.9.3 to 0.10.0 still serve it if you roll back, without
+  showing orders; only their Drive inventory and archive tool refuses it.
+- Agents can assign an order to project sections and files. Unset orders count
+  as zero, with alphabetical ties. Existing projects now use alphabetical
+  order by default instead of creation order. The account's expanded project
+  list shows section headings in the same order as the project page.
+- Markdown front matter is recognized as a YAML mapping, preserving documents
+  whose opening horizontal rule precedes non-YAML text. Ambiguous text that is
+  also a valid YAML mapping is still treated as front matter.
+- Mermaid diagrams in Markdown lists and block quotes load their renderer. A
+  conservative scan may also load it for non-diagram examples or metadata.
+
+## [0.10.0] - 2026-12-14
+
+- Markdown files with YAML front matter show their status and ID, plus owner
+  context and check references when present, in a compact block before the
+  document. The original source and download stay unchanged.
+
+## [0.9.5] - 2026-12-13
+
+- Mermaid diagrams now use the same light or dark palette as the Markdown
+  page, including flowchart node labels and sequence message text. Diagrams
+  open fitted to the visible area and have Fit, zoom out and zoom in controls.
+  Their colors follow live browser theme changes, and zoomed diagrams scroll
+  with the keyboard.
+
+## [0.9.4] - 2026-12-13
+
+- Markdown files hide YAML front matter in the viewer, render WB.CAD
+  specification IDs as compact labels, and render common Mermaid diagrams
+  offline. Wide tables and diagrams scroll within their own area on phones.
+- The browser extension collects a series of screenshots and publishes it as one
+  file: press Alt+Shift+S on each screen, or choose **Add to series** in the
+  extension's window or the page's menu. For the menu item it asks for the new
+  permission `contextMenus`.
+
 ## [0.9.3] - 2026-12-10
 
 - A slow or briefly failing server no longer shows as an error when the viewer

@@ -1,6 +1,7 @@
 import re
 import sqlite3
 import threading
+from unittest.mock import AsyncMock
 
 import pytest
 from starlette.testclient import TestClient
@@ -16,7 +17,9 @@ TTL = 48 * 3600
 
 
 @pytest.fixture
-def env(tmp_path):
+def env(tmp_path, monkeypatch):
+    # The app's own first purge runs in the background and, when late, would take what a test purges.
+    monkeypatch.setattr("agent_artifacts.web._purge_forever", AsyncMock())
     config = Config(data_dir=tmp_path, public_url="https://art.example.org", max_file_bytes=1000)
     store = Store(tmp_path, max_total_bytes=10**6, ttl_seconds=TTL)
     keys = {name: store.add_agent(name) for name in ("alice", "bob")}
@@ -258,16 +261,41 @@ def test_project_files_in_the_page_order(env):
     add("D1", "Docs")
     a2 = add("A2", "Apps")
     add("p2")
-    # Moving the earliest Apps file away makes Apps later than Docs.
+    # Moving a file away and back does not affect the alphabetical order.
     first = [a for a in store.list("alice") if a.title == "A1"][0].id
     patch(client, keys["alice"], first, {"project": None})
     later(store, 1)
     patch(client, keys["alice"], first, {"project": p, "section": "Apps"})
     got = client.get(f"/api/v1/projects/{p}", headers=auth(keys["alice"])).json()
-    assert [a["title"] for a in got["artifacts"]] == ["s1", "plain", "p2", "D1", "A2", "A1"]
+    assert [a["title"] for a in got["artifacts"]] == ["p2", "plain", "s1", "A1", "A2", "D1"]
     assert got["artifacts"][4]["id"] == a2
     listed = client.get("/api/v1/artifacts", headers=auth(keys["alice"])).json()
     assert {a["project"] for a in listed} == {p}
+
+
+def test_project_section_and_file_order(env):
+    client, store, keys = env
+    key = keys["alice"]
+    p = new_project(client, key).json()["id"]
+    zebra = upload(client, key, title="Zebra", project=p, section="Beta").json()["id"]
+    apple = upload(client, key, title="Apple", project=p, section="Beta").json()["id"]
+    upload(client, key, title="Other", project=p, section="Alpha")
+    url = f"/api/v1/projects/{p}/sections/order"
+    assert client.put(url, headers=auth(keys["bob"]), json={"section": "Beta", "order": -1}).status_code == 404
+    assert client.put(url, headers=auth(key), json={"section": "Missing", "order": -1}).status_code == 404
+    assert client.put(url, headers=auth(key), json={"section": "Beta", "order": True}).status_code == 400
+    assert client.put(url, headers=auth(key), json={"section": "Beta", "order": -1}).status_code == 200
+    assert patch(client, key, zebra, {"order": -2}).json()["order"] == -2
+    assert patch(client, key, apple, {"order": 2**40}).status_code == 400
+    result = client.get(f"/api/v1/projects/{p}", headers=auth(key)).json()
+    assert result["sections"] == [{"name": "Beta", "order": -1}, {"name": "Alpha", "order": None}]
+    assert [a["title"] for a in result["artifacts"]] == ["Zebra", "Apple", "Other"]
+    reopened = Store(store._db.parent, max_total_bytes=10**6, ttl_seconds=TTL)
+    assert [a.title for a in reopened.project(p, owner="alice")[1]] == ["Zebra", "Apple", "Other"]
+    assert patch(client, key, zebra, {"order": None}).json()["order"] is None
+    assert client.put(url, headers=auth(key), json={"section": "Beta", "order": None}).status_code == 200
+    result = client.get(f"/api/v1/projects/{p}", headers=auth(key)).json()
+    assert [a["title"] for a in result["artifacts"]] == ["Other", "Apple", "Zebra"]
 
 
 def test_quota_counts_project_files(env):
@@ -361,11 +389,11 @@ def test_the_project_page_lists_files_by_section(env):
         for x in (
             ids["Brief"],
             ids["Notes"],
+            "App &lt;mockups&gt;</h2>",
+            ids["Main"],
             "Contracts</h2>",
             ids["Contract"],
             ids["Estimate"],
-            "App &lt;mockups&gt;</h2>",
-            ids["Main"],
         )
     ]
     assert order == sorted(order)
@@ -529,10 +557,10 @@ def test_a_project_files_header_lists_the_project(env):
         drop.index(x)
         for x in (
             f'href="/a/{ids["Brief <i>"]}"',
-            "Contracts</h2>",
-            f'href="/a/{ids["Contract"]}"',
             "App &lt;mockups&gt;</h2>",
             f'href="/a/{ids["Main"]}"',
+            "Contracts</h2>",
+            f'href="/a/{ids["Contract"]}"',
             f'href="/p/{p}"',
         )
     ]
@@ -669,3 +697,27 @@ def test_double_tap_hint_is_on_the_floating_button_only(env):
         }
         assert 'class="float-hint"' in inside["float-button"], path
         assert "float-hint" not in inside["menu-button"], path
+
+
+def test_unset_order_is_zero_ties_ignore_case_and_an_order_can_change(env):
+    client, _, keys = env
+    key = keys["alice"]
+    p = new_project(client, key).json()["id"]
+    ids = {}
+    for title, section in (("x", "Apps"), ("B", "docs"), ("a", "docs"), ("y", "Zoo")):
+        ids[title] = upload(client, key, title=title, project=p, section=section).json()["id"]
+    url = f"/api/v1/projects/{p}/sections/order"
+
+    def order():
+        got = client.get(f"/api/v1/projects/{p}", headers=auth(key)).json()
+        return [s["name"] for s in got["sections"]], [a["title"] for a in got["artifacts"]]
+
+    # Ties ignore case: by code points it would be Apps, Zoo, docs and B, a.
+    assert order() == (["Apps", "docs", "Zoo"], ["x", "a", "B", "y"])
+    # Unset counts as zero: a positive order goes behind the unset ones.
+    assert client.put(url, headers=auth(key), json={"section": "Apps", "order": 1}).status_code == 200
+    assert patch(client, key, ids["a"], {"order": 1}).status_code == 200
+    assert order() == (["docs", "Zoo", "Apps"], ["B", "a", "y", "x"])
+    # An order that is set can be changed.
+    assert client.put(url, headers=auth(key), json={"section": "Apps", "order": -1}).status_code == 200
+    assert order()[0] == ["Apps", "docs", "Zoo"]
