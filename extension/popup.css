@@ -9,7 +9,7 @@ body { display: block; height: auto; width: 360px; max-width: 100%; }
 .pop .join p { margin: 0 0 10px; }
 :is(.pop, .side) .account-form input, :is(.pop, .side) select { max-width: none; }
 :is(.pop, .side) .account-form > label, :is(.pop, .side) .fld > label { display: block; font-weight: 600; font-size: 15px; }
-:is(.pop, .side) select { display: block; width: 100%; height: 40px; margin: 2px 0 6px; padding: 10px 12px; color: var(--fg); background: var(--field);
+:is(.pop, .side) select { display: block; width: 100%; height: 40px; margin: 2px 0 6px; padding: 0 12px; color: var(--fg); background: var(--field);
   border: 0; border-radius: 10px; font: inherit; font-size: 16px; line-height: 20px; outline: none; transition: box-shadow .15s, background .15s; }
 :is(.pop, .side) select:focus, :is(.pop, .side) .account-form input:focus { background: var(--bg); box-shadow: 0 0 0 1px var(--hair), 0 0 0 4px var(--tint-2); }
 :is(.pop, .side) select:disabled, :is(.pop, .side) input:disabled { opacity: .5; }

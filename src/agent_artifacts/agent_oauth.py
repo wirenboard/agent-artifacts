@@ -71,8 +71,11 @@ def extension_origins(ids: Iterable[str]) -> dict[str, str]:
     return origins
 
 
-# The extension's own redirect origins for its pinned IDs; AA_EXTENSION_IDS adds a build of your own.
-EXTENSIONS = extension_origins(("ndianfncllmhgafjpfoigihmghbjdoaj", "screenshots@agent-artifacts"))
+# The extension's own redirect origins for its pinned IDs: Chrome's unpacked build and its Web Store item,
+# and Firefox. AA_EXTENSION_IDS adds a build of your own.
+EXTENSIONS = extension_origins(
+    ("ndianfncllmhgafjpfoigihmghbjdoaj", "kbfakenndogbafdlckfleadnplfpmfpl", "screenshots@agent-artifacts")
+)
 _STATE = re.compile(r"[\x21-\x7e]{1,512}")
 _CHALLENGE = re.compile(r"[A-Za-z0-9_-]{43}")  # base64url SHA-256, no padding
 _VERIFIER = re.compile(r"[A-Za-z0-9._~-]{43,128}")  # RFC 7636 section 4.1

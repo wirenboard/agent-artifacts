@@ -83,7 +83,8 @@ Each slice is a separate reviewed pull request.
      parameters: `404` there, `400` on a server with accounts.
    - The Chrome ID is pinned with the manifest `key`, the Firefox one with
      `browser_specific_settings.gecko.id`:
-     - Chrome: `ndianfncllmhgafjpfoigihmghbjdoaj`;
+     - Chrome: `ndianfncllmhgafjpfoigihmghbjdoaj`; the Chrome Web Store item
+       has an ID of its own, `kbfakenndogbafdlckfleadnplfpmfpl`;
      - Firefox: `screenshots@agent-artifacts`.
 
      The signing key for the Chrome ID is kept outside the repository.

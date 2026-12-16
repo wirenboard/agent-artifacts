@@ -2,6 +2,19 @@
 
 ## [Unreleased]
 
+## [0.13.1] - 2026-12-16
+
+- The browser extension can be published in the Chrome Web Store and in the
+  catalogue of addons.mozilla.org. The server accepts the ID of the Chrome Web
+  Store item, a release holds its package, and the
+  [texts for both stores](docs/extension-stores.md) and the
+  [privacy policy](docs/extension-privacy.md) are in the repository.
+- The Firefox extension now declares what it sends to your server: screenshots,
+  the titles and addresses of the captured pages, and the key the server gave it.
+  It declared that it sends nothing. Firefox asks you to agree to this when it updates the extension.
+- In the extension's lists of agents and projects, letters such as "g" are no
+  longer cut off at the bottom.
+
 ## [0.13.0] - 2026-12-16
 
 - Files kept in Google Drive no longer expire outside a project either, and no

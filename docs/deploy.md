@@ -274,6 +274,12 @@ that first signed it, so the fork's build needs IDs of its own, and the server m
 4. Push a release tag `vX.Y.Z` matching `project.version`: the workflow builds, signs and
    attaches the packages.
 
+With the repository variable `EXTENSION_AMO_CHANNEL` set to `listed`, the workflow submits the version to
+the public catalogue of addons.mozilla.org instead, with the texts of `extension/amo-metadata.json`, and the
+release holds no `.xpi`. A version number can be used once: a version signed for a release page cannot be
+listed later. [Publishing the extension in the stores](extension-stores.md) has the texts and answers for
+both stores.
+
 `compose.yaml` passes `AA_PUBLIC_URL`, `AA_RAW_URL`, `AA_EXTENSION_URL` and `AA_EXTENSION_IDS` into the
 container.
 To change another one, add it under `environment:` in `compose.override.yaml`:

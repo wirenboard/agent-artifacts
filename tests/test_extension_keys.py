@@ -17,10 +17,13 @@ from agent_artifacts.web import create_app
 
 CHROME_HOST = "https://ndianfncllmhgafjpfoigihmghbjdoaj.chromiumapp.org"
 FIREFOX_HOST = "https://38588ada25b41bb752bd3dd711021f42e6960635.extensions.allizom.org"
+STORE_HOST = "https://kbfakenndogbafdlckfleadnplfpmfpl.chromiumapp.org"  # the Chrome Web Store item
 CHROME, FIREFOX = CHROME_HOST + "/cb", FIREFOX_HOST + "/cb"
 
 
-@pytest.mark.parametrize("redirect", [CHROME, FIREFOX, CHROME_HOST + "/a/b_c-d.e~f", FIREFOX_HOST + "/"])
+@pytest.mark.parametrize(
+    "redirect", [CHROME, STORE_HOST + "/cb", FIREFOX, CHROME_HOST + "/a/b_c-d.e~f", FIREFOX_HOST + "/"]
+)
 def test_extension_redirects_are_accepted(tmp_path, monkeypatch, redirect):
     _, app = workspace_app(tmp_path, monkeypatch)
     with TestClient(app, base_url=BASE) as client:

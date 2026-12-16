@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agent Artifacts: show your agent what you see</title>
+<meta name="description" content="A free, open-source browser extension that publishes screenshots to your own Agent Artifacts server, where your AI agent finds them.">
+<link rel="icon" href="icon.png">
+<style>
+:root { --bg: #fff; --ink: #1c1c1e; --muted: #6e6e73; --line: #e5e5ea; --soft: #f2f2f7; --blue: #0a64d8; --pri: #1c1c1e; --on-pri: #fff; color-scheme: light; }
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #1c1c1e; --ink: #f2f2f4; --muted: #a1a1a6; --line: #3a3a3c; --soft: #2c2c2e; --blue: #4c9bff; --pri: #0a6edc; --on-pri: #fff; color-scheme: dark; }
+}
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 17px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; -webkit-text-size-adjust: 100%; }
+.wrap { max-width: 1080px; margin-inline: auto; padding-inline: 20px; }
+a { color: var(--blue); text-underline-offset: 3px; }
+a:focus-visible { outline: 3px solid var(--blue); outline-offset: 3px; border-radius: 6px; }
+h1, h2, h3 { line-height: 1.15; letter-spacing: -0.015em; text-wrap: balance; margin: 0; }
+h1 { font-size: clamp(36px, 7vw, 60px); font-weight: 700; letter-spacing: -0.03em; max-width: 16ch; }
+h2 { font-size: clamp(26px, 4vw, 34px); font-weight: 700; }
+h3 { font-size: 19px; font-weight: 650; letter-spacing: 0; }
+p { margin: 0; max-width: 62ch; text-wrap: pretty; }
+img { display: block; max-width: 100%; height: auto; }
+.shot { border: 1px solid var(--line); border-radius: 12px; }
+
+header { display: flex; align-items: center; justify-content: space-between; padding-top: 18px; padding-bottom: 18px; }
+.name { display: flex; align-items: center; gap: 10px; font-weight: 650; color: inherit; text-decoration: none; }
+.name img { width: 32px; height: 32px; }
+header > a:last-child { padding: 10px 0; }
+
+.hero { padding-top: clamp(28px, 6vw, 72px); }
+.hero p { margin-top: 18px; font-size: clamp(18px, 2.2vw, 21px); color: var(--muted); max-width: 46ch; }
+.get { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 28px; }
+.btn { display: inline-flex; align-items: center; min-height: 48px; padding: 0 22px; border-radius: 12px; background: var(--soft); color: var(--ink); font-weight: 600; text-decoration: none; }
+.btn.pri { background: var(--pri); color: var(--on-pri); }
+.btn:hover { filter: brightness(1.12); }
+.hero .free { margin-top: 14px; font-size: 15px; }
+.hero .shot { margin-top: clamp(32px, 5vw, 56px); width: 100%; }
+
+section { padding-top: clamp(56px, 9vw, 104px); }
+.row { display: grid; gap: 24px; margin-top: 32px; }
+.row + .row { margin-top: 48px; }
+.row p { margin-top: 8px; color: var(--muted); }
+kbd { font: 600 14px/1 ui-monospace, "SF Mono", Menlo, Consolas, monospace; padding: 3px 7px; border-radius: 6px; background: var(--soft); color: var(--ink); white-space: nowrap; }
+@media (min-width: 820px) {
+  .row { grid-template-columns: 5fr 7fr; gap: 48px; align-items: center; }
+}
+
+.lead { margin-top: 14px; color: var(--muted); }
+.facts { display: grid; gap: 28px 48px; margin: 32px 0 0; padding: 0; list-style: none; }
+.facts p { margin-top: 6px; color: var(--muted); }
+@media (min-width: 700px) { .facts { grid-template-columns: 1fr 1fr; } }
+.more { margin-top: 24px; }
+
+footer { margin-top: clamp(64px, 10vw, 112px); border-top: 1px solid var(--line); }
+footer .wrap { display: flex; flex-wrap: wrap; gap: 4px 24px; padding-top: 20px; padding-bottom: 36px; font-size: 15px; color: var(--muted); }
+footer a { display: inline-block; padding: 8px 0; }
+footer span { padding: 8px 0; }
+</style>
+</head>
+<body>
+<header class="wrap">
+  <a class="name" href="./"><img src="icon.png" alt="" width="32" height="32">Agent Artifacts</a>
+  <a href="https://github.com/aadegtyarev/agent-artifacts">GitHub</a>
+</header>
+
+<main>
+<div class="wrap hero">
+  <h1>Show your agent what you see</h1>
+  <p>Take a screenshot of a browser tab and publish it to your own server. You get a link, and your AI agent finds the picture in its project.</p>
+  <div class="get">
+    <a class="btn pri" href="https://github.com/aadegtyarev/agent-artifacts/releases/tag/v0.13.0">Add to Chrome</a>
+    <a class="btn" href="https://github.com/aadegtyarev/agent-artifacts/releases/tag/v0.13.0">Add to Firefox</a>
+  </div>
+  <p class="free">Free and open source. No ads, no analytics.<br>Coming to the Chrome Web Store and Firefox Add-ons. For now, the buttons lead to the files on GitHub.</p>
+  <picture>
+    <source media="(max-width: 600px)" srcset="publish-phone.webp" width="410" height="712">
+    <img class="shot" src="publish.webp" width="1280" height="800" alt="The extension open over a page of orders: a preview of the screenshot, the agent, the project, the title and the Publish button">
+  </picture>
+</div>
+
+<section class="wrap">
+  <h2>From a tab to a link</h2>
+  <div class="row">
+    <div>
+      <h3>Publish one screen</h3>
+      <p>Choose the agent and the project, then press Publish. Copy the link for a colleague, or tell your agent to look at it.</p>
+    </div>
+    <img class="shot" src="published.webp" width="460" height="290" loading="lazy" alt="Published: the link to the screenshot with Open and Copy link">
+  </div>
+  <div class="row">
+    <div>
+      <h3>Publish a series</h3>
+      <p>Press <kbd>Alt+Shift+S</kbd> on each screen. Add captions, put the screens in order and publish them as one page: a bug step by step, or a whole flow.</p>
+    </div>
+    <img class="shot" src="series.webp" width="1280" height="800" loading="lazy" alt="A series of screenshots with captions and the Publish series button">
+  </div>
+</section>
+
+<section class="wrap" id="server">
+  <h2>You need a server</h2>
+  <p class="lead">The extension works with an Agent Artifacts server: your company’s, or one you run yourself. It is a small service in one Docker container, and it is open source too.</p>
+  <ul class="facts">
+    <li><h3>One link per file</h3><p>The agent updates the file, and the link stays the same.</p></li>
+    <li><h3>Comments on the spot</h3><p>Point at a place on the page and write what to change. The agent reads it and fixes the file.</p></li>
+    <li><h3>Any agent</h3><p>Claude Code, Codex and others that run shell commands.</p></li>
+    <li><h3>Your files stay with you</h3><p>They are kept on your server or in your company’s Google Drive.</p></li>
+  </ul>
+  <p class="more"><a href="https://github.com/aadegtyarev/agent-artifacts/blob/main/docs/deploy.md">How to run a server</a></p>
+</section>
+
+<section class="wrap">
+  <h2>What leaves your browser</h2>
+  <p class="lead">Only what you publish, and only to the server you connected. The author of the extension receives nothing.</p>
+  <p class="more"><a href="https://github.com/aadegtyarev/agent-artifacts/blob/main/docs/extension-privacy.md">Privacy policy</a></p>
+</section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <span>MIT license</span>
+    <a href="https://github.com/aadegtyarev/agent-artifacts">Source code</a>
+    <a href="https://github.com/aadegtyarev/agent-artifacts/issues">Questions and problems</a>
+  </div>
+</footer>
+</body>
+</html>
