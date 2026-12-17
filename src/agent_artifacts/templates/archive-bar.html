@@ -1,0 +1,14 @@
+{#- What is in the archive is read only. Its owner brings it back here; a file
+    that went with its project comes back with it, so it has no button. #}
+{% macro bar(kind, id, title, restore, with_project=False) %}
+<div class="archive-bar">
+  <p>{{ 'Its project is in the archive: read only' if with_project else 'In the archive: read only' }}</p>
+  {%- if restore %}
+  <form method="post" action="/account/restore">
+    <input type="hidden" name="kind" value="{{ kind }}"><input type="hidden" name="target" value="{{ id }}"><input type="hidden" name="back" value="here">
+    <button type="submit" class="btn" aria-label="Restore {{ title }}">Restore</button>
+  </form>
+  {%- endif %}
+</div>
+{% endmacro %}
+{% macro since(archived) %}in the archive since <time datetime="{{ archived.iso }}" data-local-date>{{ archived.text }}</time>{% endmacro %}

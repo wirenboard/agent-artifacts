@@ -2,10 +2,10 @@
 // Markdown and text pages; it runs inside the sandbox, draws the pins in its
 // own layer over the page and talks to the viewer page (its parent) only by
 // postMessage. It gets keys, short labels (a number or a letter), anchors and
-// styles, never comment texts or names. In pin mode (the viewer's comment
-// mode) it takes each click and cancels it, so a link or a button under it
-// does not fire, and answers with its anchor. Outside it, while a comment's
-// pin is lit, it holds back the next tap the same way.
+// styles, never comment texts or names. In pin mode (comments are open and a
+// tap places one) it takes each click and cancels it, so a link or a button
+// under it does not fire, and answers with its anchor. Outside it, while a
+// comment's pin is lit, it holds back the next tap the same way.
 (() => {
   const viewer = window.parent;
   if (viewer === window) return;
@@ -580,9 +580,9 @@
   // enable the shortcut. Let the shared page handle the key first.
   let commentShortcut = false;
   window.addEventListener("keydown", (e) => {
-    if (!e.isTrusted || !commentShortcut || reviewKeys.command(e) !== "start-comment") return;
+    if (!e.isTrusted || !commentShortcut || reviewKeys.command(e) !== "toggle-comments") return;
     e.preventDefault();
-    tell({ type: "start-comment" });
+    tell({ type: "toggle-comments" });
   });
 
   // Scrolls the pin's point, not just its element, to the middle: inside

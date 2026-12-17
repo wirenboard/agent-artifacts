@@ -5,6 +5,7 @@ from __future__ import annotations
 import ipaddress
 import re
 from collections import defaultdict
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from urllib.parse import parse_qsl, urlsplit
 
@@ -15,17 +16,29 @@ from starlette.routing import Route
 
 from . import pages
 from .accounts import CLAIM_TTL, DEVICE_TTL, AccountFull, AgentNameUnavailable, ClaimPreview, ClaimUnavailable, Device
-from .api import error
+from .api import error, iso
+from .archive import ArchiveError
 from .config import Config
 from .credentials import browser_agent_name
+from .drive_project_moves import Moved
+from .drive_storage import DriveAccessError, DriveError
 from .google_oidc import GoogleIdentity
-from .store import ID_RE, NAME_RE, Store, hash_key
-from .trash import project_delete_scope
+from .own_folder import OWN, SHARED, OwnFolders, PlaceError, drive_link
+from .store import ID_RE, NAME_RE, DriveConflict, Store, hash_key
+from .trash import delete_scope
 from .workspace_auth import WorkspaceAuth, same_origin
+from .workspace_drive import DriveGrantRequired
 
 DEVICE_COOKIE = "__Host-aa-account-device"
 _HEADERS = {"Cache-Control": "no-store", "Referrer-Policy": "same-origin"}
-_FORM_LIMIT = 1024
+_FORM_LIMIT = 4096
+_DELETED = {"file": "File deleted", "project": "Project deleted"}
+_FOLDER_DONE = {
+    "created": "Folder created. Choose where new files go.",
+    "added": "Folder added. Choose where new files go.",
+    "shared": "Folder added. People you share it with in Google Drive can open what is saved there.",
+    "removed": "Your folder is no longer used here. It stays in Google Drive.",
+}
 
 
 @dataclass(frozen=True)
@@ -79,12 +92,24 @@ def _client_bucket(request: Request) -> str:
 
 
 class AccountPages:
-    def __init__(self, store: Store, config: Config, workspace: WorkspaceAuth | None = None) -> None:
+    def __init__(
+        self,
+        store: Store,
+        config: Config,
+        workspace: WorkspaceAuth | None = None,
+        own_folders: OwnFolders | None = None,
+        move: Callable[[str, str, str, str, str], Moved | None] | None = None,
+    ) -> None:
+        """``move`` takes the kind, the project or file, its agent, the person's Google subject and the
+        place to go to; none when nothing can be moved between the two folders."""
         self.store, self.accounts = store, store.accounts
+        self.own_folders = own_folders if workspace is not None else None
+        self.move_item = move if self.own_folders is not None else None
         self.origin = config.public_url.rstrip("/")
         self.workspace = workspace
         self.google_enabled = workspace is not None
         self.extension_url = config.extension_url
+        self.erase_drive = config.drive is not None and not config.drive_read_only
 
     def routes(self) -> list[Route]:
         routes = [
@@ -95,9 +120,14 @@ class AccountPages:
             Route("/account/agents/revoke", self.revoke_key, methods=["POST"]),
             Route("/account/extensions/disconnect", self.disconnect_extension, methods=["POST"]),
             Route("/account/delete", self.delete, methods=["POST"]),
-            Route("/account/undo", self.undo, methods=["POST"]),
+            Route("/account/archive", self.archive, methods=["POST"]),
+            Route("/account/restore", self.restore, methods=["POST"]),
             Route("/api/v1/me/account-claim", self.issue_claim, methods=["POST"]),
         ]
+        if self.own_folders is not None:
+            routes.append(Route("/account/places", self.places, methods=["POST"]))
+        if self.move_item is not None:
+            routes.append(Route("/account/move", self.move, methods=["POST"]))
         if not self.google_enabled:
             routes.extend(
                 [
@@ -274,15 +304,14 @@ class AccountPages:
         principal = await self.principal(request)
         if not principal:
             return _redirect("/auth/login?return=/account" if self.google_enabled else "/")
-        notice = (
-            "Restored."
-            if request.query_params.get("restored") == "1"
-            else "Agent linked."
-            if request.query_params.get("linked") == "1"
-            else None
+        query = request.query_params
+        notice = "Agent linked." if query.get("linked") == "1" else None
+        toast = "Extension disconnected." if query.get("disconnected") == "1" else _DELETED.get(query.get("deleted"))
+        moved = await run_in_threadpool(self._moved, principal, query)
+        put_away = await run_in_threadpool(self._put_away_now, principal, query)
+        return await self._render_account(
+            request, principal, notice=notice, toast=toast, moved=moved, put_away=put_away
         )
-        toast = "Extension disconnected." if request.query_params.get("disconnected") == "1" else None
-        return await self._render_account(request, principal, notice=notice, toast=toast)
 
     async def _render_account(
         self,
@@ -300,16 +329,27 @@ class AccountPages:
         setup: str | None = None,
         name_value: str | None = None,
         name_note: str | None = None,
+        folder_link: str | None = None,
+        folder_note: str | None = None,
+        moved: dict | None = None,
+        put_away: dict | None = None,
     ) -> Response:
         def collect():
             now = self.store.clock()
             agents = self.accounts.linked_agents(principal.account_id)
             projects, standalone, grouped = [], [], defaultdict(list)
+            archived, put_projects = [], []
             for agent in agents:
                 for a in self.store.list(agent.name):
                     (grouped[a.project] if a.project else standalone).append(a)
+                archived.extend(self.store.list(agent.name, archived=True))
                 projects.extend(self.store.projects(agent.name))
-            for project in projects:
+                put_projects.extend(self.store.projects(agent.name, archived=True))
+            # The newest first; a project's own files keep its order.
+            archived.sort(key=lambda a: a.archived_at, reverse=True)
+            put_projects.sort(key=lambda p: p.archived_at, reverse=True)
+            every = [*projects, *put_projects]
+            for project in every:
                 found = self.store.project(project.id, owner=project.owner)
                 if found is not None:
                     grouped[project.id] = found[1]
@@ -327,20 +367,36 @@ class AccountPages:
                     {"id": d.id, "current": d.current, "since": d.created_at}
                     for d in self.workspace.devices(request, principal.google.subject)
                 ]
-            pending = self.store.trash.pending(principal.account_id)
-            deletions = [(d, int((d.deadline - now) * 1000)) for d in pending if d.can_undo and d.deadline > now]
+            inside = defaultdict(list)  # deleted with their project, those in the archive too
+            for a in archived:
+                inside[a.project].append(a.id)
+            for p in every:
+                inside[p.id].extend(a.id for a in grouped[p.id])
+            lone = [*standalone, *archived]
+            files = [*lone, *(a for p in every for a in grouped[p.id])]
+            rows = {p.id: pages.file_rows(grouped[p.id], now) for p in every}
             return {
                 "agents": agents,
                 "extensions": self.accounts.account_keys(principal.account_id),
-                "projects": [(p, pages.file_rows(grouped[p.id], now)) for p in projects],
-                "project_scopes": {
-                    p.id: project_delete_scope(p.title, (a.id for a in grouped[p.id])).fingerprint for p in projects
-                },
+                "projects": [(p, rows[p.id]) for p in projects],
                 "standalone": pages.file_rows(standalone, now),
+                "archived_projects": [(p, rows[p.id]) for p in put_projects],
+                "archived_files": pages.file_rows(archived, now),
+                "since": {
+                    i.id: {
+                        "text": pages.ago(i.archived_at, now),
+                        "iso": iso(i.archived_at) if now - i.archived_at >= 86400 else None,
+                    }
+                    for i in (*put_projects, *archived)
+                },
+                "project_titles": {p.id: p.title for p in every},
+                "delete_scopes": {p.id: delete_scope(p.title, inside[p.id]) for p in every}
+                | {a.id: delete_scope(a.title, [a.id]) for a in files},
+                "in_drive": self.store.trash.kept_in_drive(principal.account_id),
                 "devices": devices,
                 "has_recovery": has_recovery,
-                "deletions": deletions,
                 "suggested_name": self.accounts.suggested_agent_name(),
+                **self._places(principal, every, files),
             }
 
         context = await run_in_threadpool(collect)
@@ -363,6 +419,11 @@ class AccountPages:
             setup=setup,
             name_value=name_value,
             name_note=name_note,
+            folder_link=folder_link,
+            folder_note=folder_note,
+            moved=moved,
+            put_away=put_away,
+            folder_done=_FOLDER_DONE.get(request.query_params.get("folder", "")) if request.method == "GET" else None,
             signed_in=True,
             copy=True,
             origin=self.origin,
@@ -371,6 +432,138 @@ class AccountPages:
             **context,
         )
 
+    def _places(self, principal: Principal, projects: list, files: list) -> dict:
+        """The two folders, and where the person sets access to each of these in their own one."""
+        if self.own_folders is None:
+            return {"places": None, "own_access": {}, "goes_to": {}}
+        places, access, goes_to = self.own_folders.places(principal.account_id), {}, {}
+        read_only = {i.id for i in (*projects, *files) if i.archived_at is not None}
+        if places.own is not None:
+            for kind, items in (("project", projects), ("file", files)):
+                for item, (root, object_id) in self.store.drive_layout.roots(kind, [i.id for i in items]).items():
+                    if root == places.own:
+                        access[item] = drive_link(kind, object_id)
+                    # The oldest files are right in the shared folder and stay there.
+                    if self.move_item is not None and item not in read_only and (kind == "project" or root is not None):
+                        goes_to[item] = SHARED if root == places.own else OWN
+        return {
+            "places": places,
+            "own_access": access,
+            "goes_to": goes_to,
+            "shared_folder_url": self.own_folders.shared_url,
+            "own_folder_in_use": self.own_folders.in_use(principal.account_id),
+        }
+
+    async def places(self, request: Request) -> Response:
+        """Where new files go; add, change or stop using the person's own folder."""
+        if not self._same_origin(request):
+            return self._forbidden()
+        principal = await self.principal(request)
+        if not principal:
+            return _redirect("/")
+        assert self.own_folders is not None and principal.google is not None
+        values = await _form(request, {"default", "action", "link"}) or {}
+        account, subject = principal.account_id, principal.google.subject
+        action, link = values.get("action"), values.get("link", "")
+        as_json = request.headers.get("accept") == "application/json"
+        done = "/account#account-places"
+        try:
+            if "default" in values:
+                places = await run_in_threadpool(self.own_folders.set_default, account, values["default"])
+                if as_json:
+                    return JSONResponse({"default": places.default}, headers=_HEADERS)
+            elif action == "create":
+                await run_in_threadpool(self.own_folders.create, account, subject)
+                done = "/account?folder=created#account-places"
+            elif action == "use":
+                shared = await run_in_threadpool(self.own_folders.use, account, subject, link)
+                done = f"/account?folder={'shared' if shared else 'added'}#account-places"
+            elif action == "forget":
+                await run_in_threadpool(self.own_folders.forget, account)
+                done = "/account?folder=removed#account-places"
+            else:
+                raise PlaceError("bad_request", "Choose what to do with the folder.")
+        except PlaceError as exc:
+            if action == "create" and exc.code == "own_folder_exists":
+                return _redirect(done)  # the button was pressed twice, or on an old page
+            status = 400 if exc.code == "bad_request" else 409
+            if as_json:
+                return error(status, exc.code, str(exc))
+            return await self._render_account(request, principal, status=status, folder_link=link, folder_note=str(exc))
+        except DriveGrantRequired:
+            return _redirect("/auth/drive-access?return=/account")
+        except DriveAccessError:
+            note = "Google Drive refused this with your account."
+            return await self._render_account(request, principal, status=403, folder_link=link, folder_note=note)
+        except DriveError:
+            note = "Google Drive did not answer. Try again."
+            return await self._render_account(request, principal, status=503, folder_link=link, folder_note=note)
+        return _redirect(done)
+
+    async def move(self, request: Request) -> Response:
+        """A project, or a file outside one, between the shared folder and the person's own."""
+        if not self._same_origin(request):
+            return self._forbidden()
+        principal = await self.principal(request)
+        if not principal:
+            return _redirect("/")
+        assert self.own_folders is not None and self.move_item is not None and principal.google is not None
+        values = await _form(request, {"kind", "target", "place", "confirm"}) or {}
+        kind, target, place = values.get("kind"), values.get("target", ""), values.get("place")
+        if kind not in ("file", "project") or place not in (SHARED, OWN) or not re.fullmatch(ID_RE, target):
+            return pages.message(404, "File or project not found.")
+        found = await run_in_threadpool(self.own_folders.movable, principal.account_id, kind, target)
+        if found is None:
+            return pages.message(404, "File or project not found.")
+        owner, title, files = found
+        if place == SHARED and values.get("confirm") != "1":  # more people will open it
+            return pages.account_page(
+                "account-move.html", 200, title="Move to the shared folder?", item=title, kind=kind, target=target,
+                files=files,
+            )  # fmt: skip
+        try:
+            moved = await run_in_threadpool(self.move_item, kind, target, owner, principal.google.subject, place)
+        except DriveGrantRequired:
+            return _redirect("/auth/drive-access?return=/account")
+        except PlaceError as exc:
+            status, notice = 409, str(exc)
+            if exc.code == "no_own_folder":  # its own text speaks to an agent
+                notice = "You have no folder of your own here now. Add it under Where files are saved."
+        except DriveConflict:
+            status, notice = 409, "Something of it is being saved or moved. Try again in a few minutes."
+        except DriveAccessError:
+            status, notice = 403, "Google Drive refused to move it with your account."
+        except DriveError:
+            status, notice = 503, "Google Drive did not answer. Look again in a few minutes where it is."
+        else:
+            if moved is None:
+                return pages.message(404, "File or project not found.")
+            people = (
+                {True: "&people=1", None: "&people=unknown"}.get(moved.shared_directly, "") if moved.into_own else ""
+            )
+            return _redirect(f"/account?moved={kind}&item={target}{people}#account-undo-move")
+        return await self._render_account(request, principal, status=status, notice=f"{title}: {notice}")
+
+    def _moved(self, principal: Principal, query: Mapping[str, str]) -> dict | None:
+        """What the page says after a move: where the item is now, as the service has it."""
+        kind, item = query.get("moved"), query.get("item", "")
+        if self.move_item is None or kind not in ("file", "project") or not re.fullmatch(ID_RE, item):
+            return None
+        found = self.own_folders.movable(principal.account_id, kind, item)
+        root, object_id = self.store.drive_layout.roots(kind, [item]).get(item, (None, None))
+        if found is None:
+            return None
+        mine = root is not None and root == self.own_folders.places(principal.account_id).own
+        people = query.get("people") if mine and query.get("people") in ("1", "unknown") else None
+        return {
+            "kind": kind,
+            "item": item,
+            "title": found[1],
+            "mine": mine,
+            "people": people,
+            "access": drive_link(kind, object_id),
+        }
+
     @staticmethod
     def _binding(request: Request, principal: Principal) -> dict[str, str | None]:
         return {
@@ -378,54 +571,99 @@ class AccountPages:
             "google_subject": principal.google.subject if principal.google else None,
         }
 
-    async def delete(self, request: Request) -> Response:
+    async def archive(self, request: Request) -> Response:
+        return await self._put_away(request, True)
+
+    async def restore(self, request: Request) -> Response:
+        return await self._put_away(request, False)
+
+    async def _put_away(self, request: Request, away: bool) -> Response:
+        """A file or a project into the archive or out of it, at once."""
         if not self._same_origin(request):
             return self._forbidden()
         principal = await self.principal(request)
         if not principal:
             return _redirect("/")
-        values = await _form(request, {"kind", "target", "scope"}) or {}
+        values = await _form(request, {"kind", "target", "back"}) or {}
         kind, target = values.get("kind"), values.get("target", "")
-        scope = values.get("scope")
+        if kind not in ("file", "project") or not re.fullmatch(ID_RE, target):
+            return pages.message(404, "File or project not found.")
+        archive = self.store.archive
+        found = await run_in_threadpool(archive.found, principal.account_id, kind, target)
+        if found is None:
+            return pages.message(404, "File or project not found.")
+        owner, title, _ = found
+        try:
+            done = await run_in_threadpool(archive.put if away else archive.restore, kind, target, owner=owner)
+        except ArchiveError as exc:
+            return await self._render_account(request, principal, status=409, notice=f"{title}: {exc.message}")
+        if not done:
+            return pages.message(404, "File or project not found.")
+        if away:
+            return _redirect(f"/account?archived={kind}&item={target}#account-undo-archive")
+        if values.get("back") == "here":  # pressed on the item's own page
+            return _redirect(f"/{'p' if kind == 'project' else 'a'}/{target}")
+        return _redirect(f"/account?restored={kind}&item={target}")
+
+    async def restores(self, request: Request, kind: str, item: str) -> bool:
+        """Whether this person can bring the file or the project back by itself: it is theirs and has its own mark."""
+        principal = await self.principal(request)
+        if principal is None:
+            return False
+        found = await run_in_threadpool(self.store.archive.found, principal.account_id, kind, item)
+        return found is not None and found[2] is not None
+
+    def _put_away_now(self, principal: Principal, query: Mapping[str, str]) -> dict | None:
+        """What the page says after that: the item as the service has it."""
+        away = "archived" in query
+        kind, item = query.get("archived" if away else "restored"), query.get("item", "")
+        if kind not in ("file", "project") or not re.fullmatch(ID_RE, item):
+            return None
+        found = self.store.archive.found(principal.account_id, kind, item)
+        if found is None or (found[2] is not None) != away:
+            return None
+        return {"kind": kind, "item": item, "title": found[1], "away": away}
+
+    async def delete(self, request: Request) -> Response:
+        """For good, after one question. With scripts the account asks it in a dialog, without them this page does."""
+        if not self._same_origin(request):
+            return self._forbidden()
+        principal = await self.principal(request)
+        if not principal:
+            return _redirect("/")
+        values = await _form(request, {"kind", "target", "confirm"}) or {}
+        kind, target, confirm = values.get("kind"), values.get("target", ""), values.get("confirm")
         if (
             kind not in ("file", "project")
             or not re.fullmatch(ID_RE, target)
-            or (scope is not None and (kind != "project" or not re.fullmatch(r"[a-f0-9]{64}", scope)))
+            or (confirm is not None and not re.fullmatch(r"[a-f0-9]{64}", confirm))
         ):
             return pages.message(404, "File or project not found.")
         result = await run_in_threadpool(
-            self.store.trash.delete, kind, target, fingerprint=scope, **self._binding(request, principal)
+            self.store.trash.delete,
+            kind,
+            target,
+            confirm=confirm,
+            erase_drive=self.erase_drive,
+            **self._binding(request, principal),
         )
         if result.status == "missing":
             return pages.message(404, "File or project not found.")
         if result.status == "retained":
             return await self._render_account(
-                request, principal, status=409, notice="Drive files cannot be deleted here yet."
+                request, principal, status=409, notice="Files in Google Drive cannot be deleted now. Try again later."
+            )
+        if result.status == "busy":
+            return await self._render_account(
+                request, principal, status=409, notice="It is being saved or moved. Try again in a few minutes."
             )
         if result.status in ("confirm", "changed"):
-            return await self._render_account(
-                request, principal, status=409, notice="The project changed. Check its files before deleting it."
-            )
-        return _redirect(f"/account#account-undo-{result.deletion_id}")
-
-    async def undo(self, request: Request) -> Response:
-        if not self._same_origin(request):
-            return self._forbidden()
-        principal = await self.principal(request)
-        if not principal:
-            return _redirect("/")
-        values = await _form(request, {"deletion"}) or {}
-        deletion = values.get("deletion", "")
-        if not re.fullmatch(ID_RE, deletion):
-            return pages.message(404, "That deletion can no longer be undone.")
-        result = await run_in_threadpool(self.store.trash.undo, deletion, **self._binding(request, principal))
-        if result == "restored":
-            return _redirect("/account?restored=1")
-        if result == "project_hidden":
-            return await self._render_account(request, principal, status=409, notice="Restore the project first.")
-        return await self._render_account(
-            request, principal, status=404, notice="That deletion can no longer be undone."
-        )
+            changed = result.status == "changed"
+            return pages.account_page(
+                "account-delete.html", 409 if changed else 200, title="Delete for good?", kind=kind, target=target,
+                scope=result.scope, in_drive=result.in_drive, changed=changed,
+            )  # fmt: skip
+        return _redirect(f"/account?deleted={kind}")
 
     async def issue_key(self, request: Request) -> Response:
         if not self._same_origin(request):

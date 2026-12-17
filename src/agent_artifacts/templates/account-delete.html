@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block body %}
+{% import "account-delete-text.html" as delete %}
+<main class="join account-page">
+  <h1>{{ delete.question(kind, scope.title, scope.count) }}</h1>
+  {% if changed %}<p role="status">It changed while you looked at it. Check it again.</p>{% endif %}
+  <p>{{ delete.what(kind, scope.count, in_drive) }}</p>
+  <form method="post" action="/account/delete">
+    <input type="hidden" name="kind" value="{{ kind }}">
+    <input type="hidden" name="target" value="{{ target }}">
+    <input type="hidden" name="confirm" value="{{ scope.fingerprint }}">
+    <button type="submit" class="btn pri">Delete</button>
+  </form>
+  <p><a href="/account">Cancel</a></p>
+</main>
+{% endblock %}

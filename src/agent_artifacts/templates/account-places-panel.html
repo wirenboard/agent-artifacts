@@ -1,0 +1,49 @@
+{% import "icons.html" as icon %}
+{#- The folders in Google Drive where the account's files are kept: the shared
+    one of the service and, if the person wants it, their own. -#}
+<section aria-labelledby="account-places">
+  <h2 id="account-places" class="sec">Where files are saved</h2>
+  {% if folder_done %}<p class="field-note" role="status">{{ folder_done }}</p>{% endif %}
+  {% if places.own %}
+  {% set here = 'Your agents and the extension save here unless you tell them otherwise.' %}
+  {% set notes = {'shared': here, 'own': here, 'ask': 'Your agents ask you before they save a new project or a file outside a project.'} %}
+  <form id="account-place" method="post" action="/account/places">
+    <span class="set-label" id="account-place-label">Save new files to</span>
+    <div class="seg" role="group" aria-labelledby="account-place-label">
+      {%- for value, text in (('shared', 'Shared'), ('own', 'My folder'), ('ask', 'Ask me')) %}
+      <button type="submit" class="opt" name="default" value="{{ value }}" aria-pressed="{{ 'true' if places.default == value else 'false' }}" data-note="{{ notes[value] }}">{{ text }}</button>
+      {%- endfor %}
+    </div>
+    <p id="account-place-note" class="set-note" role="status">{{ notes[places.default] }}</p>
+  </form>
+  {% endif %}
+  <ul class="account-folders">
+    <li><span class="account-item">Shared folder<span class="st">{{ 'Set up by your company' if places.own else 'Your new files are saved here' }}</span></span>
+      <a class="btn" href="{{ shared_folder_url }}" target="_blank" rel="noopener" aria-label="Open the shared folder in Google Drive">Open</a></li>
+    {% if places.own %}<li><span class="account-item">My folder<span class="st">You set who can open it in Google Drive</span></span>
+      <a class="btn" href="{{ places.own_url }}" target="_blank" rel="noopener" aria-label="Open my folder in Google Drive">Open</a></li>{% endif %}
+  </ul>
+  {% macro link_form(label) %}
+    <form method="post" action="/account/places" class="account-form">
+      <label for="account-folder-link">{{ label }}</label>
+      <div class="linkrow">
+        <input id="account-folder-link" name="link" type="text" required maxlength="600" autocomplete="off" spellcheck="false" placeholder="Link to a Google Drive folder" value="{{ folder_link or '' }}"{% if folder_note %} aria-describedby="account-folder-note"{% endif %}>
+        <button type="submit" class="btn" name="action" value="use">Use</button>
+      </div>
+    </form>
+  {% endmacro %}
+  <details class="account-details" id="account-folder-setup"{% if folder_note %} open{% endif %}>
+    <summary>{{ 'Change my folder' if places.own else 'Add my folder' }}{{ icon.chevron() }}</summary>
+    {% if folder_note %}<p id="account-folder-note" class="field-note" role="alert">{{ folder_note }}</p>{% endif %}
+    {% if not places.own %}
+    <form method="post" action="/account/places"><button type="submit" class="btn pri" name="action" value="create">Create a folder in my Drive</button></form>
+    <p>Only you can open the new folder until you share it in Google Drive.</p>
+    {{ link_form('Or use a folder you have') }}
+    {% elif own_folder_in_use %}
+    <p>To change or stop using it, first move or delete the files and projects in it.</p>
+    {% else %}
+    {{ link_form('Use another folder') }}
+    <form method="post" action="/account/places"><button type="submit" class="btn" name="action" value="forget">Stop using my folder</button></form>
+    {% endif %}
+  </details>
+</section>

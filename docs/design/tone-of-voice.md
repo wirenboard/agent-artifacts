@@ -59,10 +59,11 @@ dialog; "address" is the network address in the 429 error).
 | Asking the agent for more | reply ("Reply to the agent…") | send back | reopen (a thread), return |
 | The AI that made the file | agent ("Agent", "Send to agent") | bot, assistant | AI, Claude (fine as the product name: "Claude Code, Codex or any other" on the key page) |
 | Another person | their name; "a colleague's" in Settings | reviewer | user, author |
-| This person | you, your ("Your draft", "Your reply") | author key | me, my, user |
+| This person | you, your ("Your draft", "Your reply"); "My folder" and "Ask me" only as names of choices | author key | me, my, user |
+| Where files are kept in Google Drive | "Shared folder" and "My folder" on controls and choices ("Move to my folder"); "the shared folder" and "your folder" in sentences | Drive root, own root | personal drive |
 | Personal options | Settings… | Preferences | Options |
 | Passing the link on | Share… | Export | Send |
-| Panel and placement | "Show comments" / "Hide comments" for the panel; "Add comment" to start placement, "Stop adding comments" to leave it; the menu's "Add comment" stays checked during placement; "Commenting on" / "Commenting off" for the touch gesture | annotate mode, edit mode | |
+| Comments on the file | "Show comments" / "Hide comments"; "Add a comment" on the strip of a file without any; "Done" after adding on a phone | comment mode, annotate mode, edit mode | |
 | The comment's spot | spot ("Tap a spot", "spot not found") | pin point | anchor, element |
 | Time | "just now", "5 min ago", "2 h ago", "Nov 3", "Nov 3, 2025" | timestamps | seconds |
 
@@ -97,8 +98,8 @@ image", "“Send”", "on the page".
 
 | Place | Text |
 | --- | --- |
-| Strip | "**N need you** · N drafts" or "**N need you** · N in progress"; omit absent counts. Use "N comments" if nothing needs attention or the server count is still loading. The narrow strip adds "›" where it leads to the list and has no Finish review button. |
-| List title | "Loading comments…" / "Comments" in Workspace; "Comments · N" or "No comments yet" on the public viewer |
+| Strip | "**N need you** · N drafts" or "**N need you** · N in progress"; omit absent counts. Use "N comments" if nothing needs attention or the server count is still loading. Without comments the narrow strip says "Add a comment"; after Add, "N drafts · Tap a spot to add more.". It adds "›" where it leads to the list and has no Finish review button. |
+| List title | "Loading comments…" / "Comments" in Workspace; "Comments · N", "Tap a spot to comment" with nothing to list, or "No comments yet" where a tap places nothing, on the public viewer |
 | Groups | "Need you · N", "Your drafts · N", "In progress · N", "Discussion · N", "Closed · N" |
 | Item navigation | "‹ All", "2 of 7 · on the image"; "Others" over the rest |
 | Compose | "New draft" |
@@ -109,9 +110,10 @@ image", "“Send”", "on the page".
 | Project page header | "3 files · kept until deleted" |
 | Extension series | "Series · 3 frames" in the popup; "3 frames · 1.3 MB · kept in this browser until published" under "Series" in its tab |
 | Project row's dot (title, `aria-label`) | "Needs you" (the file needs you) |
-| Viewer header | "12.3 KB · expires Nov 24, 2026 at 10:00 UTC+03:00" (device time zone); "12.3 KB · kept until deleted" for a file in Google Drive |
+| Viewer header | "12.3 KB · goes to the archive Nov 24, 2026 at 10:00 UTC+03:00" (device time zone); "12.3 KB · kept until deleted" for a file in Google Drive; "12.3 KB · in the archive since Dec 17" |
+| Archive bar | "In the archive: read only" / "Its project is in the archive: read only" |
 | Invite deadline | "This invite works once, until Nov 24, 2026 at 10:00 UTC+03:00." (device time zone) |
-| Full-screen tip | "Hold — comment mode" / "Double-tap — exit full screen" (a gesture, a dash, what it does) |
+| Full-screen tip | "Hold — comments" / "Double-tap — exit full screen" (a gesture, a dash, what it does) |
 
 ## Patterns
 
@@ -133,8 +135,7 @@ screen.
 ### Empty states
 
 Say what is missing and give a next step when there is one. Use "No comments
-yet", "Use Add comment to start.", "Nobody has commented yet."
-or "No files yet". The extension's series tab says "No frames yet" and names
+yet" or "No files yet". The extension's series tab says "No frames yet" and names
 the shortcut and the menus that add one.
 For a spot on the file use "Tap a spot to comment." or "Click a spot to
 comment." according to the pointer, not the screen width.
@@ -145,20 +146,23 @@ Apply a reversible action without a confirmation prompt. Show the result
 as a short past-tense message and offer **Undo**. Use a confirmation only
 when the stakes justify interrupting the person; say what will happen and
 what cannot be undone. Do not offer an Undo that cannot safely restore the
-previous state. The table shows feedback already in the product:
+previous state. Deletion for good in the account is such a case: it asks, then
+says only that it is done. The table shows feedback already in the product:
 
 | Action | Toast |
 | --- | --- |
 | Draft edited | Saved |
 | Draft deleted | Draft deleted + Undo |
-| Account file deleted | Deleted 1 file · Launch notes + Undo |
-| Account project deleted | Deleted 1 project, 10 files · Product launch + Undo |
+| File or project put in the archive | Archived · Launch notes + Undo |
+| Brought back from the archive | Restored · Launch notes |
+| Account file or project deleted | File deleted / Project deleted |
+| Account file or project moved | Moved to your folder · Launch notes + Undo / Moved to the shared folder · Launch notes |
 | New draft dropped with text in it | Draft discarded + Undo |
 | Accept all | Accepted 2, approved 1 + Undo |
 | Frame removed from a series | Frame 2 removed + Undo |
 | Series cleared | Series cleared · 3 frames + Undo |
 | Finish review | Review sent to the agent / Review published |
-| Long press on the floating ≡ | Commenting on / Commenting off |
+| Comments closed in full screen with drafts | 1 draft, not sent yet + Review drafts |
 | Copy in Share | Link copied. (in the dialog) |
 | Workspace session ended | You’re signed out. + Sign in |
 | Workspace tab has an older session | Your sign-in changed. + Reload page |
@@ -188,6 +192,8 @@ What happened, then what to do; a full stop after each sentence.
 | Busy | Still saving. Try again. / Still saving your decisions. Try again. |
 | Name refused | That name cannot be used. Give another one. |
 | Agent name refused (Create key, Connect an agent?) | This agent name cannot be used. Use up to 64 Latin letters, numbers, dots, hyphens or underscores. Spaces become hyphens. (The field's `title` is the last two sentences.) |
+| Default folder not saved (account) | Could not save the choice. Reload the page and try again. |
+| Own folder gone before a move (account) | Launch notes: You have no folder of your own here now. Add it under Where files are saved. |
 | Empty edit | Write something, or delete the draft. |
 | Leaving unsaved text | Send or clear the reply first / Save or cancel the edit first |
 | New file did not load after a terminal refusal | Could not load the new file. Try again. |
@@ -199,7 +205,7 @@ What happened, then what to do; a full stop after each sentence.
 | Series over the file limit | Over the 25.0 MB limit for one file: remove frames to publish. (the size line); The series is 26.1 MB, over the 25.0 MB limit for one file. Remove frames and try again. (the file once built); The series is over the server's limit for one file. Remove frames and try again. (413; for a screenshot only the first sentence) |
 | Undo over 100 frames | A series holds at most 100 frames: 1 frame not brought back. |
 | Series frame not taken | A series holds at most 100 frames. / Could not capture this page. Open a normal web page and try again. |
-| Expired link (page) | This link has expired or never existed. |
+| Deleted link (page) | This link was deleted or never existed. |
 | Used invite (page) | This invite was used, has expired or never existed. Ask for a new one. |
 | Name taken (page) | This name is already taken. Ask for a new invite. |
 

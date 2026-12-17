@@ -17,6 +17,7 @@ from agent_artifacts.google_oidc import GoogleIdentity, GoogleOIDCError, GoogleO
 from agent_artifacts.workspace_auth import (
     LOGIN_COOKIE,
     LOGIN_TTL,
+    SESSION_CHECK_EVERY,
     SESSION_COOKIE,
     SESSION_TTL,
     WorkspaceAuth,
@@ -292,6 +293,25 @@ def test_callback_logging_does_not_include_google_or_browser_data(harness, caplo
     assert "callback_browser_cookie_missing_or_invalid" in caplog.text
     for private in (state, browser, "private-provider-error", "private-detail", PATH):
         assert private not in caplog.text
+
+
+def test_one_of_concurrent_requests_checks_the_session(harness):
+    token = harness.store.create_session(MAIN, GoogleIdentity("stable-sub", "person@company.example", "Person"))
+    assert not harness.store.claim_check(token, MAIN)
+    harness.now[0] += SESSION_CHECK_EVERY
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        assert sum(pool.map(lambda _: harness.store.claim_check(token, MAIN), range(8))) == 1
+    harness.now[0] += 599  # nobody recorded an answer, so the check is due again in 10 minutes, not in a day
+    assert not harness.store.claim_check(token, MAIN)
+    harness.now[0] += 1
+    assert harness.store.claim_check(token, MAIN) and harness.store.keep(token, MAIN)
+    harness.now[0] += SESSION_CHECK_EVERY - 1
+    assert not harness.store.claim_check(token, MAIN)
+    harness.now[0] += 1
+    assert not harness.store.claim_check(token, RAW) and not harness.store.keep(token, RAW)
+    harness.store.logout(token, MAIN)
+    harness.now[0] += SESSION_CHECK_EVERY
+    assert not harness.store.claim_check(token, MAIN) and not harness.store.keep(token, MAIN)  # nothing comes back
 
 
 def test_atomic_state_consumption(harness):

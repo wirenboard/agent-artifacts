@@ -7,6 +7,8 @@ const assert = require('node:assert/strict');
   for (const theme of ['light','dark']) {
    const c = await browser.newContext({viewport:{width:1366,height:800},colorScheme:theme});
    const p = await c.newPage(), errors=[]; p.on('pageerror',e=>errors.push(e.message));
+   // Full screen by the page alone: a window in the browser's own cannot be resized.
+   await p.addInitScript(()=>{Element.prototype.requestFullscreen=Element.prototype.webkitRequestFullscreen=undefined;});
    await p.goto(`${process.env.BASE_URL}/a/${process.env.ARTIFACT_ID}`);
    const panel=p.locator('#comments'), main=p.locator('main');
    assert(!(await panel.isVisible())); const off=(await main.boundingBox()).width;

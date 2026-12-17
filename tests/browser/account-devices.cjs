@@ -49,7 +49,7 @@ async function pageFocus(page, button) {
 }
 
 async function topUndo(page, title, scale, verifyFocus = true) {
-  const button = page.getByRole('button',{name:`Undo deletion of ${title}`,exact:true});
+  const button = page.getByRole('button',{name:`Undo archiving ${title}`,exact:true});
   await button.waitFor();
   if (verifyFocus) await pageFocus(page,button);
   const box = await button.evaluate(el=>{
@@ -250,29 +250,17 @@ async function googleSignIn(context, page, account) {
         await p.keyboard.press('Escape');
         await pageFocus(p,trigger);
         await rowMenu(p,'Launch notes',scale);
-        await p.getByRole('button',{name:'Delete Launch notes',exact:true}).click();
+        await p.getByRole('button',{name:'Archive Launch notes',exact:true}).click();
         const undoFile = await topUndo(p,'Launch notes',scale);
-        assert(await p.getByText('Deleted 1 file · Launch notes',{exact:true}).isVisible());
-        assert.equal((await owner.request.get(link)).status(),404);
-        await shot(p,label+'-undo-file');
-        if (width===380 && colorScheme==='light' && size==='normal') {
-          await rowMenu(p,'Draft outline',scale);
-          await p.getByRole('button',{name:'Delete Draft outline',exact:true}).click();
-          assert.equal(await p.locator('#account-deletions .toast-box:visible').count(),2);
-          await topUndo(p,'Draft outline',scale);
-          const earlierId = await undoFile.evaluate(e=>e.closest('form').id);
-          assert.equal((await p.goto(at(`/account?focus-check=1#${earlierId}`))).status(),200);
-          await pageFocus(p, undoFile);
-          await undoFile.click();
-          assert(await p.getByRole('link',{name:'Launch notes',exact:true}).isVisible());
-          assert.equal(await p.locator('#account-deletions .toast-box:visible').count(),1);
-          await p.getByRole('button',{name:'Undo deletion of Draft outline',exact:true}).click();
-        } else await undoFile.click();
-        await p.getByRole('link',{name:'Launch notes',exact:true}).waitFor();
+        assert(await p.getByText('Archived · Launch notes',{exact:true}).isVisible());
         assert.equal((await owner.request.get(link)).status(),200);
+        await shot(p,label+'-undo-archive');
+        await undoFile.click();
+        await p.getByText('Restored · Launch notes',{exact:true}).waitFor();
+        await p.getByRole('link',{name:'Launch notes',exact:true}).waitFor();
+        assert.equal(await p.locator('#account-archive').count(),0);
         const project = at(await p.getByRole('link',{name:'Product launch',exact:true}).getAttribute('href'));
         const pluralExample = !google && colorScheme==='dark' && size===(width===380?'larger':'normal');
-        const fileCount = pluralExample ? '10 files' : '1 file';
         if (pluralExample) {
           for (let j=1; j<=9; j++) {
             const added = await owner.request.post(at('/api/v1/artifacts'), {
@@ -285,38 +273,51 @@ async function googleSignIn(context, page, account) {
           }
           await p.reload();
         }
+        // A project goes as a whole, and comes back from the folded section at the end.
         await rowMenu(p,'Product launch',scale);
-        await p.getByRole('button',{name:'Delete Product launch',exact:true}).click();
-        const undoProject = await topUndo(p,'Product launch',scale);
-        assert.equal(await p.getByRole('heading',{name:'Delete project?',exact:true}).count(),0);
-        const countText = `Deleted 1 project, ${fileCount}`;
-        const deletionStatus = p.getByText(`${countText} · Product launch`,{exact:true});
-        assert(await deletionStatus.evaluate((el,count) => {
-          const bounds = el.getBoundingClientRect(), range = new Range();
-          range.setStart(el.firstChild,0);
-          range.setEnd(el.firstChild,count.length);
-          return [...range.getClientRects()].every(rect=>rect.x>=bounds.x-1 && rect.right<=bounds.right+1
-            && rect.top>=bounds.top && rect.bottom<=bounds.bottom);
-        },countText), 'the two-line toast must not clip the counts');
-        if (pluralExample) await shot(p,label+'-undo-project');
-        assert.equal((await owner.request.get(project)).status(),404);
-        assert.equal((await owner.request.get(link)).status(),404);
-        await undoProject.click();
-        await p.getByRole('link',{name:'Product launch',exact:true}).waitFor();
-        assert.equal((await owner.request.get(link)).status(),200);
+        await p.getByRole('button',{name:'Archive Product launch',exact:true}).click();
+        await topUndo(p,'Product launch',scale);
+        const archive = p.locator('#account-archive');
+        assert.equal(await archive.locator('summary').innerText(),'Archive · 1');
+        assert.equal(await archive.getByRole('link',{name:'Product launch',exact:true}).isVisible(),false);
+        await archive.locator('summary').click();
+        await archive.getByRole('link',{name:'Product launch',exact:true}).waitFor();
+        assert.equal((await owner.request.get(project)).status(),200);
+        await p.reload();
+        assert(await archive.evaluate(el=>el.open), 'the section stays open in the tab');
+        assert.equal(await p.locator('#account-changes').count(),0);
+        await shot(p,label+'-archive');
+        const asked = await rowMenu(p,'Product launch',scale);
+        await p.getByRole('button',{name:'Delete Product launch…',exact:true}).click();
+        const question = p.getByRole('dialog',{name:`Delete “Product launch” with its ${pluralExample?'10 files':'file'} for good?`,exact:true});
+        await question.waitFor();
+        if (pluralExample) await shot(p,label+'-delete');
+        await question.getByRole('button',{name:'Cancel',exact:true}).click();
+        await pageFocus(p,asked);
+        assert.equal((await owner.request.get(project)).status(),200);
+        const restore = p.getByRole('button',{name:'Restore Product launch',exact:true}).and(p.locator(':visible'));
+        if (width<=640) await rowMenu(p,'Product launch',scale);
+        assert.equal(await restore.count(),1);
+        await restore.click();
+        await p.getByText('Restored · Product launch',{exact:true}).waitFor();
+        assert.equal(await archive.count(),0);
+        await rowMenu(p,'Draft outline',scale);
+        await p.getByRole('button',{name:'Delete Draft outline…',exact:true}).click();
+        await p.getByRole('dialog',{name:'Delete “Draft outline” for good?',exact:true})
+          .getByRole('button',{name:'Delete',exact:true}).click();
+        await p.getByText('File deleted',{exact:true}).waitFor();
+        assert.equal(await p.getByRole('link',{name:'Draft outline',exact:true}).count(),0);
         if (!google && width===380 && colorScheme==='light' && size==='normal') {
           await p.clock.install();
-          await rowMenu(p,'Draft outline',scale);
-          await p.getByRole('button',{name:'Delete Draft outline',exact:true}).click();
-          await topUndo(p,'Draft outline',scale);
-          const remaining = Number(await p.locator('[data-undo-ms]').getAttribute('data-undo-ms'));
-          assert(remaining > 0 && remaining <= 60000);
-          await p.clock.fastForward(remaining + 100);
-          await p.locator('#account-deletions').waitFor({state:'hidden'});
+          await rowMenu(p,'Product launch',scale);
+          await p.getByRole('button',{name:'Archive Product launch',exact:true}).click();
+          const left = await topUndo(p,'Product launch',scale);
+          await p.clock.fastForward(10100);
+          await left.waitFor({state:'hidden'});
           assert(await p.getByRole('heading',{name:'Your account',exact:true}).evaluate(e=>e===document.activeElement));
-          // Only the browser clock advanced. Reloading uses the real remaining time from the server.
-          await p.reload();
-          await p.getByRole('button',{name:'Undo deletion of Draft outline',exact:true}).click();
+          await rowMenu(p,'Product launch',scale);
+          await restore.click();
+          await p.getByText('Restored · Product launch',{exact:true}).waitFor();
         }
         const newAgent = `${agent.name}-worker`;
         await p.goto(at('/account'));
@@ -396,7 +397,7 @@ async function googleSignIn(context, page, account) {
         }
         assert.deepEqual(errors,[]);
         await owner.close();
-        console.log(`${fixture.mode} ${label}: account, Delete/Undo, scoped key revocation and ${google?'sign-out':'pairing and recovery'} OK`);
+        console.log(`${fixture.mode} ${label}: account, archive, deletion, scoped key revocation and ${google?'sign-out':'pairing and recovery'} OK`);
       }
     }
   } finally { await browser.close(); }

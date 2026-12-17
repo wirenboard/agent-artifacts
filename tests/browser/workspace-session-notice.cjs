@@ -63,7 +63,6 @@ async function exercise(browser, width, colorScheme, size, mode) {
       await page.getByRole('button', {name: 'Send comments', exact: true}).tap();
     } else if (hasInput) {
       await page.locator('#sheet-strip .strip-text').tap();
-      await page.getByRole('button', {name: 'Add comment', exact: true}).tap();
       await page.frameLocator('#frame').locator('#spot').tap();
       await field.fill('Keep this comment');
       fault = 'unsigned';

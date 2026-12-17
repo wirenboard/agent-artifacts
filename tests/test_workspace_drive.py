@@ -1,7 +1,12 @@
 """Workspace Drive authorization and per-request routing; never contacts Google."""
 
 import json
+import sqlite3
 import stat
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
@@ -18,8 +23,14 @@ from agent_artifacts.drive_storage import DriveTransientError
 from agent_artifacts.google_oidc import DRIVE_SCOPE, TOKEN_ENDPOINT, GoogleIdentity, GoogleOIDC
 from agent_artifacts.store import Store
 from agent_artifacts.web import create_app
-from agent_artifacts.workspace_auth import SESSION_COOKIE, WorkspaceAuthStore
-from agent_artifacts.workspace_drive import DriveGrantRequired, refresh_access
+from agent_artifacts.workspace_auth import (
+    KEPT_SESSION_TTL,
+    SESSION_CHECK_EVERY,
+    SESSION_COOKIE,
+    SESSION_TTL,
+    WorkspaceAuthStore,
+)
+from agent_artifacts.workspace_drive import DriveGrantRequired, WorkspaceDrive, refresh_access
 
 POLICY = WorkspaceConfig("workspace-client", "synthetic-client-secret", "company.example")
 ROOT = "configured-test-folder"
@@ -101,7 +112,24 @@ def env(tmp_path, monkeypatch):
                 )
             if self.who == "viewer":
                 assert method == "GET"
+                return self.seen_by_viewer(method, url, **kwargs)
             return folder.request(method, url, **kwargs)
+
+        def seen_by_viewer(self, method, url, **kwargs):
+            """Nothing of somebody's own folder, except the files and project folders shared with this person."""
+            parts = urlsplit(url).path.split("/")
+            entry = folder.entries.get(parts[parts.index("files") + 1], {})
+            chain = [entry.get("id"), *entry.get("parents", [])]
+            chain += folder.entries.get(chain[-1], {}).get("parents", [])
+            if folder.own_root in chain and not folder.shared & set(chain):
+                return Response(status=404)
+            found = folder.request(method, url, **kwargs)
+            if found.data and "ownedByMe" in found.data:
+                found.data["ownedByMe"] = False
+            around = set(chain[1:])
+            if found.data and folder.own_root in around and not folder.shared & around:
+                found.data.pop("parents", None)  # Google does not name a parent the person cannot open
+            return found
 
     monkeypatch.setattr(GoogleOIDC, "_exchange", exchange)
     monkeypatch.setattr("agent_artifacts.workspace_drive.requests.post", refresh)
@@ -168,6 +196,153 @@ def test_normal_workspace_sign_in_gets_drive_without_a_second_consent_action(env
     assert client.get("/account", follow_redirects=False).status_code == 200
     assert client.get("/account", follow_redirects=False).status_code == 200
     assert calls["exchanges"] == after  # the live app session needs no new Google flow
+
+
+def session_times(store, *, checked_ago=None, left=None):
+    """Move the only session's last check into the past and its end nearer; return (seconds left, since check)."""
+    with closing(sqlite3.connect(store._db.parent / "workspace-auth.sqlite")) as db, db:
+        now = time.time()
+        if checked_ago is not None:
+            db.execute("UPDATE session_checked SET checked = ?", (now - checked_ago,))
+        if left is not None:
+            db.execute("UPDATE sessions SET expires = ?", (now + left,))
+        row = db.execute(
+            "SELECT expires, checked FROM sessions LEFT JOIN session_checked USING (token_hash)"
+        ).fetchone()
+    return row and (row[0] - now, None if row[1] is None else now - row[1])
+
+
+def kept_cookies(response):
+    return [c for c in response.headers.get_list("set-cookie") if c.startswith(SESSION_COOKIE + "=")]
+
+
+def test_a_used_session_is_kept_after_a_daily_check_with_google(env):
+    client, store, _, _, _, calls, _, _, _ = env
+    login(client, "author")
+    token = client.cookies[SESSION_COOKIE]
+    assert session_times(store)[0] == pytest.approx(KEPT_SESSION_TTL, abs=60)
+    calls["refreshes"].clear()
+    page = client.get("/account", follow_redirects=False)
+    assert page.status_code == 200 and not kept_cookies(page) and calls["refreshes"] == []  # checked at sign-in
+
+    session_times(store, checked_ago=SESSION_CHECK_EVERY + 1, left=60)
+    page = client.get("/account", follow_redirects=False)
+    assert page.status_code == 200 and calls["refreshes"] == ["author"]
+    (cookie,) = kept_cookies(page)
+    assert cookie.startswith(f"{SESSION_COOKIE}={token};") and f"Max-Age={KEPT_SESSION_TTL}" in cookie
+    assert all(flag in cookie for flag in ("HttpOnly", "Secure", "SameSite=lax", "Path=/"))
+    left, since = session_times(store)
+    assert left == pytest.approx(KEPT_SESSION_TTL, abs=60) and since < 60
+    assert not kept_cookies(client.get("/account")) and calls["refreshes"] == ["author"]  # once a day
+
+
+def test_a_refused_request_still_renews_the_kept_cookie(env):
+    client, store, *_ = env
+    login(client, "author")
+    session_times(store, checked_ago=SESSION_CHECK_EVERY + 1, left=60)
+    refused = client.post("/account/claim", headers={"Origin": "https://evil.example"})
+    assert refused.status_code == 403 and len(kept_cookies(refused)) == 1
+
+
+def test_a_session_from_before_the_daily_check_is_checked_on_its_next_use(env):
+    client, store, _, _, _, calls, _, _, _ = env
+    login(client, "author")
+    with closing(sqlite3.connect(store._db.parent / "workspace-auth.sqlite")) as db, db:
+        db.execute("DELETE FROM session_checked")
+    session_times(store, left=3600)
+    calls["refreshes"].clear()
+    assert client.get("/account", follow_redirects=False).status_code == 200
+    assert calls["refreshes"] == ["author"] and session_times(store)[0] == pytest.approx(KEPT_SESSION_TTL, abs=60)
+
+
+def test_the_session_ends_when_google_withdraws_the_access(env):
+    client, store, _, _, _, _, can_refresh, _, _ = env
+    login(client, "author")
+    can_refresh.remove("author")
+    assert client.get("/account", follow_redirects=False).status_code == 200  # until the next daily check
+    session_times(store, checked_ago=SESSION_CHECK_EVERY + 1)
+    page = client.get("/account", follow_redirects=False)
+    assert page.status_code == 303 and page.headers["location"] == "/auth/login?return=/account"
+    assert session_times(store) is None and not kept_cookies(page)
+    assert client.post("/account/claim", headers={"Origin": MAIN}).status_code == 401
+
+
+def test_a_withdrawn_access_ends_every_session_of_that_person_only(env):
+    client, store, _, _, _, _, can_refresh, _, _ = env
+    phone, other = (TestClient(client.app, base_url=MAIN) for _ in range(2))
+    login(client, "author")
+    login(phone, "author")
+    login(other, "viewer")
+    can_refresh.remove("author")
+    session_times(store, checked_ago=SESSION_CHECK_EVERY + 1)
+    for device, expected in ((client, 303), (phone, 303), (other, 200)):
+        assert device.get("/account", follow_redirects=False).status_code == expected
+    keys = phone.post("/account/agents/key", headers={"Origin": MAIN}, data={"name": "late"})
+    assert keys.status_code == 401
+
+
+def test_requests_that_come_during_the_daily_check_wait_for_its_answer(env, monkeypatch):
+    client, store, _, _, _, _, can_refresh, _, _ = env
+    login(client, "author")
+    can_refresh.remove("author")
+    session_times(store, checked_ago=SESSION_CHECK_EVERY + 1)
+    real, asked, answer = requests.post, threading.Event(), threading.Event()
+
+    def slow(*args, **kwargs):
+        asked.set()
+        assert answer.wait(10)
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(requests, "post", slow)
+    with ThreadPoolExecutor(2) as pool:
+        first = pool.submit(client.get, "/account", follow_redirects=False)
+        assert asked.wait(10)
+        second = pool.submit(client.post, "/account/agents/key", headers={"Origin": MAIN}, data={"name": "late"})
+        time.sleep(0.2)
+        assert not second.done()
+        answer.set()
+        assert first.result(10).status_code == 303 and second.result(10).status_code == 401
+    assert all(agent.name != "late" for agent in store.agent_infos())
+
+
+def test_a_grant_that_google_refused_does_not_end_later_sessions(env):
+    client, store, _, _, _, calls, can_refresh, without_token, _ = env
+    login(client, "author")
+    can_refresh.remove("author")
+    session_times(store, checked_ago=SESSION_CHECK_EVERY + 1)
+    assert client.get("/account", follow_redirects=False).status_code == 303
+    without_token.add("author")  # signs in again and does not give Drive
+    login(client, "author")
+    session_times(store, checked_ago=SESSION_CHECK_EVERY + 1)
+    assert client.get("/account", follow_redirects=False).status_code == 200
+    assert session_times(store)[0] == pytest.approx(SESSION_TTL, abs=60) and calls["refreshes"] == ["author"]
+
+
+def test_no_answer_from_google_keeps_the_session_as_it_is_and_asks_again_soon(env, monkeypatch):
+    client, store, *_ = env
+    login(client, "author")
+    session_times(store, checked_ago=SESSION_CHECK_EVERY + 1, left=3600)
+    asked = []
+
+    def down(*args, **kwargs):
+        asked.append(1)
+        raise requests.ConnectionError
+
+    monkeypatch.setattr("agent_artifacts.workspace_drive.requests.post", down)
+    for _ in range(2):
+        page = client.get("/account", follow_redirects=False)
+        assert page.status_code == 200 and not kept_cookies(page)
+    left, since = session_times(store)
+    assert asked == [1] and left <= 3600 and since == pytest.approx(SESSION_CHECK_EVERY - 600, abs=60)
+
+
+def test_a_sign_in_without_a_drive_grant_keeps_the_short_session(env):
+    client, store, _, _, _, calls, _, _, _ = env
+    login(client, "no-consent")
+    assert session_times(store)[0] == pytest.approx(SESSION_TTL, abs=60)
+    session_times(store, checked_ago=SESSION_CHECK_EVERY + 1, left=3600)
+    assert not kept_cookies(client.get("/account", follow_redirects=False))
+    assert session_times(store)[0] <= 3600 and "no-consent" not in calls["refreshes"]
 
 
 def test_agent_content_uses_owner_grant_without_browser_session(env):
@@ -238,7 +413,7 @@ def test_routes_use_each_actor_or_fail_closed(env):
         response = client.get(path)
         assert (
             response.status_code == 403
-            and b"Ask your administrator" in response.content
+            and b"ask your administrator" in response.content
             and DATA not in response.content
         )
     own_marker = page_marker(client, urlsplit(disk["url"]).path)
@@ -251,6 +426,54 @@ def test_routes_use_each_actor_or_fail_closed(env):
     assert client.get(RAW + "/auth/drive-access?return=/account").status_code == 404
     assert calls["refreshes"] == before
     assert calls["closed"] == calls["refreshes"]
+
+
+def test_a_project_shows_its_names_only_to_people_who_can_open_its_folder(env):
+    client, store, folder, keys, _, calls, _, _, disk = env
+    login(client, "author")
+    project = client.post("/api/v1/projects", headers=keys["author"], json={"title": "Quiet project"}).json()["id"]
+    empty = client.post("/api/v1/projects", headers=keys["author"], json={"title": "Empty project"}).json()["id"]
+    item = upload(client, keys["author"], "salaries.txt", DATA, project=project).json()
+    page, counters = f"/p/{project}", f"/p/{project}/summary"
+    assert "salaries" in client.get(page).text and item["id"] in client.get(counters).json()
+    login(client, "viewer", destination=page)
+    assert "salaries" in client.get(page).text and calls["operations"][-1][0] == "viewer"
+    login(client, "denied", destination=page)
+    refused = client.get(page)
+    assert refused.status_code == 403 and "Google Drive does not open this" in refused.text
+    assert "salaries" not in refused.text and "Quiet" not in refused.text
+    refused = client.get(counters)
+    assert refused.status_code == 403 and refused.json()["error"] == "drive_access_denied"
+    assert item["id"] not in refused.text and refused.headers["Cache-Control"] == "no-store"
+    # A file from before Drive opens, without the list of its neighbours in Drive.
+    with store._conn(write=True) as db:
+        db.execute("UPDATE artifacts SET project = ?, expires_at = NULL WHERE id = ?", (project, disk["id"]))
+    seen = client.get(f"/a/{disk['id']}")
+    assert seen.status_code == 200 and "legacy" in seen.text
+    assert "salaries" not in seen.text and "Quiet" not in seen.text and item["id"] not in seen.text
+    assert "Empty project" in client.get(f"/p/{empty}").text  # nothing of it is in Drive to ask about
+    # A folder that can be found but not listed keeps its names too.
+    login(client, "viewer", destination=page)
+    assert "salaries" in client.get(f"/a/{disk['id']}").text
+    before = len(calls["operations"])
+    assert client.get(counters).status_code == 200 and len(calls["operations"]) == before  # asked a moment ago
+    folder.entries[store.drive_layout.project_access(project)[0]]["capabilities"] = {"canListChildren": False}
+    assert client.get(page).status_code == 403 and client.get(counters).status_code == 403
+
+
+def test_a_project_page_asks_for_drive_access_and_survives_an_unfinished_folder(env):
+    client, store, folder, keys, grants, *_ = env
+    login(client, "author")
+    project = client.post("/api/v1/projects", headers=keys["author"], json={"title": "Late project"}).json()["id"]
+    folder.lose_folder_response = True
+    assert upload(client, keys["author"], "first.txt", DATA, project=project).status_code == 503
+    assert "Late project" in client.get(f"/p/{project}").text  # no file can be there yet
+    assert upload(client, keys["author"], "first.txt", DATA, project=project).status_code == 201
+    grants._path("author").unlink()
+    asked = client.get(f"/p/{project}", follow_redirects=False)
+    assert asked.status_code == 303 and asked.headers["location"] == f"/auth/drive-access?return=/p/{project}"
+    refused = client.get(f"/p/{project}/summary")
+    assert refused.status_code == 403 and refused.json()["error"] == "drive_authorization_required"
 
 
 def test_exact_history_opens_recorded_comments_and_preserves_live_viewer(env):
@@ -544,6 +767,24 @@ def test_grants_are_private_and_policy_bound(tmp_path):
         grants.get(subject)
     grants.put(subject, REFRESH["author"])
     assert not file.is_symlink() and symlink.read_text() == REFRESH["viewer"]
+
+
+@pytest.mark.parametrize("given_meanwhile", [False, True])
+def test_a_refused_grant_is_forgotten_unless_the_person_gave_a_new_one_meanwhile(
+    tmp_path, monkeypatch, given_meanwhile
+):
+    grants = WorkspaceDriveGrants(tmp_path, POLICY)
+    grants.put("author", REFRESH["author"])
+    drive = WorkspaceDrive(POLICY, grants, folder_id=ROOT, folder_kind="my-drive", max_bytes=1000)
+
+    def refused(workspace, refresh, *, timeout):
+        if given_meanwhile:
+            grants.put("author", REFRESH["viewer"])
+        raise DriveGrantRequired("revoked")
+
+    monkeypatch.setattr("agent_artifacts.workspace_drive.refresh_access", refused)
+    assert drive.still_allowed("author") is False
+    assert grants.get("author") == (REFRESH["viewer"] if given_meanwhile else None)
 
 
 @pytest.mark.parametrize(

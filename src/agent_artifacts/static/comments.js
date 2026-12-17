@@ -1,10 +1,12 @@
-// Comments on the viewer page. The header's bubble turns comment mode on and
-// off; in comment mode a tap on the content places a draft pin and opens the
-// sheet with a field. Drafts stay on the server, seen only by this browser's
-// author key, until Finish review publishes them all. On a phone the sheet
-// has three heights (strip, content, full); on a computer the same
-// views sit in a panel at the right. Names and texts come from anyone with
-// the link, so they go in as text nodes only, never as HTML.
+// Comments on the viewer page. The header's bubble, or the strip on a phone,
+// opens and closes them. Closed, the content has no pins and works as usual.
+// Open, its pins show and a tap on it places a draft pin and opens the sheet
+// with a field; while one comment is open, a tap closes it. Drafts stay on
+// the server, seen only by this browser's author key, until Finish review
+// publishes them all. On a phone the sheet has three heights (strip, content,
+// full); on a computer the same views sit in a panel at the right. Names and
+// texts come from anyone with the link, so they go in as text nodes only,
+// never as HTML.
 (() => {
   const sheet = document.getElementById("comments");
   if (!sheet) return;
@@ -37,10 +39,13 @@
   // on a page (in the frame, through pins.js), none for the whole file.
   const pinType = sheet.dataset.pin === "point" && image ? "point"
     : sheet.dataset.pin === "element" && frame ? "element" : null;
+  // In the archive everything is here to read, drafts too; nothing to write or send.
+  const archived = sheet.hasAttribute("data-archived");
   const canPin = () => pinType === "point" || (pinType === "element" && page.ready);
 
   const desk = window.matchMedia("(min-width: 900px)");
   const UNDO_MS = 5000;
+  const draftsText = (n) => `${n} ${n === 1 ? "draft" : "drafts"}`;
   const desktopPanel = () => desk.matches;
   function foldPanel(folded) {
     panelHandle.setAttribute("aria-controls", historyOpen() ? "viewer-history" : "comments");
@@ -53,7 +58,7 @@
     panelHandle.title = folded ? "Show comments panel" : "Drag to resize or click to hide comments";
     document.dispatchEvent(new CustomEvent("aa:sheet"));
   }
-  document.addEventListener("aa:viewer-full", () => setPanel(false));
+  document.addEventListener("aa:viewer-full", () => setPanel(false, false, true));
 
 
   // --- Browser storage ---------------------------------------------------------
@@ -96,7 +101,9 @@
 
   // --- State -----------------------------------------------------------------
   const S = {
-    mode: false,
+    // On a phone, comments are open with only the strip in sight: a draft
+    // was just saved and the next spot can be tapped.
+    low: false,
     // list, item (the one `sel`), compose (a new draft), finish (preview), close
     view: "list",
     // the sheet's height on a phone: strip, m (content), f (full)
@@ -165,6 +172,7 @@
         draft_review_changed: "The agent replied again. Check the latest reply.",
         review_unavailable: "This version or review is no longer available here.",
         drive_read_only: "Closing reviews is paused. You can still send feedback.",
+        archived: "The file is in the archive now. Copy any unsent text, then reload this page.",
       };
       if (typeof e.code === "string" && Object.hasOwn(limits, e.code)) next = limits[e.code];
     }
@@ -402,16 +410,9 @@
     b.title = "Fold";
     return b;
   }
-  function titled(text, extra = null) {
-    const ttl = el("h2", "ttl", text);
-    if (desk.matches && S.mode && !extra) {
-      ttl.classList.add("handle");
-      return ttl;
-    }
+  function titled(text, className = "ttl") {
     const head = el("div", "head handle");
-    head.append(ttl);
-    if (extra) head.append(extra);
-    if (!desk.matches || !S.mode) head.append(foldButton());
+    head.append(el("h2", className, text), foldButton());
     return head;
   }
 
@@ -649,7 +650,6 @@
     const message = active?.matches(".comment-markdown a") && body.contains(active)
       ? active.closest(".comment-markdown") : null;
     const keptLink = message ? [...message.querySelectorAll("a")].indexOf(active) : -1;
-    const keptAdd = active === addComment;
     const keptSlot = foot.contains(active) ? active?.dataset.reviewSlot : null;
     const keptRecipient = active?.matches('.towhom .opt') ? active.agent : null;
     const caret = kept ? [kept.selectionStart, kept.selectionEnd] : null;
@@ -658,18 +658,11 @@
     const expanded = panelOpen();
     sheet.hidden = desk.matches ? !expanded : !expanded && document.body.classList.contains("full");
     sheet.dataset.pos = desk.matches ? "panel" : S.pos;
-    document.body.classList.toggle("commenting", S.mode);
+    document.body.classList.toggle("commenting", placing());
     document.body.classList.toggle("comments-open", expanded);
     toggle.setAttribute("aria-expanded", String(expanded));
     toggle.title = expanded ? "Hide comments" : "Show comments";
     document.querySelector('[data-act="comments"]').setAttribute("aria-expanded", String(expanded));
-    document.querySelector('[data-act="comment"]').setAttribute("aria-checked", String(S.mode));
-    addComment.disabled = finishPending();
-    addLabel.textContent = S.mode ? "Stop adding comments" : "Add comment";
-    addKey.textContent = S.mode ? "Esc" : "C";
-    addComment.classList.toggle("stop-adding", S.mode);
-    // Primary only on the list: in a comment its own actions come first.
-    addComment.classList.toggle("pri", S.view === "list" && !S.reviewState && !S.mode && reviewCount() === 0);
     if (desktopComposeKeys()) fields.compose.setAttribute("aria-describedby", "compose-key-hint");
     else fields.compose.removeAttribute("aria-describedby");
 
@@ -711,13 +704,6 @@
       const link = sameMessage?.querySelectorAll("a")[keptLink];
       if (link?.href === active.href && link.textContent === active.textContent) link.focus({ preventScroll: true });
     }
-    if (keptAdd && !sheet.hidden) {
-      const target = addComment.isConnected ? addComment : body.querySelector(".nav .lbl, .head .ttl");
-      if (target) {
-        if (!target.matches("button")) target.tabIndex = -1;
-        target.focus({ preventScroll: true });
-      }
-    }
     if (keptSlot) foot.querySelector(`[data-review-slot="${keptSlot}"]`)?.focus({ preventScroll: true });
     if (keptRecipient !== null) [...foot.querySelectorAll('.towhom .opt')]
       .find((choice) => choice.agent === keptRecipient)?.focus({ preventScroll: true });
@@ -733,17 +719,17 @@
   }
 
   let pointerKind = matchMedia("(pointer: coarse)").matches ? "touch" : "mouse";
-  const pinHint = () => `${pointerKind === "touch" ? "Tap" : "Click"} a spot to comment.`;
+  // How a comment is placed, for the pointer in use. Its node has the class
+  // spot-hint, so the word follows a change of pointer.
+  const pinHint = (end = "to comment.") => `${pointerKind === "touch" ? "Tap" : "Click"} a spot ${end}`;
   document.addEventListener("pointerdown", updatePointer, true);
   document.addEventListener("pointermove", updatePointer, true);
   function updatePointer(e) {
     const kind = e.pointerType === "touch" ? "touch" : "mouse";
     if (kind === pointerKind) return;
     pointerKind = kind;
-    for (const node of [stripText, ...strip.querySelectorAll(".strip-hint"), ...body.querySelectorAll(".empty")]) {
-      if (node.textContent === "Tap a spot to comment." || node.textContent === "Click a spot to comment.") {
-        node.textContent = pinHint();
-      }
+    for (const node of sheet.querySelectorAll(".spot-hint")) {
+      node.textContent = node.textContent.replace(/^(Tap|Click)/, kind === "touch" ? "Tap" : "Click");
     }
   }
 
@@ -753,18 +739,25 @@
     const pendingCount = !S.loaded ? Number(sheet.dataset.count) : 0;
     const review = reviewCount();
     const n = groupCounts();
-    const attention = desk.matches && n.need > 0;
-    toggle.classList.toggle("needs-attention", attention);
-    toggle.setAttribute("aria-label", attention ? "Comments, needs your attention" : "Comments");
-    for (const control of [$("float-button"), document.querySelector('[data-act="comments"]')]) {
-      if (!control) continue;
-      control.classList.toggle("needs-attention", attention);
-      if (attention) control.setAttribute("aria-describedby", "comment-attention");
+    // The same count on what opens comments: the bubble, the floating ≡ and
+    // the menu's item (site.css draws it).
+    const needs = n.need ? `${n.need} need you` : "";
+    toggle.setAttribute("aria-label", needs ? `Comments, ${needs}` : "Comments");
+    const float = $("float-button");
+    const item = document.querySelector('[data-act="comments"]');
+    for (const place of [toggle, float, item.querySelector(".fan-sq")]) {
+      if (needs) place.dataset.need = n.need > 99 ? "99+" : n.need;
+      else delete place.dataset.need;
+    }
+    $("comment-attention").textContent = needs;
+    for (const control of [float, item]) {
+      if (needs) control.setAttribute("aria-describedby", "comment-attention");
       else control.removeAttribute("aria-describedby");
     }
-    if (S.mode && !desk.matches && S.pos === "strip") {
-      stripText.textContent = pinHint();
-      strip.replaceChildren(stripText, addComment);
+    if (S.low && !desk.matches && S.pos === "strip") {
+      const hint = el("span", "spot-hint", pinHint(review ? "to add more." : "to comment."));
+      stripText.replaceChildren(...(review ? [`${draftsText(review)} · `] : []), hint);
+      strip.replaceChildren(stripText, button("Done", () => setPanel(false, true)));
       return;
     }
     const more = desk.matches || review ? "" : " ›";
@@ -772,7 +765,7 @@
     const parts = [];
     if (pendingCount) parts.push(many(pendingCount));
     if (n.need) parts.push(el("b", null, `${n.need} need you`));
-    if (review) parts.push(`${review} ${review === 1 ? "draft" : "drafts"}`);
+    if (review) parts.push(draftsText(review));
     // With Review drafts at its side the line has no room for the agent's part.
     if (n.agent && !review) parts.push(`${n.agent} in progress`);
     const line = [];
@@ -780,15 +773,10 @@
     const plain = !parts.length;
     if (!plain) line.push(more);
     else if (S.comments.length) line.push(`${many(S.comments.length)}${more}`);
-    else if (S.mode && canPin()) line.push(pinHint());
-    else line.push("No comments yet");
+    else line.push(desk.matches || archived || finishPending() ? "No comments yet" : "Add a comment ›");
     stripText.replaceChildren(...line);
     for (const child of [...strip.children]) if (child !== stripText) child.remove();
-    // In comment mode, with comments to list, the hint goes to the right.
-    if (plain && S.comments.length && S.mode && canPin()) {
-      strip.append(el("span", "strip-hint", pinHint()));
-    }
-    if (review && !finishPending() && !desk.matches && !["finish", "close"].includes(S.view)) {
+    if (review && !archived && !finishPending() && !desk.matches && !["finish", "close"].includes(S.view)) {
       strip.append(button("Review drafts", (e) => { e.stopPropagation(); openFinish("finish", "strip"); }, "btn pri"));
     }
   }
@@ -799,16 +787,15 @@
       const review = reviewCount();
       const all = items();
       const drafts = all.filter((i) => i.draft).length;
+      const spot = placing() && !pending;
+      // With nothing to list, the title itself says what to do.
+      const first = spot && !all.length && !S.reviewState;
       const title = pending ? "Loading comments…" : S.reviewState ? "Comments"
-        : all.length ? `Comments · ${all.length}` : "No comments yet";
-      const out = [titled(title, addComment)];
+        : all.length ? `Comments · ${all.length}` : first ? pinHint("to comment") : "No comments yet";
+      const out = [titled(title, first ? "ttl spot-hint" : "ttl")];
       const result = reviewResultNote();
       if (result) out.push(result);
-      if (!pending && !all.length && !result) {
-        out.push(el("p", "empty", S.mode && canPin()
-          ? pinHint()
-          : S.mode ? "Nobody has commented yet." : "Use Add comment to start."));
-      }
+      if (spot && !first) out.push(el("p", "note spot-hint", pinHint()));
       for (const g of groups()) {
         const head = `${g.title} · ${g.items.length}`;
         if (FOLDED.has(g.id)) {
@@ -835,10 +822,10 @@
         } else out.push(el("p", "sec", head));
         for (const it of g.items) out.push(row(it, status(it)));
       }
-      if (!stored && (S.mode || drafts)) out.push(el("p", "note", "This browser keeps nothing: your drafts last only while this page is open."));
+      if (!stored && (spot || drafts)) out.push(el("p", "note", "This browser keeps nothing: your drafts last only while this page is open."));
       // Once the drafts are known the review step is here: without any it holds the general comment alone.
       const actions = S.draftsLoaded || S.reviewState || review || fields.general.value.trim();
-      return [out, actions && !finishPending() ? [finishBar(review)] : []];
+      return [out, actions && !archived && !finishPending() ? [finishBar(review)] : []];
     },
 
     item() {
@@ -859,10 +846,7 @@
       const next = button("", () => step(1), "chev");
       next.append(icon("right"));
       next.setAttribute("aria-label", "Next");
-      nav.append(prev, next);
-      if (!desk.matches || !S.mode) nav.append(foldButton());
-      // Stopped here, the button stays as Add comment until the person leaves this item.
-      if ((S.mode || S.keepAdd) && !fullDraftEditor) nav.append(placementAction());
+      nav.append(prev, next, foldButton());
 
       const out = [nav, ...(it.draft ? [draftMsg(it)] : thread(it))];
       // Only full height includes the other items.
@@ -881,8 +865,11 @@
       // Review actions stay below the selected item, as on the list.
       const review = reviewCount();
       const footer = [];
+      if (archived) return [out, footer];
       const accepting = !it.draft && (decisionOn(it.c.n) || {}).kind === "accept";
-      if (!it.draft && !it.c.rejected_by && !accepting && !S.edit) footer.push(replyPill(it));
+      // A typed reply stays in view, to be sent or cleared, also when the comment takes no new one.
+      const typed = !it.draft && it.c.n === replyFor && fields.reply.value.trim();
+      if (!it.draft && !S.edit && (typed || (!it.c.rejected_by && !accepting))) footer.push(replyPill(it));
       if (!S.edit && !finishPending() && (S.reviewState || review)) footer.push(finishBar(review));
       return [out, footer];
     },
@@ -897,7 +884,6 @@
           dropCompose(false);
           go("list", "m");
         }));
-      if (S.mode && sheet.dataset.fullEditor !== "compose") head.append(placementAction());
       const out = [head];
       if (!stored) out.push(el("p", "note", "This browser keeps nothing: your drafts last only while this page is open."));
       const pill = el("div", "pill");
@@ -1042,12 +1028,16 @@
       const versionNote = draftVersionNote(it);
       if (versionNote) bd.append(el("span", "st", versionNote));
       else if (lost(it)) bd.append(el("span", `st${lostClass(it)}`, page.off ? `on ${where(it)}` : `${lostText(it)} · ${where(it)}`));
-      const acts = el("div", "acts");
-      acts.append(button("Edit", () => startEdit(it.d)), button("Delete", () => deleteDraft(it.d)));
-      bd.append(acts);
+      if (!archived) bd.append(draftActions(it.d));
     }
     msg.append(miniPin(it), bd);
     return msg;
+  }
+
+  function draftActions(d) {
+    const acts = el("div", "acts");
+    acts.append(button("Edit", () => startEdit(d)), button("Delete", () => deleteDraft(d)));
+    return acts;
   }
 
   function editor(d) {
@@ -1111,8 +1101,8 @@
       const line = el("div", "dec");
       const said = { approve: ["✓ Accepted", "goes with your review"], reject: ["✕ Rejected", "goes with your review"],
         accept: ["✓ Accepted", "closes with your review"] }[dec.kind];
-      line.append(el("b", dec.kind === "reject" ? "no" : "", said[0]), el("span", "", said[1]),
-        button("Undo", () => undoDecision(dec), "undo"));
+      line.append(el("b", dec.kind === "reject" ? "no" : "", said[0]), el("span", "", said[1]));
+      if (!archived) line.append(button("Undo", () => undoDecision(dec), "undo"));
       out.push(line);
     }
     for (const d of repliesOn(c.n)) {
@@ -1125,16 +1115,14 @@
       if (editing) rb.append(...editor(d));
       else {
         rb.append(el("div", "text", d.text));
-        const acts = el("div", "acts");
-        acts.append(button("Edit", () => startEdit(d)), button("Delete", () => deleteDraft(d)));
-        rb.append(acts);
+        if (!archived) rb.append(draftActions(d));
       }
       const av = el("span", "av own", "↩");
       m.append(av, rb);
       out.push(m);
     }
     // Buttons only on the selected comment, and only what fits its state.
-    if (!dec && !c.rejected_by) {
+    if (!dec && !c.rejected_by && !archived) {
       const acts = el("div", "acts thread-acts");
       if (model.proposalCanApprove(c)) {
         acts.append(button("✓ Accept", () => decide(c, "approve"), "btn pri"));
@@ -1209,8 +1197,10 @@
       reopen.setAttribute("aria-busy", String(reopening));
       return reviewActions(null, reopen);
     }
+    // On content that takes no pins the general comment is the way to start.
+    const start = !items().length && (!pinType || page.off);
     const preview = button(count ? `Review drafts · ${count}` : "General comment…",
-      () => openFinish("finish"), count ? "btn pri" : "btn");
+      () => openFinish("finish"), count || start ? "btn pri" : "btn");
     preview.dataset.reviewTrigger = "finish";
     const close = canFinishReview()
       ? button("Finish review…", () => openFinish("close")) : null;
@@ -1254,14 +1244,12 @@
     return shown;
   }
 
-  // A tap on a pin: with the list open, its row lights up and comes into
-  // view, the sheet stays; otherwise it opens its item. On the new draft's
-  // pin, its field.
+  // A tap on a pin opens its item. On a phone with the list open, its row
+  // lights up and comes into view instead, and the sheet stays. On the new
+  // draft's pin, its field.
   function tapPin(key) {
-    if (historyOpen()) return;
-    const folded = desktopPanel() && document.body.classList.contains("comments-folded");
+    if (historyOpen() || !panelOpen()) return;
     if (key !== "new" && itemOf(key) && protectRetainedCompose()) return;
-    if (folded) setPanel(true);
     if (key === "new") {
       if (S.compose) {
         if (S.view !== "compose" || S.pos === "strip") go("compose", "m");
@@ -1270,14 +1258,14 @@
       return;
     }
     if (!itemOf(key)) return;
-    if (folded || (desktopPanel() && !S.mode)) {
+    if (desk.matches) {
       const fromFrame = frame && document.activeElement === frame;
-      if (openItem(key) && fromFrame && desk.matches && !S.mode) {
+      if (openItem(key) && fromFrame) {
         body.querySelector('.fold[aria-label="Close comments"]')?.focus({ preventScroll: true });
       }
       return;
     }
-    if (S.view === "list" && (desk.matches || S.pos !== "strip")) {
+    if (S.view === "list" && S.pos !== "strip") {
       if (S.compose) dropCompose(false);
       S.sel = key;
       render();
@@ -1298,13 +1286,13 @@
   // line on: nothing above it may call render() while the script first runs.
   const { page, drawPins, fitPins, reveal, revealSoon, syncPicking } = commentsPins({
     pinType, image, imageBox, imageLink: $("image-link"), pinLayer, frame,
-    pins: () => historyOpen() ? [] : pinList(),
-    picking: () => !historyOpen() && S.mode && (!dialog || dialog.hidden),
+    pins: () => historyOpen() || !panelOpen() ? [] : pinList(),
+    picking: () => !historyOpen() && placing() && (!dialog || dialog.hidden),
     onPin: tapPin,
     onSpot: place,
     onEscape: escape,
-    onStartComment: () => {
-      if (!dialog || dialog.hidden) setMode(true);
+    onToggle: () => {
+      if (!dialog || dialog.hidden) setPanel(!panelOpen());
     },
     desktop: desk,
     onBlank: () => { if (!historyOpen()) blank(); },
@@ -1342,7 +1330,7 @@
   const DEFAULT_POS = { list: "m", item: "m", compose: "m", finish: "m", close: "m" };
 
   function go(view, pos) {
-    S.keepAdd = false;
+    S.low = false;
     S.view = view;
     if (!desk.matches) S.pos = pos || DEFAULT_POS[view];
     if (view !== "item") S.edit = null;
@@ -1357,8 +1345,8 @@
     if (S.view === "item") S.view = "list";
   }
 
-  // A composer retained when desktop full-screen placement was turned off
-  // stays protected after leaving full screen or changing the viewport.
+  // A new draft kept when comments were closed stays protected when they
+  // open again, also after leaving full screen or changing the viewport.
   function protectRetainedCompose() {
     if (!S.compose?.retained || !fields.compose.value) return false;
     if (desk.matches && !panelOpen()) setPanel(true);
@@ -1371,10 +1359,8 @@
   function openItem(key) {
     if (protectRetainedCompose()) return;
     // An edit with typed changes is not dropped by moving to another item.
-    if (S.sel !== key && fields.reply.value.trim()) {
-      toast("Send or clear the reply first");
-      return;
-    }
+    const replied = key === `c${replyFor}`;
+    if (!replied && replyFirst()) return;
     if (S.edit && S.sel !== key) {
       const d = draftById(S.edit);
       if (d && fields.edit.value !== d.text) {
@@ -1383,10 +1369,8 @@
       }
     }
     if (S.compose) dropCompose(false);
-    if (S.sel !== key) {
-      S.edit = null;
-      fields.reply.value = "";
-    }
+    if (S.sel !== key) S.edit = null;
+    if (!replied) fields.reply.value = "";
     S.sel = key;
     // Entering one item: the list's order is kept while stepping.
     if (S.view !== "item" || !S.order) S.order = ordered().map((i) => i.key);
@@ -1399,6 +1383,20 @@
     if (keep) body.scrollTop = 0;
     else toChatEnd();
     revealSoon(key);
+    return true;
+  }
+
+  // A typed reply stays with its comment: nothing else opens and no new
+  // comment starts before it is sent or cleared. Where its field is not in
+  // view, its comment opens, unless that would drop the text of a new draft.
+  function replyFirst() {
+    const key = `c${replyFor}`;
+    if (!fields.reply.value.trim() || !itemOf(key)) return false;
+    if (S.view !== "item" && !(S.compose && fields.compose.value.trim())) {
+      openItem(key);
+      fields.reply.focus({ preventScroll: true });
+    }
+    toast("Send or clear the reply first");
     return true;
   }
 
@@ -1435,8 +1433,11 @@
     S.edit = null;
     S.view = "list";
     S.pos = "strip";
+    S.low = false;
     render();
-    if (restoreFocus && !desk.matches) focusFoldTarget();
+    if (desk.matches) return;
+    if (restoreFocus) focusFoldTarget();
+    remindDrafts();
   }
 
   function focusFoldTarget() {
@@ -1450,17 +1451,17 @@
     return Boolean(fields.reply.value.trim() || (editing && fields.edit.value !== editing.text));
   }
 
-  // A tap on the content, outside comment mode, lets go of the selected
-  // comment, as the fold button does. With nothing selected, or with a
-  // reply typed or an edit changed, it does nothing, quietly: the person
-  // may only be reading the page, and the page then gets its taps (the
-  // frame is told not to hold them).
+  // A tap on the content while one comment is open lets go of it: on a
+  // phone the sheet folds, on a computer the panel shows the list. With a
+  // reply typed or an edit changed it does nothing, quietly: the person may
+  // only be reading the page, and the page then gets its taps (the frame is
+  // told not to hold them).
   function blank() {
-    if (S.mode || !S.sel || keeps()) return;
+    if (!panelOpen() || placing() || sending || !S.sel || keeps()) return;
     fold();
   }
 
-  // --- Comment mode and the name ---------------------------------------------------
+  // --- The name --------------------------------------------------------------------
   let afterName = null;
   function askName(then) {
     afterName = then;
@@ -1501,63 +1502,58 @@
   });
   dialog?.addEventListener("click", (e) => { if (e.target === dialog) closeName(null); });
 
-  function stopPlacement() {
-    if (S.compose) S.compose.retained = true;
-    S.mode = false;
+  // --- Open and closed -------------------------------------------------------------
+  // A new draft with text waits for comments to open again; an empty field,
+  // often a tap that missed, goes.
+  function keepCompose() {
+    if (!S.compose) return;
+    if (fields.compose.value.trim()) { S.compose.retained = true; return; }
+    dropCompose(true);
+    if (S.view === "compose") S.view = "list";
   }
 
-  const panelOpen = () => desk.matches ? !panelIsFolded() : S.pos !== "strip" || S.mode;
-  function setPanel(open, focusStrip = false) {
+  const panelOpen = () => desk.matches ? !panelIsFolded() : S.pos !== "strip" || S.low;
+  // A tap on the content places a comment: whenever comments are open,
+  // except over one comment, where it closes that one (see blank), and
+  // while a review is being sent, whose answer brings the list.
+  const placing = () => panelOpen() && S.view !== "item" && !archived && !sending && !finishPending() && canPin();
+  function paintPlacing() {
+    document.body.classList.toggle("commenting", placing());
+    syncPicking();
+  }
+
+  function setPanel(open, focusStrip = false, quiet = false) {
     if (historyOpen()) { if (desk.matches) foldPanel(!open); return; }
     const restoreFocus = !open && (focusStrip || sheet.contains(document.activeElement));
-    if (!open) stopPlacement();
+    const closes = !open && panelOpen();
+    if (!open) keepCompose();
+    else if (undoAction === reviewDrafts) hideToast();
+    S.low = false;
     if (desk.matches) foldPanel(!open);
     else if (!open) S.pos = "strip";
     else if (S.pos === "strip") S.pos = DEFAULT_POS[S.view];
     render();
     if (restoreFocus && !desk.matches) focusFoldTarget();
+    if (closes && !quiet) remindDrafts();
   }
 
-  function setMode(on) {
-    if (historyOpen() || on === S.mode || (on && finishPending())) return;
-    // Content that takes no pins (a pinless file, or a page whose pin script is blocked)
-    // takes only the general comment, in the review step.
-    if (on && (!pinType || page.off)) {
-      if (desk.matches) foldPanel(false);
-      openFinish("finish", "add");
-      return;
-    }
-    if (on) {
-      S.mode = true;
-      S.keepAdd = false;
-      const writing = S.compose || keeps();
-      if (!writing) { S.view = "list"; S.edit = null; }
-      if (desk.matches) foldPanel(false);
-      else S.pos = writing || !canPin() ? "m" : "strip";
-    } else {
-      stopPlacement();
-      S.keepAdd = S.view === "item";
-      if (!desk.matches && S.pos === "strip") S.pos = DEFAULT_POS[S.view];
-    }
-    render();
+  // Full screen has no strip to show unsent drafts, so closing comments
+  // there says it once. Another message with an action is not replaced.
+  function remindDrafts() {
+    const drafts = reviewCount();
+    if (!drafts || archived || finishPending() || undoAction || !document.body.classList.contains("full")) return;
+    toast(`${draftsText(drafts)}, not sent yet`, { undo: reviewDrafts, label: "Review drafts" });
+  }
+  function reviewDrafts() {
+    setPanel(true);
+    openFinish("finish");
   }
 
   const coarsePointer = matchMedia("(pointer: coarse)");
   const desktopComposeKeys = () => desk.matches && !coarsePointer.matches;
-  const addComment = button("", () => setMode(!S.mode), "btn add-comment");
-  const addLabel = el("span", null, "Add comment");
-  const addKey = el("kbd", "fan-key desk-viewer", "C");
-  addKey.setAttribute("aria-hidden", "true");
-  addComment.append(addLabel, addKey);
-  function placementAction() {
-    const actions = el("div", "placement-actions");
-    actions.append(addComment);
-    return actions;
-  }
   toggle.addEventListener("click", () => setPanel(!panelOpen()));
-  document.addEventListener("aa:comment-mode", (e) => setMode(e.detail?.start || !S.mode));
 
-  // --- Desktop panel handle: visibility and width, independent of placement ----
+  // --- Desktop panel handle: visibility and width ------------------------------
   const panelIsFolded = () => document.body.classList.contains("comments-folded");
   const panelStyle = document.body.style;
   const preferredWidth = "--panel-preferred";
@@ -1627,7 +1623,7 @@
 
   // --- A new draft -----------------------------------------------------------------
   function place(anchor) {
-    if (historyOpen() || !S.mode) return;
+    if (historyOpen() || !placing()) return;
     if (sheet.dataset.version && !pinVersion) return; // The previous file may still be visible during Show.
     if (S.compose) {
       // Moving the spot keeps what is typed.
@@ -1636,6 +1632,7 @@
       if (S.view !== "compose" || S.pos === "strip") go("compose", "m");
       else drawPins();
     } else {
+      if (replyFirst()) return;
       S.compose = { anchor, version: pinVersion };
       S.sel = null;
       go("compose", "m");
@@ -1651,7 +1648,6 @@
     fields.compose.value = "";
     if (quiet || (!kept.text.trim() && !(kept.compose.retained && kept.text))) return;
     const restore = () => {
-      if (!kept.compose.retained && !S.mode) return;
       const editing = S.edit && draftById(S.edit);
       if (kept.compose.retained && ((S.compose && fields.compose.value) || fields.reply.value ||
           (editing && fields.edit.value !== editing.text) || fields.general.value)) {
@@ -1699,6 +1695,9 @@
         fields.compose.value = "";
       }
       S.view = "list";
+      // On a phone the sheet gets out of the way of the next spot, unless
+      // comments were closed meanwhile.
+      S.low = !desk.matches && panelOpen();
       S.pos = "strip";
       render();
       strip.classList.remove("pulse");
@@ -1741,7 +1740,7 @@
 
   // Small enough to share a title line: a pill there, a link by a section.
   function acceptAllButton(look = "pill") {
-    if (!acceptAllShown()) return null;
+    if (archived || !acceptAllShown()) return null;
     const n = acceptable().length;
     const b = button(look === "pill" ? `✓ All · ${n}` : `Accept all · ${n}`, () => acceptAll(),
       look === "pill" ? "all-pill" : "all-link");
@@ -1941,7 +1940,8 @@
     clearTimeout(finishTimer);
     if (progress?.state === "pending") {
       if (previous?.id !== progress.id || previous.state !== "pending") {
-        stopPlacement();
+        keepCompose();
+        S.low = false;
         if (S.view === "close" && (stagedHere || S.submissions.close?.id === progress.id)) {
           fields.finalNote.value = "";
           S.view = "list";
@@ -2012,7 +2012,8 @@
     if (!fields.finalNote.value.trim()) fields.finalNote.value = restored.text || "";
     const origin = reviewFrom;
     reviewFrom = null;
-    S.sel = origin?.sel || null;
+    // Back to where the review began, unless a reply typed meanwhile keeps its comment.
+    S.sel = (fields.reply.value.trim() ? `c${replyFor}` : origin?.sel) || null;
     go(S.sel ? "item" : "list", origin?.pos || "m");
     toast("Review reopened. Drafts restored.");
     load();
@@ -2061,7 +2062,7 @@
     const { from, pos, trigger } = reviewFrom || { from: "list", pos: "m", trigger: "finish" };
     reviewFrom = null;
     go(from, pos);
-    const origin = trigger === "strip" ? strip.querySelector("button") : trigger === "add" ? addComment
+    const origin = trigger === "strip" ? strip.querySelector("button")
       : foot.querySelector(`[data-review-trigger="${trigger}"]`);
     (origin || body.querySelector(".handle button") || toggle).focus({ preventScroll: true });
   }
@@ -2082,6 +2083,7 @@
     sending = true;
     area.readOnly = true;
     paintSubmission(closing);
+    paintPlacing();
     try {
       if (!(await flushDeletes())) {
         // A draft meant to go would be published: nothing goes, the text stays.
@@ -2134,7 +2136,7 @@
         ...made.filter((c) => !S.comments.some((o) => o.n === c.n))];
       S.drafts = [];
       if (area.value === general) area.value = "";
-      S.mode = false;
+      S.low = false;
       S.compose = null;
       S.sel = null;
       S.view = "list";
@@ -2157,6 +2159,7 @@
     } finally {
       sending = false;
       area.readOnly = false;
+      paintPlacing();
       if (finishButton?.isConnected) paintSubmission(S.view === "close");
     }
   }
@@ -2287,27 +2290,19 @@
   function escape() {
     if (historyOpen()) return;
     if (dialog && !dialog.hidden) closeName(null);
-    else if (S.mode) setMode(false);
-    else if (desk.matches && panelOpen()) setPanel(false);
-    else if (desk.matches) return;
-    else if (S.compose?.retained && (S.view !== "compose" || !sheet.getClientRects().length ||
-        (!desk.matches && S.pos === "strip"))) return;
-    else if (S.compose) {
-      dropCompose(false);
-      if (desk.matches) go("list");
-      else fold();
-    } else if (S.edit) {
+    else if (!panelOpen()) return;
+    else if (S.view === "compose" && S.compose && !fields.compose.value.trim()) {
+      // The empty field of a tap that missed: back to the list.
+      dropCompose(true);
+      go("list");
+      (body.querySelector(".handle button") || toggle).focus({ preventScroll: true });
+    } else if (desk.matches || S.low || S.view === "compose" || keeps()) setPanel(false, true);
+    else if (S.edit) {
       S.edit = null;
       render();
-    } else if (desk.matches && S.view === "list" && S.sel) {
-      S.sel = null;
-      render();
-    } else if (desk.matches ? S.view !== "list" : S.pos !== "strip") {
-      if (desk.matches) go("list");
-      else {
-        fold();
-        if (S.pos === "strip") focusFoldTarget();
-      }
+    } else {
+      fold();
+      if (S.pos === "strip") focusFoldTarget();
     }
   }
   document.addEventListener("keydown", (e) => {
@@ -2376,6 +2371,7 @@
   desk.addEventListener("change", () => {
     if (historyOpen()) { foldPanel(false); return; }
     const wasOpen = document.body.classList.contains("comments-open");
+    S.low = false;
     foldPanel(desk.matches && !wasOpen);
     if (!desk.matches) {
       if (!wasOpen) S.pos = "strip";
@@ -2505,7 +2501,8 @@
       }
       nextRaw = `/a/${artifact}/versions/${nextVersion}/raw`;
     }
-    if ((!content && !img) || !sheetThere || sheetThere.dataset.kind !== sheet.dataset.kind) {
+    if ((!content && !img) || !sheetThere || sheetThere.dataset.kind !== sheet.dataset.kind ||
+        sheetThere.hasAttribute("data-archived") !== archived) {
       const editing = S.edit && draftById(S.edit);
       if ((S.compose && fields.compose.value) || fields.reply.value || fields.general?.value ||
           fields.finalNote?.value || (editing && fields.edit.value !== editing.text)) {
@@ -2616,7 +2613,7 @@
   }
   setInterval(poll, 8000);
 
-  foldPanel(desktopPanel() && !S.mode);
+  foldPanel(desktopPanel());
   render();
   load();
 })();

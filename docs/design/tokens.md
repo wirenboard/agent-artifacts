@@ -26,8 +26,8 @@ holds white at 4.5:1 or more. Orange is only ever a fill.
 
 | Token | Light | Dark | Means, used for |
 | --- | --- | --- | --- |
-| `--blue` | `#0a64d8` | `#4c9bff` | you and actions: links, link buttons, draft status, decision line, Accept all, project title and "Project page ›", focus outlines, comment-mode ring on the floating ≡ |
-| `--blue-fill` | `#0a64d8` | `#0a6edc` | blue under white: send arrow, primary button (dark theme), pressed comment bubble and menu Comment, banner Show, own avatar (the own pin keeps the light value, see below) |
+| `--blue` | `#0a64d8` | `#4c9bff` | you and actions: links, link buttons, draft status, decision line, Accept all, project title and "Project page ›", focus outlines |
+| `--blue-fill` | `#0a64d8` | `#0a6edc` | blue under white: send arrow, primary button (dark theme), banner Show, own avatar (the own pin keeps the light value, see below) |
 | `--orange` | `#e8890c` | — | a colleague: their pins and avatars |
 | `--purple` | `#5e5ce6` | `#9d9bff` | the agent as text: "Agent is working" |
 | `--purple-fill` | `#5e5ce6` | — | the agent under white: its avatar, its pins |
@@ -65,8 +65,8 @@ nearest L that keeps it.
 
 ### The dot
 
-One notification colour for pin badges, project rows and the [desktop comment
-controls](components.md#desktop-review-attention). The meaning depends on the
+One notification colour for pin badges, project rows and the
+[count](components.md#the-count) on what opens comments. The meaning depends on the
 component. Settings → Dot picks the colour; `theme.js` sets `data-dot` on `<html>`
 before the page is drawn (`localStorage` `agent-artifacts:dot`: `green` or
 `yellow`; no value, or anything else such as an earlier `blue`, is Red).
@@ -78,6 +78,11 @@ No blue: blue is you, and a blue dot would vanish on the own pin.
 | `--dot-green` | `#23a136` | `data-dot="green"` |
 | `--dot-yellow` | `#c9a100` | `data-dot="yellow"` |
 | `--dot` | one of the three | `:root[data-dot]` |
+| `--count` | `#d03f35` / `#1b862c` / `--dot-yellow` | the same, under a number |
+| `--count-text` | white; `#1c1c1e` on yellow | the number |
+
+The count holds text, so its red and green are the dot's, darkened until white
+reads on them: 4.7 on both; the dark text on yellow is 7.0.
 
 The same in both themes: the dot sits on a pin's white ring (2 px) and is
 matched to the pins, not to the text hues (see
@@ -109,7 +114,7 @@ reach, pin-marks.js writes the values out.
 | --- | --- | --- |
 | `--scrim` | `rgb(0 0 0 / 0.3)` | under the menu, dialogs and the file list |
 | `--shadow-1` | `rgb(0 0 0 / 0.12)` | soft: sheet on a phone, dialogs, toast, menu labels and squares, selected segment |
-| `--shadow-2` | `rgb(0 0 0 / 0.25)` | firm: pins, floating ≡, banner, file list, inset of a pressed bubble |
+| `--shadow-2` | `rgb(0 0 0 / 0.25)` | firm: pins, floating ≡, banner, file list |
 | `--glass` | `rgb(28 28 30 / 0.55)` | floating ≡ over the file (blurred), both themes |
 
 ### Mixed from the tokens
@@ -202,7 +207,7 @@ Sizes in use, in CSS px before [text size](#text-size):
 | 14 | 600 | author in a message |
 | 14 | 400 | sheet buttons, strip line, status line, empty text, menu labels, Settings labels and segments, banner, field note |
 | 13 | 600 | section titles (uppercase, letter-spacing 0.02em), Accept all pill and link |
-| 13 | 400 | plain buttons, strip hint, caption, decision line, "Approved by" line, time in a message, item navigation label, toast, notes; avatar letter and list pin letter (600) |
+| 13 | 400 | plain buttons, hint under the list title, caption, decision line, "Approved by" line, time in a message, item navigation label, toast, notes; avatar letter and list pin letter (600) |
 | 12 | 400 | header meta line; project title in the header (600) |
 | 11 | 700 | file type square on the project page |
 

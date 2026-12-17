@@ -12,6 +12,7 @@ from test_drive_archive import close
 from test_drive_rename import sign_reader
 from test_drive_store import expire
 from test_drive_web import upload
+from test_place_moves import later
 from test_workspace_drive import reply
 from test_workspace_review_routes import endpoint, round_body  # noqa: F401
 from test_workspace_review_routes import env as report_env  # noqa: F401
@@ -149,6 +150,33 @@ def test_partial_blob_and_doc_moves_reconcile_by_id_and_keep_the_original_projec
     sign_reader(client, config)
     for item, data in ((first, b"old bytes"), (second, b"new bytes")):
         assert client.get(urlsplit(item["version_url"]).path + "/download").content == data
+
+
+def test_a_document_left_behind_by_a_lost_answer_is_sent_again(report_env, monkeypatch):
+    client, store, cloud, keys, config, first, _ = report_env
+    close(report_env)
+    target = client.post("/api/v1/projects", headers=keys["author"], json={"title": "Finished work"}).json()["id"]
+    href = "/api/v1/artifacts/" + first["id"]
+    file_id = store.get_drive(first["id"], owner="author")[1].file_id
+    transport(report_env, monkeypatch)
+    delivered = cloud.request
+
+    def lose_the_document(actor, method, url, **kwargs):
+        if method == "PATCH" and url.endswith("/doc") and "removeParents" in kwargs["params"]:
+            raise requests.Timeout("lost before it arrived")
+        return delivered(actor, method, url, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(cloud, "request", lose_the_document)
+        assert client.patch(href, headers=keys["author"], json={"project": target}).status_code == 503
+    new_folder = store.drive_layout.project_access(target)[0]
+    assert cloud.drive.entries[file_id]["parents"] == [new_folder] and cloud.metadata["parents"] != [new_folder]
+    assert store.get(first["id"]).project == first["project"]
+    later(store, client)
+    assert cloud.drive.entries[file_id]["parents"] == cloud.metadata["parents"] == [new_folder]
+    assert store.get(first["id"]).project == target
+    with store._conn() as db:
+        assert db.execute("SELECT count(*) FROM drive_moves").fetchone() == (0,)
 
 
 def test_expired_pending_move_can_only_be_reconciled_by_its_owner(report_env, monkeypatch):

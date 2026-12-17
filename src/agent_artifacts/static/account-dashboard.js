@@ -1,6 +1,7 @@
 // Projects start folded: the square before a project's title shows its files
 // in place, the title opens the project. The open ones are kept for this tab,
-// so the reload after Delete or Undo keeps them open.
+// so the reload after Archive, Delete or Undo keeps them open. So is the
+// archive itself.
 (() => {
   const key = "agent-artifacts:account-open-projects";
   let open = [];
@@ -22,9 +23,16 @@
       try { sessionStorage.setItem(key, JSON.stringify(open)); } catch { /* this page only */ }
     });
   }
+  const archive = document.getElementById("account-archive");
+  const archiveKey = "agent-artifacts:account-open-archive";
+  if (!archive) return;
+  try { archive.open = sessionStorage.getItem(archiveKey) === "1"; } catch { /* none kept */ }
+  archive.addEventListener("toggle", () => {
+    try { sessionStorage.setItem(archiveKey, archive.open ? "1" : "0"); } catch { /* this page only */ }
+  });
 })();
 
-// Enhance the account's existing Share and Delete forms. Without top-layer
+// Enhance the account's existing Share, Move, Archive and Delete forms. Without top-layer
 // support they stay in their rows; the menu adds no second submission path.
 (() => {
   const page = document.querySelector(".account-workspace");
@@ -107,9 +115,9 @@
     if (share) {
       e.stopPropagation();
       const from = active.trigger;
-      const url = share.dataset.shareLink;
+      const row = share.dataset;
       close();
-      document.dispatchEvent(new CustomEvent("aa:share-link", { detail: { url, from } }));
+      document.dispatchEvent(new CustomEvent("aa:share-link", { detail: { row, from } }));
       return;
     }
     if (e.target.closest("[data-account-menu-close]")) { close(); return; }
@@ -118,7 +126,94 @@
       if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) close();
     }
   });
+  menu.addEventListener("submit", (e) => {
+    // Deletion asks first, and a move that lets more people in.
+    const { moveTitle, moveWho, deleteTitle, deleteWhat, deleteConfirm } = e.target.dataset;
+    const name = deleteConfirm ? "delete" : moveWho ? "move" : null;
+    const dialog = name && document.getElementById(`${name}-dialog`);
+    if (!active || !dialog) return;
+    e.preventDefault();
+    const [heading, text] = name === "delete"
+      ? [deleteTitle, deleteWhat]
+      : [`Move “${moveTitle}” to the shared folder?`, moveWho];
+    dialog.querySelector("h2").textContent = heading;
+    dialog.querySelector("p").textContent = text;
+    for (const field of ["kind", "target"]) {
+      dialog.querySelector(`[name=${field}]`).value = e.target.elements[field].value;
+    }
+    if (deleteConfirm) dialog.querySelector("[name=confirm]").value = deleteConfirm;
+    const from = active.trigger;
+    close();
+    document.dispatchEvent(new CustomEvent("aa:dialog", { detail: { name, from } }));
+  });
   wide.addEventListener("change", () => close());
   window.addEventListener("resize", place);
   window.addEventListener("scroll", place, { passive: true });
+})();
+
+// Archive, Restore, Delete and a move take no second press, whose answer would
+// say that the item is not there. Google Drive takes a second or two to move
+// something: say so.
+(() => {
+  let pressed = null;
+  document.addEventListener("submit", (e) => {
+    const action = e.target.getAttribute("action");
+    const button = e.submitter;
+    if (e.defaultPrevented || !button || !/^\/account\/(move|archive|restore|delete)$/.test(action)) return;
+    pressed = { button, text: button.textContent, label: button.getAttribute("aria-label") };
+    button.disabled = true;
+    if (action !== "/account/move") return;
+    button.removeAttribute("aria-label");
+    button.textContent = "Moving…";
+  });
+  window.addEventListener("pageshow", (e) => {
+    if (!e.persisted || !pressed) return;
+    pressed.button.textContent = pressed.text;
+    if (pressed.label) pressed.button.setAttribute("aria-label", pressed.label);
+    pressed.button.disabled = false;
+  });
+})();
+
+// Save new files to: the choice is kept in place, without the form's reload.
+(() => {
+  const form = document.getElementById("account-place");
+  if (!form) return;
+  const note = document.getElementById("account-place-note");
+  const options = [...form.querySelectorAll("button[name=default]")];
+  const show = (value) => {
+    for (const option of options) {
+      const on = option.value === value;
+      option.setAttribute("aria-pressed", String(on));
+      if (on) note.textContent = option.dataset.note;
+    }
+  };
+  let kept = options.find((option) => option.getAttribute("aria-pressed") === "true")?.value;
+  let last = 0;
+  let sending = Promise.resolve();
+  const send = async (value, turn) => {
+    if (turn !== last) return; // a later choice waits behind this one
+    try {
+      const response = await fetch(form.action, {
+        method: "POST",
+        redirect: "error",
+        headers: { Accept: "application/json" },
+        body: new URLSearchParams({ default: value }),
+      });
+      if (!response.ok) throw new Error("not kept");
+      kept = value;
+    } catch {
+      if (turn !== last) return;
+      show(kept);
+      note.textContent = "Could not save the choice. Reload the page and try again.";
+    }
+  };
+  form.addEventListener("submit", (e) => {
+    const value = e.submitter?.value;
+    if (!value) return;
+    e.preventDefault();
+    const turn = ++last;
+    show(value);
+    // One at a time: the server must get the choices in the order they were made.
+    sending = sending.then(() => send(value, turn));
+  });
 })();

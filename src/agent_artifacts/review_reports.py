@@ -136,8 +136,9 @@ class ReviewReports:
         if row is None:
             raise ReportNotFound("a live owned Drive artifact in a project is required")
         if db.execute(
-            "SELECT 1 FROM drive_renames WHERE artifact_id=? UNION ALL SELECT 1 FROM drive_moves WHERE artifact_id=?",
-            (artifact_id, artifact_id),
+            "SELECT 1 FROM drive_renames WHERE artifact_id=?1 UNION ALL SELECT 1 FROM drive_moves WHERE artifact_id=?1 "
+            "UNION ALL SELECT 1 FROM drive_project_moves m JOIN artifacts a ON a.project=m.project_id WHERE a.id=?1",
+            (artifact_id,),
         ).fetchone():
             raise ReportPending("Drive rename or move is unresolved")
         return row[0]

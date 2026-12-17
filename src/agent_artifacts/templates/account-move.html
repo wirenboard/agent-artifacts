@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% block body %}
+{% import "account-move-text.html" as move %}
+<main class="join account-page">
+  <h1>Move “{{ item }}” to the shared folder?</h1>
+  <p>{{ move.who(kind, files) }}</p>
+  <form method="post" action="/account/move">
+    {{ move.fields(kind, target, 'shared', confirm=True) }}
+    <button type="submit" class="btn pri">Move</button>
+  </form>
+  <p><a href="/account">Cancel</a></p>
+</main>
+{% endblock %}

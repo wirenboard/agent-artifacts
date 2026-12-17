@@ -133,6 +133,9 @@ def test_recover_reports_taken_threads_without_changing_them(tmp_path):
                 "scope": {"kind": kind, "id": target},
                 "unfinished": [{"id": a.id, "comments": [{"n": 1}]}],
             }
+        store.archive.put("project", project.id, owner="fixture")  # nothing there can be answered
+        for kind, target in (("p", project.id), ("a", a.id)):
+            assert recover(LocalClient(), (origin, kind, target))["unfinished"] == []
         assert all(method == "GET" for method, _ in requests)
     _, comments = store.comments(a.id, owner="fixture")
     assert [(c.n, c.agent) for c in comments] == [(1, "working"), (2, "waiting")]

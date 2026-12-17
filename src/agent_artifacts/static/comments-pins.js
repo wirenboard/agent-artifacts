@@ -7,10 +7,10 @@
 //     history, replaced})
 //   picking(): whether a tap on the page is taken as a spot
 //   onPin(key): a pin was tapped
-//   onSpot(anchor): a spot was chosen for a new draft (in comment mode)
+//   onSpot(anchor): a spot was chosen for a new draft (while picking)
 //   onEscape(): Escape was pressed in the page while picking
-//   onStartComment(): the focused desktop frame asked to start placing pins
-//   onBlank(): outside comment mode, a plain tap on the content away from
+//   onToggle(): the focused desktop frame asked to open or close comments
+//   onBlank(): while not picking, a plain tap on the content away from
 //     pins and from anything the page acts on, or with a pin lit any tap
 //     off the pins, which the page then does not get
 //   hold(): whether a page holds back that tap now (not while a typed
@@ -21,7 +21,7 @@
 // sheet makes when it redraws or moves.
 const commentsPins = ({
   pinType, image, imageBox, imageLink, pinLayer, frame,
-  pins, picking, onPin, onSpot, onEscape, onStartComment, onBlank, onChange, hold, desktop, signal, followFragment = true,
+  pins, picking, onPin, onSpot, onEscape, onToggle, onBlank, onChange, hold, desktop, signal, followFragment = true,
 }) => {
   const { badge: badgeEl, inside, nameOf } = pinMarks;
   const TONES = { own: " own", other: "", agent: " ag" };
@@ -148,7 +148,7 @@ const commentsPins = ({
       const pin = e.detail ? nearestPin(e.clientX, e.clientY) || hit : hit;
       onPin(pin.dataset.key);
     });
-    // In comment mode a tap places a draft pin (the sheet checks the mode);
+    // While picking, a tap places a draft pin (the sheet checks it);
     // otherwise it does nothing. A Ctrl/Cmd or middle click still opens the
     // image full size.
     imageLink.addEventListener("click", (e) => {
@@ -163,9 +163,9 @@ const commentsPins = ({
         y: fraction((e.clientY - box.top) / box.height),
       });
     });
-    // Outside comment mode a plain tap on the image or the space around it,
-    // away from the pins, is a tap on an empty spot (the sheet checks the
-    // mode): not a drag, a long press, a double click or one with a
+    // While not picking, a plain tap on the image or the space around it,
+    // away from the pins, is a tap on an empty spot (the sheet checks
+    // that): not a drag, a long press, a double click or one with a
     // modifier key. A press is a tap when it lifts within 500 ms and 10 px
     // of where it began.
     let press = null;
@@ -227,7 +227,7 @@ const commentsPins = ({
         return { left: r.left, top: r.top };
       },
       scrollBy: (x, y) => imageBox.scrollBy({ left: x, top: y, behavior: "instant" }),
-      // Not in comment mode, nor on a pin: a pin tapped twice is the pin's.
+      // Not while picking, nor on a pin: a pin tapped twice is the pin's.
       doubleTap: (e) => !picking() && !(e.target instanceof Element && e.target.closest(".pin")),
     });
     image.addEventListener("load", fitPins);
@@ -246,7 +246,7 @@ const commentsPins = ({
     if (page.ready) tell({ type: "comment-shortcut", enabled: desktop.matches });
   };
 
-  // In comment mode the script takes a tap on the page as a spot.
+  // While picking, the script takes a tap on the page as a spot.
   function syncPicking() {
     if (pinType !== "element" || !page.ready) return;
     const on = picking();
@@ -299,13 +299,15 @@ const commentsPins = ({
       if (!same) onChange(true);
     } else if (m.type === "pin" && isKey(m.key)) {
       onPin(fromFrame(m.key));
-    } else if (m.type === "escape" && page.picking) {
+    } else if (m.type === "escape" && page.picking && document.activeElement === frame) {
+      // Escape gives no user activation to ask for; with the focus elsewhere,
+      // as in the field of a new comment, the page cannot close comments.
       onEscape();
-    } else if (m.type === "start-comment" && desktop.matches && document.activeElement === frame
+    } else if (m.type === "toggle-comments" && desktop.matches && document.activeElement === frame
       && (!navigator.userActivation || navigator.userActivation.isActive)) {
-      // Shared HTML can forge a message. This one may only open comment
-      // placement, not place a pin, send a review, or change the full screen.
-      onStartComment();
+      // Shared HTML can forge a message. This one may only open or close
+      // comments, not place a pin, send a review, or change the full screen.
+      onToggle();
     } else if (m.type === "blank" && !page.picking
       && (!navigator.userActivation || navigator.userActivation.isActive)) {
       // Only right after a tap in the frame, so the page cannot clear the
@@ -318,7 +320,7 @@ const commentsPins = ({
 
   // --- Links between files: see static/links.js ----------------------------------
   // The page asks to open another file or project of the service in this
-  // tab. Taken only outside comment mode and while this page has a user
+  // tab. Taken only while not picking and while this page has a user
   // activation from that click (a click in the frame counts for its
   // parent too), so the content cannot move the tab on its own; the
   // address is built here, on this origin, from a checked path and
@@ -340,7 +342,7 @@ const commentsPins = ({
   };
   for (const type of ["pointerdown", "keydown"]) document.addEventListener(type, own, { capture: true, signal });
   function openLink(path, fragment) {
-    // Comment mode wins, even while its name dialog is open.
+    // Picking wins, even while the name dialog is open.
     if (picking() || document.body.classList.contains("commenting")) return;
     if (!(navigator.userActivation && navigator.userActivation.isActive)) return;
     if (performance.now() - ownInput < 5000) return;

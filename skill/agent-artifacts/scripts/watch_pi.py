@@ -12,7 +12,7 @@ from pathlib import Path
 
 import artifacts_cli as cli
 
-EVENTS = ("waiting", "accepted", "review_notes", "review_closed", "gone", "timeout")
+EVENTS = ("waiting", "accepted", "review_notes", "review_closed", "archived", "gone", "timeout")
 
 
 def intercom(*args: str) -> dict:

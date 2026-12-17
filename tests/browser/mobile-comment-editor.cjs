@@ -59,7 +59,6 @@ async function pull(context, page, grip) {
               let field, action;
               const click = async control => mobile ? control.tap() : control.click();
               if (kind === 'new') {
-                await click(sheet.getByRole('button', {name: 'Add comment', exact: true}));
                 await click(page.frameLocator('#frame').locator('#spot'));
                 field = sheet.getByRole('textbox', {name: 'Comment', exact: true});
                 action = sheet.getByRole('button', {name: 'Add', exact: true});
