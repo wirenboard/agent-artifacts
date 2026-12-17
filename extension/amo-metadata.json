@@ -1,0 +1,22 @@
+{
+  "summary": {
+    "en-US": "Publish a screenshot or a series of them from the current tab to your Agent Artifacts server. Free and open source."
+  },
+  "description": {
+    "en-US": "Show your AI agent what you see. Agent Artifacts takes a screenshot of the current tab and publishes it to your Agent Artifacts server, in the agent's project, as a link you can open, share and comment on.\n\n• Choose the agent and the project, press Publish, copy the link.\n• Collect several screens with Alt+Shift+S, add captions, change their order and publish them as one page.\n• Capture the whole page as well as the visible area.\n\nYou need an Agent Artifacts server with accounts: your company's, or one you run yourself. The extension does not work without it.\n\nFree and open source, MIT license. No payments, no subscription, no ads and no analytics: what you publish goes only to the server you connect.\n\nSource code, instructions for running a server and questions:\nhttps://github.com/aadegtyarev/agent-artifacts"
+  },
+  "categories": [
+    "web-development"
+  ],
+  "homepage": {
+    "en-US": "https://aadegtyarev.github.io/agent-artifacts/"
+  },
+  "support_url": {
+    "en-US": "https://github.com/aadegtyarev/agent-artifacts/issues"
+  },
+  "requires_payment": false,
+  "version": {
+    "license": "MIT",
+    "approval_notes": "The package is not minified: `python3 extension/build.py` in the repository builds it. It works only with an Agent Artifacts server that has accounts."
+  }
+}

@@ -753,9 +753,11 @@ Without accounts these paths answer `404`.
 - `redirect_uri` is `http://127.0.0.1:<port><path>`, any port from 1024, an
   absolute path of letters, digits and `._~/-`, no query or fragment.
   The browser extension's own redirect addresses are also accepted, with the
-  same path rules and for these two origins only:
+  same path rules and for these three origins only:
   `https://ndianfncllmhgafjpfoigihmghbjdoaj.chromiumapp.org` (Chrome, the
-  pinned extension ID) and
+  pinned ID of the unpacked extension),
+  `https://kbfakenndogbafdlckfleadnplfpmfpl.chromiumapp.org` (Chrome, the
+  Chrome Web Store item) and
   `https://38588ada25b41bb752bd3dd711021f42e6960635.extensions.allizom.org`
   (Firefox: the SHA-1 hex of the add-on ID `screenshots@agent-artifacts`).
   `AA_EXTENSION_IDS` adds the origins of a build of your own in the same way:

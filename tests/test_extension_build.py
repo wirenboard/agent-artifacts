@@ -36,13 +36,28 @@ def test_the_build_holds_the_series(tmp_path):
     for manifest in (chrome, firefox):
         assert manifest["permissions"] == ["activeTab", "storage", "identity", "scripting", "contextMenus"]
         assert manifest["commands"]["add-frame"]["suggested_key"] == {"default": "Alt+Shift+S"}
-    for browser, archive in zip(("chrome", "firefox"), zips, strict=True):
+    for browser, archive in zip(("chrome", "firefox", "chrome"), zips, strict=True):
         folder = tmp_path / browser
         for page in ("popup.html", "series.html"):
             for script in re.findall(r'(?:src|href)="([^"]+)"', (folder / page).read_text()):
                 assert (folder / script).is_file(), f"{browser}/{page} needs {script}"
         with zipfile.ZipFile(archive) as z:
             assert {"series.html", "series.js", "series-tab.js", "series.css", "server.js"} <= set(z.namelist())
+
+
+def test_the_web_store_package_is_the_chrome_one_without_the_key(tmp_path):
+    chrome, _, store = build.build(dist=tmp_path)
+    with zipfile.ZipFile(chrome) as a, zipfile.ZipFile(store) as b:
+        assert a.namelist() == b.namelist()
+        mine, theirs = (json.loads(z.read("manifest.json")) for z in (a, b))
+        assert mine.pop("key") and mine == theirs
+        assert all(a.read(name) == b.read(name) for name in a.namelist() if name != "manifest.json")
+
+
+def test_firefox_is_told_what_leaves_the_browser(tmp_path):
+    build.build(dist=tmp_path)
+    declared = manifests(tmp_path)[1]["browser_specific_settings"]["gecko"]["data_collection_permissions"]
+    assert declared == {"required": ["authenticationInfo", "browsingActivity", "websiteContent"]}
 
 
 def test_a_build_of_your_own_has_its_ids_and_server(tmp_path):
@@ -116,7 +131,7 @@ def test_the_command_reads_the_environment_and_prints_the_ids(tmp_path, monkeypa
     monkeypatch.setenv("EXTENSION_CHROME_KEY", key)
     assert build.main([]) == 0
     out, err = capsys.readouterr()
-    assert out.count(".zip") == 2 and json.loads((tmp_path / "chrome/manifest.json").read_text())["key"] == key
+    assert out.count(".zip") == 3 and json.loads((tmp_path / "chrome/manifest.json").read_text())["key"] == key
     assert f"AA_EXTENSION_IDS: {build.chrome_id(key)} screenshots@own.example" in err
     assert '"https://art.example.org"' in (tmp_path / "firefox/popup.js").read_text()
     assert build.main(["--server", "http://art.example.org"]) == 2

@@ -113,9 +113,9 @@ or later.
 1. **Get it.** The account page's **Extensions**, then **Set up the
    extension**, has the **Get the extension** link, these steps and this server's address
    with **Copy**; it shows only when the service sets `AA_EXTENSION_URL`.
-   Otherwise the Chrome zip and the Firefox `.xpi` are on the
-   [release page](https://github.com/aadegtyarev/agent-artifacts/releases/latest).
-   Chrome: unzip it into a folder of its own and keep the folder, open
+   Otherwise the [extension's page](https://aadegtyarev.github.io/agent-artifacts/)
+   leads to the Chrome zip and the Firefox `.xpi`.
+   Chrome: take `agent-artifacts-chrome-X.Y.Z.zip`, not the `store-chrome` one, unzip it into a folder of its own and keep the folder, open
    `chrome://extensions`, turn on Developer mode, press **Load unpacked** and
    choose that folder. Firefox: in `about:addons` press the gear, then
    **Install Add-on From File…**, or drag the `.xpi` into a Firefox window.

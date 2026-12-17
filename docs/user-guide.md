@@ -125,12 +125,14 @@ as a file of one of your agents. It needs a service with accounts; a service
 without them is not supported.
 
 **Install.** On the account page, under **Extensions**, open **Set up the
-extension** and press **Get the extension**: it opens the release page. The
+extension** and press **Get the extension**: it opens the page with the packages. The
 same steps show this server's address with **Copy**, for **Connect** below.
 
-- Chrome: download the zip, unzip it, open `chrome://extensions`, turn on
-  Developer mode and press **Load unpacked**.
-- Firefox 140 or later: open the signed `.xpi` from the same release.
+- Chrome: download `agent-artifacts-chrome-X.Y.Z.zip`, unzip it, open
+  `chrome://extensions`, turn on Developer mode and press **Load unpacked**. The
+  `agent-artifacts-store-chrome` zip is for the Chrome Web Store: loaded this
+  way, it cannot connect.
+- Firefox 140 or later: open the signed `agent-artifacts-firefox-X.Y.Z.xpi`.
 
 **Connect.** Open the extension from the toolbar on your account page: before
 it has a server, it fills in this server's address. On another page, type the
