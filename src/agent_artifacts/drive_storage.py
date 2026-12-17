@@ -20,6 +20,8 @@ import urllib3
 from google.auth.exceptions import GoogleAuthError
 from google.auth.transport.requests import AuthorizedSession
 
+from . import drive_calls
+
 _API = "https://www.googleapis.com/drive/v3/files"
 _UPLOAD = "https://www.googleapis.com/upload/drive/v3/files"
 _FOLDER = "application/vnd.google-apps.folder"
@@ -145,8 +147,10 @@ class DriveStorage:
         timeout: float = 30,
         project_layout: bool = False,
         folder_kind: str = "shared-drive",
+        account: str | None = None,
     ) -> None:
         self._session = session
+        self._account = account
         self._folder_id = _reference(folder_id)
         self.project_layout = project_layout
         if folder_kind not in ("my-drive", "shared-drive"):
@@ -162,12 +166,20 @@ class DriveStorage:
     def folder_id(self) -> str:
         return self._folder_id
 
-    def _request(self, method: str, url: str, *, control: DriveReadControl | None = None, **kwargs):
+    def _request(
+        self, method: str, url: str, *, kind: str = "other", control: DriveReadControl | None = None, **kwargs
+    ):
+        ref = url.removeprefix(_API + "/").split("/", 1)[0] if url.startswith(_API + "/") else None
+        with drive_calls.Call(kind, ref, self._account) as call:
+            return self._send(call, method, url, control=control, **kwargs)
+
+    def _send(self, call: drive_calls.Call, method: str, url: str, *, control: DriveReadControl | None, **kwargs):
         timeout = min(self._timeout, 2.0, control.check()) if control else self._timeout
         try:
             response = self._session.request(method, url, timeout=timeout, allow_redirects=False, stream=True, **kwargs)
         except (requests.RequestException, GoogleAuthError):
             raise DriveTransientError("Drive transport failed; write outcome may be unknown") from None
+        call.status = response.status_code
         if control is not None:
             try:
                 control.check()
@@ -176,20 +188,22 @@ class DriveStorage:
                 raise
         if not 200 <= response.status_code < 300:
             status = response.status_code
-            capacity = False
+            reasons: list[str] = []
             try:
                 if status == 403:
                     try:
                         data = self._json(response, control=control)
                         errors = data.get("error", {}).get("errors", [])
-                        capacity = isinstance(errors, list) and any(
-                            isinstance(item, dict) and item.get("reason") in _CAPACITY_REASONS for item in errors
-                        )
+                        if isinstance(errors, list):
+                            reasons = [
+                                e["reason"] for e in errors if isinstance(e, dict) and isinstance(e.get("reason"), str)
+                            ]
                     except (DriveProtocolError, AttributeError, TypeError):
                         pass
             finally:
                 response.close()
-            if capacity:
+            call.reason = reasons[0] if reasons else None
+            if status == 403 and any(reason in _CAPACITY_REASONS for reason in reasons):
                 raise DriveCapacityError("Drive capacity or rate limit (HTTP 403)")
             if status in (401, 403, 404):
                 raise DriveAccessError(f"Drive access unavailable (HTTP {status})")
@@ -247,10 +261,11 @@ class DriveStorage:
         except (ValueError, UnicodeDecodeError, RecursionError):
             raise DriveProtocolError("invalid Drive JSON response") from None
 
-    def _metadata(self, file_id: str, *, control: DriveReadControl | None = None) -> dict:
+    def _metadata(self, file_id: str, *, kind: str = "file", control: DriveReadControl | None = None) -> dict:
         response = self._request(
             "GET",
             f"{_API}/{_segment(file_id)}",
+            kind=kind,
             params={
                 "supportsAllDrives": "true",
                 "fields": _FIELDS,
@@ -264,7 +279,7 @@ class DriveStorage:
             response.close()
 
     def validate_folder(self, *, write: bool = True, control: DriveReadControl | None = None) -> str | None:
-        data = self._metadata(self._folder_id, control=control)
+        data = self._metadata(self._folder_id, kind="root", control=control)
         drive_id = data.get("driveId")
         caps = data.get("capabilities")
         if (
@@ -312,7 +327,7 @@ class DriveStorage:
 
     def check_managed_folder(self, folder_id: str, scope: str) -> None:
         drive_id = self.validate_folder()
-        self._validate_child(self._metadata(folder_id), folder_id, drive_id, scope=scope, write=True)
+        self._validate_child(self._metadata(folder_id, kind="folder"), folder_id, drive_id, scope=scope, write=True)
 
     def create_managed_folder(self, folder_id: str, label: str, scope: str) -> None:
         if not self.project_layout or not _FOLDER_SCOPE.fullmatch(scope):
@@ -321,6 +336,7 @@ class DriveStorage:
         response = self._request(
             "POST",
             _API,
+            kind="folder",
             params={"supportsAllDrives": "true", "fields": _FIELDS},
             json={
                 "id": _reference(folder_id),
@@ -366,7 +382,7 @@ class DriveStorage:
             if not self.project_layout:
                 raise DriveAccessError("file is outside the configured folder")
             self._validate_child(
-                self._metadata(parent, control=control),
+                self._metadata(parent, kind="folder", control=control),
                 parent,
                 drive_id,
                 scope=expected_parent[1] if expected_parent is not None else None,
@@ -378,6 +394,7 @@ class DriveStorage:
         response = self._request(
             "GET",
             f"{_API}/generateIds",
+            kind="other",
             params={
                 "count": 1,
                 "space": "drive",
@@ -429,7 +446,7 @@ class DriveStorage:
         folder = self._folder_id
         if parent is not None:
             folder, scope = parent
-            self._validate_child(self._metadata(folder), folder, drive_id, scope=scope, write=True)
+            self._validate_child(self._metadata(folder, kind="folder"), folder, drive_id, scope=scope, write=True)
         metadata = {"name": name, "parents": [folder], "mimeType": "application/octet-stream"}
         if file_id is not None:
             metadata["id"] = _reference(file_id)
@@ -479,6 +496,7 @@ class DriveStorage:
             response = self._request(
                 method,
                 url,
+                kind="upload",
                 params={
                     "uploadType": "multipart",
                     "supportsAllDrives": "true",
@@ -547,7 +565,7 @@ class DriveStorage:
         seen_tokens: set[str] = set()
         while True:
             response = self._request(
-                "GET", url, params=params, headers={"Accept-Encoding": "identity"}, control=control
+                "GET", url, kind="revision", params=params, headers={"Accept-Encoding": "identity"}, control=control
             )
             try:
                 listed = self._json(response, control=control)
@@ -585,6 +603,7 @@ class DriveStorage:
         response = self._request(
             "GET",
             _revision_url(revision),
+            kind="revision",
             params={"fields": "id"},
             headers={"Accept-Encoding": "identity"},
             control=control,
@@ -604,6 +623,7 @@ class DriveStorage:
         response = self._request(
             "GET",
             _revision_url(revision),
+            kind="media",
             params={"alt": "media"},
             headers={"Accept-Encoding": "identity"},
             control=control,

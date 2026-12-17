@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+- The server log shows each Google call that fails or takes longer than a
+  second: its kind, time, HTTP status and Google's reason. Each request that
+  called Google ends with one line giving its route, the number of calls, how
+  long it waited for Google's answers and the sum of the calls' times; review
+  polls write that line only when a call failed or was slow. The response carries
+  the wait in a `Server-Timing` header. Drive files and accounts appear only as
+  short keyed tags, never as links, IDs or email addresses.
+
 ## [0.13.1] - 2026-12-16
 
 - The browser extension can be published in the Chrome Web Store and in the

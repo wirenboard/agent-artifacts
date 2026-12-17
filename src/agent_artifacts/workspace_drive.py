@@ -9,6 +9,7 @@ from contextlib import contextmanager
 import requests
 from google.oauth2.credentials import Credentials
 
+from . import drive_calls
 from .config import WorkspaceConfig
 from .drive_grants import DriveGrantStoreError, WorkspaceDriveGrants
 from .drive_storage import DriveAuthorizedSession, DriveError, DriveReadControl, DriveStorage, DriveTransientError
@@ -22,7 +23,14 @@ class DriveGrantRequired(DriveError):
     """This caller needs to authorize Drive; no other caller's grant substitutes."""
 
 
-def refresh_access(workspace: WorkspaceConfig, refresh_token: str, *, timeout: float) -> str:
+def refresh_access(
+    workspace: WorkspaceConfig, refresh_token: str, *, timeout: float, account: str | None = None
+) -> str:
+    with drive_calls.Call("token", account=account) as call:
+        return _refresh(workspace, refresh_token, timeout, call)
+
+
+def _refresh(workspace: WorkspaceConfig, refresh_token: str, timeout: float, call: drive_calls.Call) -> str:
     try:
         with requests.post(
             TOKEN_ENDPOINT,
@@ -37,7 +45,7 @@ def refresh_access(workspace: WorkspaceConfig, refresh_token: str, *, timeout: f
             stream=True,
             timeout=timeout,
         ) as response:
-            status = response.status_code
+            status = call.status = response.status_code
             if status not in (200, 400):
                 raise DriveTransientError("Google authorization is temporarily unavailable")
             body = bytearray()
@@ -50,6 +58,8 @@ def refresh_access(workspace: WorkspaceConfig, refresh_token: str, *, timeout: f
         raise DriveTransientError("Google authorization is temporarily unavailable") from None
     if not isinstance(result, dict):
         raise DriveTransientError("Google authorization returned an invalid response")
+    if isinstance(result.get("error"), str):
+        call.reason = result["error"]
     if status == 400 and result.get("error") == "invalid_grant":
         raise DriveGrantRequired("Google Drive authorization has expired or been revoked")
     if status != 200:
@@ -90,12 +100,17 @@ class WorkspaceDrive:
         if refresh is None:
             raise DriveGrantRequired("Google Drive is not authorized for this account")
         timeout = min(_REFRESH_TIMEOUT, control.check()) if control else _REFRESH_TIMEOUT
-        access = refresh_access(self._workspace, refresh, timeout=timeout)
+        access = refresh_access(self._workspace, refresh, timeout=timeout, account=subject)
         if control is not None:
             control.check()
         # The bearer is held for this operation only. This session never retries a
         # write after expiry, refreshes itself, or follows a redirect.
         with DriveAuthorizedSession(Credentials(access)) as session:
             yield DriveStorage(
-                session, self._folder_id, folder_kind=self._folder_kind, max_bytes=self._max_bytes, project_layout=True
+                session,
+                self._folder_id,
+                folder_kind=self._folder_kind,
+                max_bytes=self._max_bytes,
+                project_layout=True,
+                account=subject,
             )
