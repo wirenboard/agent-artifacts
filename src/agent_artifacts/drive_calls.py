@@ -74,6 +74,7 @@ class Call:
         self.status: int | None = None
         self.reason: str | None = None
         self.retried = False
+        self.retry_after: float | None = None
 
     def __enter__(self) -> Call:
         self._started = clock()
@@ -90,7 +91,7 @@ class Call:
         calls = current.get()
         if calls is not None:
             calls.add(seconds, failed or slow, ended)
-        if not (failed or slow):
+        if not (failed or slow or self.retried):
             return
         reason = self.reason if self.reason and _REASON.fullmatch(self.reason) else None
         if reason is None and exc_type is not None and self.status is None:
