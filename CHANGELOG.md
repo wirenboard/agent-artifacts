@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.13.3] - 2026-12-18
+
 - The server log shows each Google call that fails or takes longer than a
   second: its kind, time, HTTP status and Google's reason. Each request that
   called Google ends with one line giving its route, the number of calls, how
