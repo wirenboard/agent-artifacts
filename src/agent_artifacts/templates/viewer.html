@@ -3,6 +3,7 @@
 {% from "history-rows.html" import rows as history_rows %}
 {% import "files.html" as files %}
 {% import "menu.html" as menu %}
+{% import "archive-bar.html" as archive %}
 {% block body %}
 <header>
   <div class="name">
@@ -12,27 +13,29 @@
     {#- In a project: its title, which opens the list of its files below. #}
     <div class="meta pm"><button type="button" id="files-button" class="pmeta" aria-expanded="false" aria-controls="files-drop" title="{{ in_project.title }}"><span class="pt">{{ in_project.title }}</span>{{ icon.chevron() }}</button>{{ version_label }}</div>
     {%- else %}
-    <div class="meta deadline-meta">{{ size }} · {% if expires %}expires <time datetime="{{ expires_iso }}" data-local-deadline>{{ expires }}</time>{% else %}kept until deleted{% endif %}{{ version_label }}</div>
+    <div class="meta deadline-meta">{{ size }} · {% if archived %}{{ archive.since(archived) }}{% elif expires %}goes to the archive <time datetime="{{ expires_iso }}" data-local-deadline>{{ expires }}</time>{% else %}kept until deleted{% endif %}{{ version_label }}</div>
     {%- endif %}
   </div>
   <div class="actions">
     {%- if version_id %}
     <button type="button" id="versions-toggle" class="sq" aria-controls="viewer-history" aria-pressed="false" title="Version history" aria-label="Version history">{{ icon.history() }}</button>
     {%- endif %}
-    {#- Comment mode: on, a tap on the content places a draft pin. #}
+    {#- Opens and closes comments; open, a tap on the content places a draft
+        pin. `data-need` on it, on the menu's item and on the floating ≡ is how
+        many comments need this person. #}
     <button type="button" id="comments-toggle" class="sq desk-viewer" aria-controls="comments" aria-expanded="false" title="Show comments" aria-label="Comments">{{ icon.bubble() }}</button>
     <button type="button" id="full-button" class="sq" title="Full screen" aria-label="Full screen">{{ icon.expand() }}</button>
     <button type="button" id="menu-button" class="sq" aria-haspopup="menu" aria-controls="fan" aria-expanded="false" title="Menu" aria-label="Menu">{{ icon.menu() }}</button>
   </div>
 </header>
+{% if archived %}{{ archive.bar('file', a.id, a.title, restore, with_project) }}{% endif %}
 {#- The menu of the header's ≡ and of the floating ≡ in full screen: square
     buttons with labels, fanned out over the dimmed page, top to bottom. #}
 <div id="fan" class="fan viewer-fan" hidden>
   <div class="fan-scrim"></div>
   <div id="fan-list" class="fan-list" role="menu" aria-label="Menu">
     {#- Full screen only: the header's buttons, in the header's order. #}
-    <button type="button" role="menuitem" aria-expanded="false" aria-controls="comments" class="fan-item" data-act="comments"><span class="fan-label"><span class="when-folded">Show comments</span><span class="when-open">Hide comments</span><kbd class="fan-key desk-viewer">Shift+C</kbd></span><span class="fan-sq">{{ icon.bubble() }}</span><span id="comment-attention" hidden>Needs your attention</span></button>
-    <button type="button" role="menuitemcheckbox" aria-checked="false" class="fan-item desk-viewer" data-act="comment"><span class="fan-label">Add comment<kbd class="fan-key when-off">C</kbd></span><span class="fan-sq">{{ icon.bubble() }}</span></button>
+    <button type="button" role="menuitem" aria-expanded="false" aria-controls="comments" class="fan-item" data-act="comments"><span class="fan-label"><span class="when-folded">Show comments</span><span class="when-open">Hide comments</span><kbd class="fan-key desk-viewer">C</kbd></span><span class="fan-sq" aria-hidden="true">{{ icon.bubble() }}</span><span id="comment-attention" hidden></span></button>
     <button type="button" role="menuitem" class="fan-item desk-viewer" data-act="enter" data-when="normal"><span class="fan-label">Full screen<kbd class="fan-key">F</kbd></span><span class="fan-sq">{{ icon.expand() }}</span></button>
     <button type="button" role="menuitem" class="fan-item" data-act="exit" data-when="full"><span class="fan-label">Exit full screen<kbd class="fan-key desk-viewer">F</kbd></span><span class="fan-sq">{{ icon.shrink() }}</span></button>
     {%- if in_project %}
@@ -53,7 +56,7 @@
 </div>
 {#- Full screen: this button takes the header's place. Dragged, it snaps
     to the nearer side edge. #}
-<button type="button" id="float-button" class="float-button viewer-float" hidden aria-haspopup="menu" aria-controls="fan" aria-expanded="false" title="Menu" aria-label="Menu"><span class="float-mode">{{ icon.bubble() }}</span><span class="float-hint">{{ icon.corners() }}</span>{{ icon.menu() }}{{ icon.close() }}</button>
+<button type="button" id="float-button" class="float-button viewer-float" hidden aria-haspopup="menu" aria-controls="fan" aria-expanded="false" title="Menu" aria-label="Menu"><span class="float-hint">{{ icon.corners() }}</span>{{ icon.menu() }}{{ icon.close() }}</button>
 {{ menu.float_tip() }}
 {%- if in_project %}
 {#- The project's files under the header, over a scrim: the project page's
@@ -73,7 +76,7 @@
 {#- Comments: a bottom sheet on a phone (strip, content, full),
     a panel at the right on a computer. The script fills it; names and
     texts go in as text only. #}
-<aside id="comments" class="sheet" data-pos="strip" aria-label="Comments" data-count="{{ a.open_comments }}" data-artifact="{{ a.id }}" data-kind="{{ kind.name }}" data-pin="{{ kind.pin or '' }}" data-url="{{ url }}"{% if version_id %} data-version="{{ version_id }}"{% endif %}{% if review_state %} data-review-state="{{ review_state }}"{% endif %}{% if workspace_author %} data-workspace-author="{{ workspace_author }}" data-workspace-marker="{{ workspace_marker }}"{% endif %}{% if not a.open_comments %} hidden{% endif %}>
+<aside id="comments" class="sheet" data-pos="strip" aria-label="Comments" data-count="{{ a.open_comments }}" data-artifact="{{ a.id }}"{% if archived %} data-archived{% endif %} data-kind="{{ kind.name }}" data-pin="{{ kind.pin or '' }}" data-url="{{ url }}"{% if version_id %} data-version="{{ version_id }}"{% endif %}{% if review_state %} data-review-state="{{ review_state }}"{% endif %}{% if workspace_author %} data-workspace-author="{{ workspace_author }}" data-workspace-marker="{{ workspace_marker }}"{% endif %}{% if not a.open_comments %} hidden{% endif %}>
   <div id="sheet-grip" class="grip" role="button" tabindex="0" aria-label="Change sheet height"></div>
   <div id="sheet-strip" class="strip"><span id="strip-text" class="strip-text">{% if a.open_comments %}{{ a.open_comments }} comment{% if a.open_comments != 1 %}s{% endif %}{% endif %}</span></div>
   <div id="sheet-body" class="sbody"></div>
@@ -110,6 +113,6 @@
     <div class="buttons"><button type="button" id="name-skip" class="btn">No name</button><button type="submit" class="btn pri">Done</button></div>
   </form>
 </div>{% endif %}
-{{ menu.dialogs(url, download, workspace_author) }}
+{{ menu.dialogs(url, download, workspace_author, access_url) }}
 <div id="toast" class="toast" role="status" aria-live="polite"><div class="toast-box"><span id="toast-text"></span><button type="button" id="toast-undo" class="btn" hidden>Undo</button><a id="toast-session-link" class="btn" rel="noopener" hidden></a></div></div>
 {% endblock %}

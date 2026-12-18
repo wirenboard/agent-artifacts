@@ -8,7 +8,7 @@ import sqlite3
 import sys
 
 from .config import Config
-from .store import NAME_RE, Store
+from .store import NAME_RE, DriveRetentionBlocked, Store
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -71,7 +71,15 @@ def main(argv: list[str] | None = None) -> int:
             print(f"error: no agent {args.name!r}", file=sys.stderr)
             return 1
     elif args.action == "remove":
-        if not store.remove_agent(args.name):
+        try:
+            removed = store.remove_agent(args.name)
+        except DriveRetentionBlocked:
+            print(
+                f"error: {args.name!r} has files in Google Drive. Revoke the key and delete the files in the account",
+                file=sys.stderr,
+            )
+            return 1
+        if not removed:
             print(f"error: no agent {args.name!r}", file=sys.stderr)
             return 1
     else:

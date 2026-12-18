@@ -455,17 +455,6 @@ def test_limits_and_type_checks(env):
     assert (r.status_code, r.json()["error"]) == (507, "storage_full")
 
 
-def test_expired_artifacts_are_gone_and_purged(env):
-    client, store, keys = env
-    art = upload(client, keys["alice"], "a.txt", b"x").json()
-    with store._conn() as db:
-        db.execute("UPDATE artifacts SET expires_at = 0")
-    assert client.get(f"/a/{art['id']}").status_code == 404
-    assert client.get(f"/a/{art['id']}/download").status_code == 404
-    assert store.purge_expired() == 1
-    assert not (store._db.parent / "files" / art["id"]).exists()
-
-
 def test_removing_an_agent_deletes_its_files(env):
     client, store, keys = env
     art = upload(client, keys["alice"], "a.txt", b"x").json()
@@ -559,7 +548,7 @@ def test_crash_leftovers_are_purged(env):
     stray.mkdir()
     for path in (leftover, stray):
         os.utime(path, (0, 0))
-    store.purge_expired()
+    store.clean_up()
     assert not leftover.exists() and stray.is_dir()
 
 
@@ -747,6 +736,7 @@ def test_viewer_page_has_every_element_its_scripts_use(env):
         page = client.get(f"/a/{art['id']}").text
         ids = set(re.findall(r'\bid="([\w-]+)"', page))
         workspace_only = {"workspace-sign-out", "viewer-history", "viewer-version"}
+        workspace_only |= {"share-company", "share-own", "share-access", "move-dialog", "delete-dialog"}
         for name, wanted in used.items():
             assert wanted - missing - workspace_only - ids == set(), (filename, name)
         assert not {"versions-toggle", "viewer-history", "viewer-version"} & ids
@@ -772,7 +762,8 @@ def test_viewer_page_has_every_element_its_scripts_use(env):
         # The theme is applied in <head>, before the body is drawn.
         head = page.split("</head>", 1)[0]
         assert re.search(r'<script src="/static/theme\.js\?v=\w+"></script>', head)
-        assert re.search(r'role="menuitemcheckbox"[^>]*data-act="comment"', page)
+        assert re.search(r'role="menuitem" aria-expanded="false"[^>]*data-act="comments"', page)
+        assert 'data-act="comment"' not in page and "Add comment" not in page
         link = f"https://art.example.org/a/{art['id']}"
         assert f'id="share-link" type="text" readonly value="{link}"' in page
 
@@ -812,6 +803,8 @@ def test_quota_per_agent_and_me(tmp_path):
         types = me["limits"]["types"]
         assert ".html" in types and ".tar.gz" in types and ".exe" not in types
         assert client.get("/api/v1/me").status_code == 401
+        no_places = client.patch("/api/v1/me", headers=auth(keys["alice"]), json={"default_place": "shared"})
+        assert (no_places.status_code, no_places.json()["error"]) == (400, "bad_request")
 
 
 def test_new_key_replaces_the_old_one(env):
@@ -831,7 +824,7 @@ def test_purge_skips_a_file_that_vanishes_meanwhile(env, monkeypatch):
     gone = store._db.parent / "files" / ".x.tmp"
     real_iterdir = Path.iterdir
     monkeypatch.setattr(Path, "iterdir", lambda self: [*real_iterdir(self), gone])
-    assert store.purge_expired() == 0
+    assert store.clean_up() == 0
 
 
 def test_admin_api(env):
@@ -1136,10 +1129,10 @@ def test_the_frame_takes_the_pin_look_only_when_strictly_true():
     assert 'layer.style.setProperty("--dot", dotColour(m.dot))' in pins
 
 
-def test_a_tap_on_an_empty_spot_lets_go_only_outside_comment_mode():
+def test_a_tap_on_an_empty_spot_lets_go_only_when_it_places_nothing():
     # The frame reports a plain tap away from what the page acts on, never in
-    # pin mode; the viewer takes it only from its frame, outside pin mode,
-    # and lets go only when something is selected and comment mode is off.
+    # pin mode; the viewer takes it only from its frame, outside pin mode, and
+    # lets go only of an open comment, where a tap places nothing.
     static = Path(__file__).parent.parent / "src" / "agent_artifacts" / "static"
     pins = (static / "pins.js").read_text()
     assert "if (picking || !tapped || e.defaultPrevented" in pins
@@ -1159,7 +1152,7 @@ def test_a_tap_on_an_empty_spot_lets_go_only_outside_comment_mode():
     comments = (static / "comments.js").read_text()
     blank = comments[comments.index("function blank() {") :]
     blank = blank[: blank.index("\n  }\n")]
-    assert "if (S.mode || !S.sel || keeps()) return;" in blank and "toast" not in blank
+    assert "if (!panelOpen() || placing() || sending || !S.sel || keeps()) return;" in blank and "toast" not in blank
     keeps = comments[comments.index("function keeps() {") :]
     assert "fields.reply.value.trim() ||" in keeps[: keeps.index("\n  }\n")]
 

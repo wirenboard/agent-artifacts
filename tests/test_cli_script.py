@@ -379,6 +379,94 @@ def test_wait_on_a_project(server, monkeypatch):
         assert json.loads(cli(home, "wait", target, env=env)[1]) == {"event": "gone"}
 
 
+def test_the_archive_from_the_command_line(server, monkeypatch):
+    url, store, home = server
+    env = {"AGENT_ARTIFACTS_URL": url, "AGENT_ARTIFACTS_KEY": store.add_agent("alice")}
+    page = home / "a.html"
+    page.write_text("<p>hi</p>")
+
+    def ask(*args):
+        code, out, err = cli(home, *args, env=env)
+        return json.loads(out if code == 0 else err)
+
+    project = ask("project-new", "Plan")
+    art, inside = ask("upload", str(page)), ask("upload", str(page), "--project", project["id"])
+    assert ask("list", "--archived") == ask("projects", "--archived") == []
+    assert ask("archive", art["url"])["archived_at"] and ask("project-archive", project["url"])["archived_at"]
+    assert ask("list") == ask("projects") == []
+    assert [a["id"] for a in ask("list", "--archived")] == [art["id"]]
+    assert [p["id"] for p in ask("projects", "--archived")] == [project["id"]]
+    assert ask("replace", art["id"], str(page))["error"] == "archived"
+    assert ask("restore", inside["id"])["error"] == "project_archived"
+    assert "archived_at" not in ask("restore", art["id"])
+    assert "archived_at" not in ask("project-restore", project["id"])
+    assert len(ask("list")) == 2
+    for wrong in (["list", "--all"], ["archive"], ["archive", project["url"]], ["project-restore", art["url"]]):
+        assert cli(home, *wrong, env=env)[0] == 2, wrong
+    # A service from before the archive ignores the question.
+    old = _load_cli(monkeypatch, url, env["AGENT_ARTIFACTS_KEY"], lambda _: None)
+    monkeypatch.setattr(old.Client, "call", lambda *_: json.dumps([{"id": art["id"]}]))
+    with pytest.raises(old.Usage, match="no archive"):
+        old.run(["list", "--archived"])
+
+
+@pytest.mark.parametrize("kind", ["artifact", "project"])
+def test_the_watch_says_once_that_it_is_in_the_archive_and_goes_on(server, monkeypatch, capsys, kind):
+    url, store, home = server
+    key = store.add_agent("alice")
+    env = {"AGENT_ARTIFACTS_URL": url, "AGENT_ARTIFACTS_KEY": key}
+    page = home / "a.html"
+    page.write_text("<p>hi</p>")
+    project = store.add_project("alice", "Plan").id
+    aid = json.loads(cli(home, "upload", str(page), "--project", project, env=env)[1])["id"]
+    target = project if kind == "project" else aid
+    for text in ("fix this", "fine"):
+        store.add_draft(aid, "h", author="p", text=text, anchor=None)
+    store.publish(aid, "h", author="p", text=None, for_agent=True)
+    polls = []
+
+    def sleep(seconds):
+        if seconds != 5:
+            return  # between two requests of one poll
+        polls.append(seconds)
+        if len(polls) == 1:  # accepted just before it was put away: both are said
+            store.resolve_comment(aid, 2, True, owner="alice")
+            store.archive.put(kind, target, owner="alice")
+        if len(polls) == 3:
+            # A wait that starts now waits for the return, however often it is restarted.
+            code, out, err = cli(home, "wait", target, "--once", "--timeout", "0.1", env=env)
+            assert json.loads(out) == {"event": "timeout"} and "in the archive" in err
+            store.archive.restore(kind, target, owner="alice")
+        if len(polls) == 4:
+            store.delete(aid, owner="alice") if kind == "artifact" else store.delete_project(project, owner="alice")
+
+    mod = _load_cli(monkeypatch, url, key, sleep)
+    assert mod.run(["wait", f"{url}/{'p' if kind == 'project' else 'a'}/{target}"]) is None
+    rows = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    assert [r["event"] for r in rows] == ["waiting", "accepted", "archived", "waiting", "gone"]
+    assert rows[2] == {"event": "archived"}
+    again = rows[3]["files"] if kind == "project" else rows[3]["comments"]
+    assert again == ([{"id": aid, "waiting": 1}] if kind == "project" else [{"n": 1}])
+
+
+@pytest.mark.parametrize("kind", ["artifact", "project"])
+def test_a_single_wait_reports_the_archive_only_when_it_happens(server, monkeypatch, kind):
+    url, store, home = server
+    key = store.add_agent("alice")
+    page = home / "a.html"
+    page.write_text("<p>hi</p>")
+    project = store.add_project("alice", "Plan").id
+    env = {"AGENT_ARTIFACTS_URL": url, "AGENT_ARTIFACTS_KEY": key}
+    aid = json.loads(cli(home, "upload", str(page), "--project", project, env=env)[1])["id"]
+    target = project if kind == "project" else aid
+    mod = _load_cli(monkeypatch, url, key, lambda _: store.archive.put(kind, target, owner="alice"))
+    one = mod.Client(url, key)
+    if kind == "project":
+        assert mod.wait_project(one, target, 5, 60, maybe_file=False) == {"event": "archived"}
+    else:
+        assert mod.wait(one, target, 5, 60) == {"event": "archived"}
+
+
 def test_subscription_reports_new_file_events_without_restarting(server, monkeypatch, capsys):
     url, store, home = server
     key = store.add_agent("alice")
@@ -1078,3 +1166,57 @@ def test_cli_clears_a_section_order_and_refuses_a_non_number(server):
     assert json.loads(cli(home, "set", art, "--order", "5", env=settings)[1])["order"] == 5
     assert cli(home, "set", art, "--order", "first", env=settings)[0] == 2
     assert json.loads(cli(home, "list", env=settings)[1])[0]["order"] == 5
+
+
+def test_places_and_moves(monkeypatch):
+    sent, service = [], '{"places": {"default": "shared", "own_folder_url": null}}'
+
+    class Recorder:
+        def __init__(self, *_):
+            pass
+
+        def call(self, method, path):
+            return service
+
+        def json(self, method, path, data):
+            sent.append((method, path, data))
+            return "{}"
+
+        def upload(self, method, path, file, fields, *, if_revision=None):
+            sent.append((method, path, {k: v for k, v in fields.items() if v is not None}))
+            return "{}"
+
+    cli_module = _load_cli(monkeypatch, "https://art.example", "key", lambda _: None)
+    monkeypatch.setattr(cli_module, "Client", Recorder)
+    monkeypatch.setattr(cli_module, "_watch_hint", lambda c, answer: answer)
+    item, project = "a" * 22, "p" * 22
+    cli_module.run(["upload", "x.txt", "--place", "own"])
+    cli_module.run(["project-new", "Plan", "--place", "shared"])
+    cli_module.run(["project-new", "Plan"])
+    cli_module.run(["move", item, "own"])
+    cli_module.run(["project-move", f"https://art.example/p/{project}", "shared"])
+    cli_module.run(["default-place", "ask"])
+    assert sent == [
+        ("POST", "/api/v1/artifacts", {"place": "own"}),
+        ("POST", "/api/v1/projects", {"title": "Plan", "place": "shared"}),
+        ("POST", "/api/v1/projects", {"title": "Plan"}),
+        ("PATCH", f"/api/v1/artifacts/{item}", {"place": "own"}),
+        ("PATCH", f"/api/v1/projects/{project}", {"place": "shared"}),
+        ("PATCH", "/api/v1/me", {"default_place": "ask"}),
+    ]
+    for wrong in (
+        ["upload", "x.txt", "--place", "ask"],
+        ["replace", item, "x.txt", "--place", "own"],  # a file moves by itself, not with a new version
+        ["move", item],
+        ["move", item, "ask"],
+        ["move", f"https://art.example/p/{project}", "own"],
+        ["project-move", f"https://art.example/a/{item}", "own"],
+        ["default-place", "mine"],
+    ):
+        with pytest.raises(cli_module.Usage):
+            cli_module.run(wrong)
+    service = '{"name": "alice"}'  # an older service, or files on the server's own disk
+    for command in (["upload", "x.txt", "--place", "own"], ["project-new", "Plan", "--place", "own"]):
+        with pytest.raises(cli_module.Usage, match="no second place"):
+            cli_module.run(command)
+    assert len(sent) == 6

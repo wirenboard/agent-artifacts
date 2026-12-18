@@ -207,7 +207,7 @@ def test_drafts_expire_after_seven_days_unchanged(env, monkeypatch):
     assert add_draft(client, art["id"]).status_code == 201
     # The cleanup deletes it from the database; publishing skips it.
     client.clock.now += DRAFT_TTL_SECONDS
-    store.purge_expired()
+    store.clean_up()
     assert draft_rows(store) == []
     assert review(client, art["id"]).status_code == 400
 
@@ -585,11 +585,10 @@ def test_comments_and_drafts_go_with_the_artifact(env):
         comment(client, a["id"])
         add_draft(client, a["id"])
     client.delete(f"/api/v1/artifacts/{arts[0]['id']}", headers=auth(keys["alice"]))
-    with store._conn() as db:
-        db.execute("UPDATE artifacts SET expires_at = 0 WHERE id = ?", (arts[1]["id"],))
+    (store._db.parent / "files" / arts[1]["id"]).unlink()  # a lost file goes with all that is about it
+    store.clean_up()
     assert client.get(f"/a/{arts[1]['id']}/comments").json()["error"] == "not_found"
     assert drafts(client, arts[1]["id"]).json()["error"] == "not_found"
-    store.purge_expired()
 
     def left():
         with store._conn() as db:
@@ -1395,7 +1394,7 @@ def test_every_write_holds_the_write_lock_from_its_first_statement(tmp_path, mon
         "delete_drafts": lambda: store.delete_drafts(art(), "k", calls_out["add_decisions"]),
         "drop_drafts": lambda: store.drop_drafts(art(), owner="a"),
         "delete": lambda: store.delete(art(), owner="a"),
-        "purge_expired": store.purge_expired,
+        "clean_up": store.clean_up,
         "remove_agent": lambda: store.remove_agent("a"),
     }
     calls_out: dict[str, object] = {}

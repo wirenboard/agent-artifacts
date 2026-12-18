@@ -14,7 +14,7 @@ size. Hidden in full screen.
 | Part | Viewer | Project page |
 | --- | --- | --- |
 | Title (h1, 14 bold, one line, ellipsis) | file title | project title |
-| Second line (12, muted; deadline wraps as needed) | "12.3 KB · expires Nov 24, 2026 at 10:00 UTC+03:00", or "12.3 KB · kept until deleted" for a file in Google Drive; in a project: the project title button | "3 files · kept until deleted" |
+| Second line (12, muted; deadline wraps as needed) | "12.3 KB · goes to the archive Nov 24, 2026 at 10:00 UTC+03:00", or "12.3 KB · kept until deleted" for a file in Google Drive, or "12.3 KB · in the archive since Dec 17"; in a project: the project title button | "3 files · kept until deleted", or "3 files · in the archive since Dec 17" |
 | Buttons, right, gap 12 | Comments (desktop only), Full screen, ≡ | Full screen, ≡ |
 
 **Square button** (`.actions .sq`): 32 × 32, radius 9, `--surface` fill, no border,
@@ -22,13 +22,22 @@ icon 19. Pressed: scale 0.95. Focus: 2 px `--blue` outline.
 
 | Button | States |
 | --- | --- |
-| Comments | Opens or closes the panel (`aria-expanded`), not pin placement; see [desktop review attention](#desktop-review-attention). |
+| Comments | Opens and closes comments (`aria-expanded`): the panel, the pins and placing new ones. Carries the [count](#the-count). |
 | Full screen | one state |
 | ≡ | menu open: `--line` fill, `aria-expanded="true"` |
 
 **Project title button** (`.pmeta`, file in a project): 12/600 in `--blue`,
 then the 10 px chevron; the title is cut, the chevron stays. Its touch area
 reaches up over the file title (44 px). Tap: the [file list](#file-list-drop-down).
+
+**Archive bar** (`.archive-bar`), under the header of a file or a project in the
+archive: "In the archive: read only" on `--surface`, min h 44, 14 px, with
+**Restore** (the [banner](#banner)'s blue pill) at the right for its owner, who
+stays on the page. A file whose project is in the archive says "Its project is in
+the archive: read only" and has no button. Full screen hides it with the header.
+In such a viewer comments open and close as elsewhere, but are there to read: a tap
+places nothing, no reply field, no actions under a comment or a draft, no review step.
+Drafts stay listed and wait.
 
 ## Menu (≡)
 
@@ -46,29 +55,36 @@ the project page keeps the fan.
 | Order | Item | Viewer | Viewer, full screen | Project page | Project, full screen |
 | --- | --- | --- | --- | --- | --- |
 | 1 | Show comments / Hide comments | yes | yes | — | — |
-| 2 | Add comment | desktop | desktop | — | — |
-| 3 | Full screen / Exit full screen | Full screen on desktop | Exit full screen | — | Exit full screen |
-| 4 | Project files | file in a project | file in a project | — | — |
-| 5 | Open separately | when the raw origin is set | same | — | — |
-| 6 | Share… | yes | yes | yes | yes |
-| 7 | Settings… | yes | yes | yes | yes |
-| 8 | Account | when accounts are enabled | same | same | same |
+| 2 | Full screen / Exit full screen | Full screen on desktop | Exit full screen | — | Exit full screen |
+| 3 | Project files | file in a project | file in a project | — | — |
+| 4 | Open separately | when the raw origin is set | same | — | — |
+| 5 | Share… | yes | yes | yes | yes |
+| 6 | Settings… | yes | yes | yes | yes |
+| 7 | Account | when accounts are enabled | same | same | same |
 
 **Account** opens the account page in a new tab. The original file or
 project stays open, including any text being typed in the comments panel.
 
-Show comments opens the panel without enabling placement. **Add comment**
-starts or stops placement and is checked while active. The desktop menu
-shows Shift+C (panel), C (start placement) and F (full screen). Latin C and
-Cyrillic С work, including for starting placement from a focused page.
-Clicking an existing pin opens its thread without enabling placement.
+Show comments opens comments, with their pins and placing. The desktop menu
+shows C (comments) and F (full screen). Latin C and Cyrillic С work, also from a
+focused page.
 
-### Desktop review attention
+### The count
 
-At ≥900 px, the dot indicates a nonempty **Need you** group, not all pins or
-this person's drafts. It is on the header's Comments button in the normal
-viewer. In full screen it moves from the closed floating ≡ to the panel row
-when the menu opens. The dot and the blue comment-mode mark are separate.
+A number badge (`data-need`) on what opens comments: how many are in **Need
+you**, not all comments or this person's drafts; above 99 it reads "99+". No
+badge at zero. 11/700, at least 18 × 18, fully round, with a 2 px ring in the
+colour behind it, [`--count`](tokens.md#the-dot) with `--count-text`; it overhangs
+the top right corner by 7 px. The button's accessible name or description says
+"N need you".
+
+| Where | Shown |
+| --- | --- |
+| Comments button in the header (≥900 px) | always |
+| Show comments in the menu | while comments are closed |
+| floating ≡ | while comments and the menu are closed |
+
+On a phone the header has no Comments button: the [strip](#strip) says it in words.
 
 ## Floating ≡ (full screen)
 
@@ -81,21 +97,25 @@ and on the project page it can be dragged and snaps to the nearer side edge,
 | --- | --- |
 | rest | translucent ≡; in the narrow viewer and project page, the `corners` icon hints that a double tap leaves full screen |
 | dragged | scale 1.08, `--ink` |
-| menu open | `--ink`, ✕ icon, no corners; the desktop Need you dot is on the panel item instead |
-| desktop, menu closed with Need you | `--dot` at the top right, outside the mode bubble |
-| comment mode | 2 px `--blue` ring inside the edge, 12 px `--blue` bubble top right |
-| touch long press 500 ms | toggles comment mode, toast "Commenting on" / "Commenting off" |
+| menu open | `--ink`, ✕ icon, no corners; the [count](#the-count) is on Show comments instead |
+| comments and menu closed, some need you | the [count](#the-count) at the top right |
+| touch long press 500 ms | opens or closes comments; the button then keeps clear of the sheet |
 | double tap or double click (second press within 300 ms and 20 px of the first) | closes the menu the first tap opened and leaves full screen |
 
 **Tip** (`.float-tip`, `role="status"`): on entering full screen, beside the
 button, above it when there is room, else under it, its edge in line with the
 button's side, 8 px from it and from the window's edges. Toast colours
 (`--ink`, white), 15 px, radius 14, max w 300, padding 10 10 10 14. Two
-lines: "Hold — comment mode" (viewer only) and "Double-tap — exit full
+lines: "Hold — comments" (viewer only) and "Double-tap — exit full
 screen"; under them **Hide** (plain, transparent) and **OK** (`--blue-fill`,
 600), h 32 with a 44 px touch area. OK closes it; it shows on three entries
 in all. Hide closes it for good in this browser. Escape, a long press, opening the
 menu or leaving full screen close it too.
+
+**Unsent drafts.** Full screen has no strip, so closing comments there with
+drafts shows the [toast](#toast) "1 draft, not sent yet" with **Review drafts**,
+which opens comments on the review screen. Opening comments takes it away, and it
+does not replace a toast with another action.
 
 ## Dialogs
 
@@ -144,14 +164,12 @@ The session notice reuses the toast action's visible size, touch target and
 keyboard focus. When the current form has unsent text, the action opens a
 new tab and the notice asks the person to copy that text.
 
-In the account, deletion uses the same toast box and **Undo**, pinned at the
-top centre in both layouts without covering the heading on arrival. Start with
-what and how many were deleted (one file, or one project and its file count),
-then the title. The count must be readable even if the title is long. Stack
-active messages if needed; pressing one Undo restores only that item. Show
-each for the remaining server Undo time,
-not a fresh minute on reload. On a just-completed deletion, focus its Undo;
-when it expires, move focus only if the discarded message had it.
+In the account, what was done uses the same toast box, pinned at the top centre
+in both layouts without covering the heading on arrival: "Archived · Launch
+notes" with **Undo** for ten seconds, "Restored · Launch notes", "File deleted".
+What the message is about comes first, then the title. On arrival focus its
+**Undo**; when the message goes, move focus only if it had it. A reload does not
+show it again.
 
 Inside an open dialog the dialog's own status line speaks instead, because the
 toast sits under the scrim.
@@ -222,28 +240,28 @@ right with a hairline on its left and a [resize handle](#desktop-panel-handle).
 Sizes: see [tokens.md](tokens.md#layout). The narrow sheet: grip (36 × 5 bar,
 22 high), body
 (scrolls; its title line sticks to the top and is a drag handle), footer.
-On a phone every title line ends with the fold button (⌄).
+Every title line ends with the fold button (⌄).
+
+Comments are closed or open, with no mode for adding them. Closed: no pins, the
+file works as usual. Open: pins, and a tap on the file places a new comment,
+but for one open comment, which a tap closes.
 
 | View | Holds | Footer (phone) |
 | --- | --- | --- |
 | strip | one line, see below | — |
-| list | title "Comments · N" (or "No comments yet"), groups; Workspace review notes status and verified link | Finish review… where eligible; Review drafts · N with drafts, General comment… without |
+| list | title "Comments · N", under it "Tap a spot to comment." (13, muted); with nothing to list the title itself is "Tap a spot to comment"; groups; Workspace review notes status and verified link | Finish review… where eligible; Review drafts · N with drafts, General comment… without |
 | item | navigation, one comment as a chat or one draft, then "Others" with the rest when pulled to full | reply field where available; Finish review… where eligible; Review drafts · N with drafts, General comment… without in Workspace reviews |
 | compose | caption "New draft", field with send | the field itself, so it stays above the keyboard |
 | draft preview | title "Review drafts · N" ("General comment" without drafts), Not decided yet, In this review, general comment field | Send to agent / Only publish, Back, Send comments / Publish comments |
 | finish | title "Finish review", open comments, drafts to publish, optional final note | Back, Finish review |
 
-**Add comment** sits next to the list title. It is primary if there are no
-drafts. During placement the same button says **Stop adding comments** and
-uses the plain sheet-button style; the keyboard hint changes from `C` to
-`Esc` on a computer with a fine pointer. It is also available in the title
-area of a selected comment or new draft while placing pins; stopped there, it
-stays in that comment's title as **Add comment** until the person leaves the
-comment. The title and actions can wrap. Stopping leaves the input and the panel in place.
+There is no button for adding a comment. The hint says "Click" for a mouse and
+"Tap" for touch, and follows the pointer in use. It is left out where a tap places nothing.
 With drafts, **Review drafts** is the primary action at the bottom right of
 the list or thread on both layouts; without, once the drafts have loaded, the
 list has a plain **General comment…** there (**Reopen review** when that is
-the owner's next step). **Discard** in a new draft offers Undo.
+the owner's next step). It is primary when the file takes no pins and has nothing
+to list. **Discard** in a new draft offers Undo.
 
 ### Desktop panel handle
 
@@ -264,8 +282,9 @@ list at middle height; drag: the sheet follows the finger.
 | N drafts | the person has drafts; **Finish review** (primary) at the right |
 | N in progress | sent to the agent and not answered, and no drafts |
 | N comments | none of the above |
-| Tap a spot to comment. / Click a spot to comment. | active placement on a folded narrow sheet, next to Stop adding comments instead of counts |
-| No comments yet | no comments otherwise |
+| N drafts · Tap a spot to add more. | on a phone right after **Add**, with **Done** (plain) at the right: comments are still open with the sheet out of the way. May wrap to two lines. Done closes comments, and the strip is back to its other parts |
+| Add a comment | a phone, no comments, outside the archive |
+| No comments yet | no comments otherwise: the panel, the archive, a review being finished |
 | › | at the end on a phone when there is no Finish review |
 
 The server's comment count stays visible while comments load. Adding a draft
@@ -352,8 +371,8 @@ selection, and text.
 On a narrow screen the 16 px field is a pill (radius 20) with the round send
 arrow inside. A draft always has a spot. What is about the whole file goes in
 the one general comment on the review screen: without drafts the list's
-**General comment…** opens it for a note by itself, and on a file that takes
-no pins (PDF, SVG, archives) **Add comment** opens it directly. In the open sheet it grows up to 15% of the available viewport
+**General comment…** opens it for a note by itself; on a file that takes
+no pins (PDF, SVG, archives) that is the only way to write. In the open sheet it grows up to 15% of the available viewport
 height, but is at least 40 px before Text scaling. With a hardware keyboard,
 Enter sends and Shift+Enter inserts a newline; on touch, Enter inserts a newline
 and the arrow sends.
@@ -383,8 +402,7 @@ field disables send. Focus matches the [plain field](#text-fields).
 The linked owner of an eligible open Workspace review has a separate
 **Finish review…** action even without drafts. In the list and the selected
 comment or draft, it uses the left slot of the footer action row. **Review
-drafts** uses the right slot. **Add comment** is a secondary action alongside
-**Comments** in the Workspace panel header. Finish review opens in the same panel with an
+drafts** uses the right slot. Finish review opens in the same panel with an
 optional final note and counts for open comments and
 unpublished drafts. **Finish review** publishes those drafts without
 requesting edits. Back restores the opener, note and recipient choice. The
@@ -462,15 +480,14 @@ scrolled into view. At the bottom right "Project page ›" (16/600, `--blue`,
 
 | Where | Text |
 | --- | --- |
-| Strip, no comments | "No comments yet", or in comment mode the pointer-specific tap/click hint |
-| List, no comments | title "No comments yet"; "Tap a spot to comment." for touch or "Click a spot to comment." for mouse (comment mode), "Nobody has commented yet." (comment mode, no spot possible), "Use Add comment to start." (mode off) |
+| Strip, no comments | "Add a comment ›" on a phone; "No comments yet" in the panel and the archive |
+| List, no comments | title "Tap a spot to comment" for touch or "Click a spot to comment" for a mouse; "No comments yet" where a tap places nothing |
 | Project, no files | "No files yet" |
 | Archive in the viewer | "Archive: download it to see the contents." |
 | No storage | "This browser keeps nothing: your drafts last only while this page is open." |
 
 Outside full screen the narrow strip stays visible, even with no comments.
-Entering full screen hides the panel and the strip at both widths. Show
-comments opens the panel for reading. Folding it keeps existing pins visible.
+Entering full screen closes comments and hides the strip at both widths.
 
 ## Invite, key and message pages
 
@@ -501,8 +518,8 @@ button to the account page.
 When account pages are enabled, the signed-in landing becomes **Your
 account**. Both entry modes use the same account page. With files or
 projects, **Projects** and **Files without a project** come first, with real
-links to the work. **Agent keys** and **Devices** follow in reading and
-keyboard order; from 900 px they sit in a narrower column to the right.
+links to the work. **Where files are saved** (with files in Google Drive),
+**Agent keys** and **Devices** follow in reading and keyboard order; from 900 px they sit in a narrower column to the right.
 An empty account stays in one column, starts with agent setup and doesn't
 reserve a column for an empty file list.
 
@@ -514,7 +531,7 @@ Projects start folded: the square before the title is a button
 folded, that shows the files in place, indented to the title (20 px on a
 phone); the title still opens the project page. Opening never moves the row
 pressed; 12 px follow an open project's files. Open projects are kept in the
-tab (`sessionStorage`), so the reload after Delete or Undo keeps them.
+tab (`sessionStorage`), so the reload after Archive, Delete or Undo keeps them.
 Within an open project, section headings use the project page's group title
 style and files follow the same order as on the project page.
 Without scripts, or for an empty project, the square holds the `files` icon
@@ -532,18 +549,65 @@ right. **This device** stays in sight; the others fold under **Other devices
 reads "Sign out device" to a screen reader. **Add an agent**, **Show setup text** and **Account recovery** unfold
 in place: 16/600 `--blue`, min h 44, a chevron turned right while folded.
 
+**Where files are saved** lists the **Shared folder** and the person's own one,
+**My folder**, as lines with **Open**, which opens the folder in Google Drive.
+Without an own folder there is no choice to make: **Add my folder** unfolds
+**Create a folder in my Drive** (primary) and a link row for a folder the person
+has. With one, **Save new files to** is a [segmented control](#segmented-control) of
+**Shared**, **My folder** and **Ask me**, kept at once, with a muted line under
+it; **Change my folder** unfolds another link row and **Stop using my folder**,
+or, while something is in the folder, says to move or delete it first. What was
+done, or why a link was refused, is a [field note](#text-fields) in this
+section: a message that tells who can open the files must not disappear like a
+toast. A project of the own folder, and a file of it outside a project, has
+"My folder · " before its count or size. Never write who has access: the service
+does not know it, Google Drive does.
+
 Each project or file has a three-dot **Actions for …** button (32 visual,
 44 × 44 touch): the round icon button of the sheet, muted and without a fill
-until it is hovered, pressed or open. **Share…** and **Delete** are 44 px rows. They open in a
-popover next to the button from 900 px; on a phone use a bottom sheet. Opening
+until it is hovered, pressed or open. **Share…**, the move between the two folders,
+**Archive** and **Delete…** are 44 px rows. They open in a popover next to the button from
+900 px, as wide as its longest row; on a phone use a bottom sheet. Opening
 or dismissing actions does not move the list; Escape returns focus to the
-trigger. Without the menu script the two actions remain in the row.
+trigger. Without the menu script the actions remain in the row.
 **Share…** reuses the Share dialog, returns focus to the trigger and copies
-the existing link. Show whether sign-in is required.
-**Delete** on a file or project hides it immediately and uses the top-centred
-[Undo toast](#toast). Show the project name and number of files there, not in
-an extra confirmation. Keep independent deletions separate. If the project
-changed since the account was shown, refresh the list without deleting it.
+the existing link. Show whether sign-in is required. For a project or file of
+the own folder, its owner reads "This is in your folder. You set who can open it
+in Google Drive." instead, over **Manage access in Google Drive**,
+a 44 px row to the folder or the file there. The Share dialog of the viewer and
+of the project page says the same to the owner, and nothing to other people.
+Somebody who opens a link that Google Drive does not open for them gets **You do
+not have access**, whom to ask, and **Try again**, without any title and without
+a word about whose folder it is.
+A person with an own folder has **Move to my folder** or **Move to the shared
+folder…** on a project and on a file outside one; a file of a project goes with
+it and has no such row. A move that lets more people in asks first, in a dialog
+of the Share kind: "Move “Salary review” to the shared folder?", one sentence on
+who will be able to open what, **Cancel** and **Move**; without scripts the same
+words are on a page. A move to the own folder happens at once and has a top-centred
+[Undo toast](#toast) for ten seconds. Google Drive takes a second or two: the
+pressed button says "Moving…" and is disabled. When people were given access to
+the item itself, a sentence above the list says that they can still open it and
+leads to its access in Google Drive; unlike the toast it stays until the page is
+loaded again. After a move to the shared folder the toast has no Undo and goes
+after four seconds.
+**Archive** acts at once, with the top-centred [Undo toast](#toast). **Delete…**
+asks first, in a dialog of the Share kind: "Delete “Launch notes” for good?", for
+a project "Delete “Product launch” with its 10 files for good?", what is erased,
+that nobody can bring it back, **Cancel** and **Delete** (`.btn.pri`). Google
+Drive is named only when something of the item is there. Without scripts, and
+when the project changed since the question, the same words are on a page.
+What is in the archive is at the end of the lists, under **Archive · N**, a
+folded blue line like **Add an agent**, kept open in the tab; none when the
+archive is empty. Under it "Read only. Links still open for the people who have
+access.", then the same rows: projects first, then files, the newest first, with
+"Archived Dec 10" before the count or the size, and "from Landing redesign" for a
+file of a project. **Restore** is a button of the row, on a phone a row of the
+menu. The menu keeps **Share…** and **Delete…**. A file of an archived
+project has no **Restore**, the one put away before it too: the project returns
+first.
+Without scripts the actions are buttons, under the name when the row gets too
+narrow.
 Use the `.join` column for other account forms, the compact `.btn` from the
 sheet and the existing short dialog field. Keep the same pre-Text dimensions
 in both entry modes and the account at narrow and desktop widths. A larger tap target is not a larger
@@ -645,7 +709,15 @@ On **Publish screenshot**, the [segmented control](#segmented-control)
 projects of every agent of the account, another agent's as "TITLE · AGENT", and
 **No project**, whose field note gives the server's lifetime: "Without a project
 the file is kept 48 hours.", or "… kept until deleted." when uploads go to Google
-Drive. **Published** names the agent that owns the file: the
+Drive. For a person with an own folder the list starts with **No project · my
+folder** and **No project · shared folder**, the account's default first and
+selected, and a project in the own folder has "· my folder" after its name. With
+**Ask me** nothing is selected but "Choose a project or a folder", the note says
+"Your account asks each time where to save a file." and **Publish** waits for the
+choice; the project used last is still selected. When the own folder was removed
+in the account meanwhile, the red line says that without a project the file now
+goes to the shared folder, and nothing is sent until **Publish** is pressed again.
+**Published** names the agent that owns the file: the
 project's. In Chrome **Full page** is
 disabled and a caption below the control says why. In Firefox, until the
 extension has access to all sites, the caption says that **Full page** asks for

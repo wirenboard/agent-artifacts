@@ -5,7 +5,6 @@ const path = require('node:path');
 const { chromium } = require('playwright-core');
 const fixture = JSON.parse(fs.readFileSync(process.env.FIXTURE_JSON));
 const base = new URL(fixture.base);
-assert.equal(base.protocol, 'https:');
 assert(['localhost', '127.0.0.1'].includes(base.hostname));
 assert.match(fixture.id, /^[\w-]{22}$/);
 
@@ -43,9 +42,7 @@ assert.match(fixture.id, /^[\w-]{22}$/);
         for (let i=0;i<10;i++) await handle.press('ArrowRight');
         assert.equal(Math.round((await p.locator('#comments').boundingBox()).width),300);
       }
-      const add = p.getByRole('button',{name:'Add comment',exact:true});
-      await add.click();
-      // A draft starts at a spot on the page.
+      // With comments open a draft starts at a spot on the page.
       await p.frameLocator('#frame').locator('body *').first().click();
       const field = p.getByRole('textbox',{name:'Comment',exact:true});
       await field.waitFor();

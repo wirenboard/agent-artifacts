@@ -80,7 +80,7 @@ Ask the agent:
 > Make a small HTML page with today's date and give me a link to it.
 
 It answers with a link like `https://art.example.org/a/dqzQi3GkThdt_QSnKh4Dkg`
-and says until when it works. Open it on your phone: you see the page under a
+and says when it goes to the archive, if it has a lifetime. Open it on your phone: you see the page under a
 one-line header with buttons for comments, full screen and the "≡" menu:
 open separately (where the service offers it), **Share…** (copy the link,
 download the file) and **Settings…**: the name your comments are signed
@@ -105,10 +105,12 @@ again.
   project page listing the files by section; they stay until deleted, and
   the files can link to each other. A dot on a file's line means something
   there needs you: a comment to decide on, or your review not finished.
-- Comments: press the bubble and **Add comment**, tap a spot, write and
-  press **Add**. What is about the whole file goes in the general comment
-  of **Review drafts** (with no drafts, **General comment…**; on a PDF or
-  an archive, **Add comment** opens it). **Send comments** there sends them
+- Comments: open them with the bubble at the top (on a phone, with the line at
+  the bottom; on a keyboard, with C), tap a spot, write and
+  press **Add**; tap the next spot for another. Closed again, the file is clean and
+  works as usual; the pins come back when you open comments. What is about the
+  whole file goes in the general comment
+  of **Review drafts** (with no drafts, **General comment…**). **Send comments** there sends them
   to the agent; then tell it "look at the comments". It fixes the file at
   the same link and answers each one; you accept the work or reply for
   another round.
@@ -117,6 +119,40 @@ again.
 
 Anyone with a link can open it, without logging in. Don't share anything
 secret this way: passwords, tokens, private data, internal addresses.
+
+## Where your files are saved
+
+This is for a service that keeps files in Google Drive and has you sign in with
+Google. Files go to the shared folder that your company set up: whoever can open
+that folder can open them. For files that are not for everybody you may add a
+folder of your own.
+
+1. In your account, under **Where files are saved**, open **Add my folder**.
+2. Press **Create a folder in my Drive**, or paste a link to a folder in My
+   Drive that belongs to you and press **Use**.
+3. Choose where new files go: **Shared**, **My folder** or **Ask me**. With
+   **Ask me** your agent asks you before it saves a new project or a file outside
+   a project, and can remember your answer.
+
+You can always say it for one file: "save this one in my folder". A project is in
+one of the two folders with all its files.
+
+**Who can open them.** Google Drive decides, as for the shared folder. At first
+only you can open what is in a folder the service created. To let somebody in,
+share the project's folder or the file with them in Google Drive: **Share…** in
+the account and in the menu of the page leads there. Somebody without access sees
+neither the file nor its title. The people who run the server can see the titles
+and comments: those are in its database.
+
+**Move something to the other folder.** In the account open the **⋯** menu of a
+project, or of a file outside a project, and choose **Move to my folder** or
+**Move to the shared folder…**, or ask your agent to do it. Links, versions and
+comments stay the same; who can open them changes at once. People you shared the
+project or the file with in Google Drive yourself can still open it after it has
+moved to your folder: the account tells you when there are such people.
+
+**Change my folder** works while no files of the service are in it. The folder
+and what you keep in it yourself stay in your Google Drive.
 
 ## Publish a screenshot from the browser
 
@@ -128,11 +164,17 @@ without them is not supported.
 extension** and press **Get the extension**: it opens the page with the packages. The
 same steps show this server's address with **Copy**, for **Connect** below.
 
-- Chrome: download `agent-artifacts-chrome-X.Y.Z.zip`, unzip it, open
+- Chrome: press **Add to Chrome** in the
+  [Chrome Web Store](https://chromewebstore.google.com/detail/agent-artifacts/kbfakenndogbafdlckfleadnplfpmfpl).
+  It connects to a service of version 0.13.1 or later. A copy you loaded
+  unpacked earlier is a separate extension: remove it in `chrome://extensions`
+  and connect the new one.
+- Chrome without the store: download `agent-artifacts-chrome-X.Y.Z.zip` from the
+  [releases](https://github.com/aadegtyarev/agent-artifacts/releases), unzip it, open
   `chrome://extensions`, turn on Developer mode and press **Load unpacked**. The
-  `agent-artifacts-store-chrome` zip is for the Chrome Web Store: loaded this
-  way, it cannot connect.
-- Firefox 140 or later: open the signed `agent-artifacts-firefox-X.Y.Z.xpi`.
+  `agent-artifacts-store-chrome` zip is for the store: loaded this way, it cannot
+  connect.
+- Firefox 142 or later: open the signed `agent-artifacts-firefox-X.Y.Z.xpi`.
 
 **Connect.** Open the extension from the toolbar on your account page: before
 it has a server, it fills in this server's address. On another page, type the
@@ -144,7 +186,11 @@ extension** on **Connect the extension?**.
 **Publish.** Open the page, open the extension and choose:
 
 - the agent and the project; another agent's project carries that agent's name.
-  Without a project the file is kept as long as the note under the field says;
+  Without a project the file is kept as long as the note under the field says.
+  If you have [your own folder](#where-your-files-are-saved), the same list says
+  which folder the file goes to, the one you chose in the account first. If you
+  chose **Ask me** there, an extension older than 0.14.0 can publish only into a
+  project: update it;
 - **Visible area**, or **Full page** (Firefox only: the first time, Firefox
   asks to allow access to all sites, which it needs to capture a whole page).
 
@@ -189,7 +235,7 @@ account.
 
 | What | Limit |
 | --- | --- |
-| Lifetime of a link | 48 hours unless the service is set otherwise; starts again on each update; none for files in a project or in Google Drive |
+| Lifetime of a file | 48 hours unless the service is set otherwise, then it goes to the archive; starts again on each update; none for files in a project or in Google Drive |
 | One file | 25 MB; Markdown and text 2 MB |
 | All your live files | 500 MB unless the admin gave you another limit; none for files in Google Drive |
 | File types | `.html` `.htm` `.md` `.txt` `.pdf` `.png` `.jpg` `.jpeg` `.gif` `.webp` `.svg` `.zip` `.tar.gz` `.tgz` |
@@ -200,11 +246,17 @@ Older project file and comment dates use your local calendar; recent
 activity still shows how long ago it happened.
 
 When your space is full, an upload fails with `quota_exceeded`. The agent then
-deletes a file only if it clearly superseded it in the same project (an
-earlier variant, a duplicate) and tells you which; otherwise it asks what to
-delete. Files outside a project also go away on their own when their
-lifetime ends, except those kept in Google Drive: they have no lifetime, and the
-service cannot delete them yet, so their links keep working.
+names the files of the same job that could go (an earlier variant, a duplicate)
+and deletes only what you agree to. Files in the archive take space too.
+
+To get a file or a project out of the way and keep it, choose **Archive** in its
+⋯ menu in the account. It leaves the lists and becomes read only, and its link
+keeps opening for the same people. It waits under **Archive** at the end of the
+page: **Restore** brings it back. A file outside a project goes there on its own
+when its lifetime ends, except those kept in Google Drive, which have no lifetime.
+
+**Delete…** in the account asks once and deletes for good. A file kept in Google
+Drive is erased there too, past its trash, so nobody can bring it back.
 
 A page cannot load anything from the internet: no CDN scripts, web fonts or
 external images. The skill already tells the agent to put everything into one

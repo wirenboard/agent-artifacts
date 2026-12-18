@@ -186,6 +186,9 @@ def test_one_verified_notes_doc_across_rounds_versions_and_completion(env, tmp_p
         "outcome": {"chosen": None, "alternatives": []},
         "rows": [{"version_id": version(second), "decision": "Not recorded", "reason": None}],
     }
+    # The outcome of a finished review is written down also when the file has gone to the archive.
+    put_away = client.patch(f"/api/v1/artifacts/{first['id']}", headers=owner, json={"archived": True})
+    assert put_away.status_code == 200
     assert client.post(finish, headers=owner, json=second_final).json() == {"status": "finalized", "report_url": doc}
     assert cloud.docs.text.startswith(previous_body + "\n\n")
     assert cloud.docs.link_spans[: len(previous_links)] == previous_links

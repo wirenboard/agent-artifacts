@@ -1,0 +1,17 @@
+{#- The one question before something is deleted for good: in the dialog of
+    the account and on the page without scripts. ``files`` counts those in the
+    archive too, ``drive`` says that something of it is in Google Drive. #}
+{% macro question(kind, title, files) -%}
+  Delete “{{ title }}”{% if kind == 'project' and files %} with its {% if files == 1 %}file{% else %}{{ files }} files{% endif %}{% endif %} for good?
+{%- endmacro %}
+{% macro what(kind, files, drive) -%}
+  {%- if kind == 'file' -%}
+    Its link stops working. The file{{ ', its versions' if drive }} and comments are erased{{ ', in Google Drive too' if drive }}. Nobody can bring it back.
+  {%- elif not files -%}
+    It has no files. Its link stops working{{ ', and its empty folder in Google Drive goes to the trash' if drive }}. Nobody can bring it back.
+  {%- elif files == 1 -%}
+    Their links stop working. The file{{ ', its versions' if drive }} and comments are erased{{ ', in Google Drive too' if drive }}. Nobody can bring them back.
+  {%- else -%}
+    Their links stop working. The files{{ ', their versions' if drive }} and comments are erased{{ ', in Google Drive too' if drive }}. Nobody can bring them back.
+  {%- endif -%}
+{%- endmacro %}

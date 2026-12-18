@@ -7,12 +7,13 @@ from dataclasses import dataclass
 
 from .docs_report import _MARKER as _REPORT_MARKER
 from .docs_report import _MIME as _DOC
-from .drive_storage import _API, _FIELDS, DriveAccessError, DriveStorage, _reference, _segment
+from .drive_storage import _API, _FIELDS, DriveAccessError, DriveError, DriveStorage, _reference, _segment
 from .store import DriveConflict
 
 _MOVE_MARK = "agentArtifactsMove"
 _FOLDER_FIELDS = _FIELDS + ",ownedByMe,inheritedPermissionsDisabled"
-_ITEM_FIELDS = _FIELDS.replace("canRename)", "canRename,canMoveItemWithinDrive)")
+ITEM_FIELDS = _FIELDS.replace("canRename)", "canRename,canMoveItemWithinDrive)")
+_PAGES = 100  # of a project's files in Drive, 25 each
 _PERMISSION_FIELDS = "nextPageToken,permissions(id,type,role,expirationTime,allowFileDiscovery,deleted,view)"
 
 
@@ -30,9 +31,10 @@ class MovingObject:
 class MoveFolder:
     file_id: str
     scope: str
+    drive: DriveStorage  # for the root this folder is under
 
 
-def _metadata(drive: DriveStorage, file_id: str, fields: str) -> tuple[dict, str | None]:
+def metadata(drive: DriveStorage, file_id: str, fields: str) -> tuple[dict, str | None]:
     response = drive._request(
         "GET",
         f"{_API}/{_segment(file_id)}",
@@ -86,27 +88,73 @@ def _permissions(drive: DriveStorage, folder: str) -> frozenset[tuple]:
     return frozenset(result)
 
 
-def _same_access(drive: DriveStorage, old: MoveFolder, new: MoveFolder) -> None:
+def _check_folders(old: MoveFolder, new: MoveFolder) -> None:
+    """Inside the shared folder a move must not change who can open the file. Who can open
+    what in an own folder is its owner's business, and a move there or back is for that."""
     # Start with ordinary My Drive and the owning grant. Do not assume a
     # Shared Drive member sees every inherited or limited-access permission.
+    one_root = old.drive.folder_id == new.drive.folder_id
     if (
-        not drive.project_layout
+        not old.drive.project_layout
         or old.file_id == new.file_id
-        or old.scope == new.scope
-        or drive.validate_folder(write=False) is not None
+        or (one_root and old.scope == new.scope)
+        or any(f.drive.validate_folder(write=False) is not None for f in ((old,) if one_root else (old, new)))
     ):
         raise DriveAccessError("move requires distinct managed folders in the approved My Drive root")
+    same_people = one_root and not old.drive.personal
     for folder, write in ((old, False), (new, True)):
-        data, _ = _metadata(drive, folder.file_id, _FOLDER_FIELDS)
-        drive._validate_child(data, folder.file_id, None, scope=folder.scope, write=write)
-        if data.get("ownedByMe") is not True or data.get("inheritedPermissionsDisabled", False) is not False:
+        data, _ = metadata(folder.drive, folder.file_id, _FOLDER_FIELDS)
+        folder.drive._validate_child(data, folder.file_id, None, scope=folder.scope, write=write)
+        if same_people and (
+            data.get("ownedByMe") is not True or data.get("inheritedPermissionsDisabled", False) is not False
+        ):
             raise DriveAccessError("cannot verify folder permissions with the linked Drive grant")
-    if _permissions(drive, old.file_id) != _permissions(drive, new.file_id):
+    if same_people and _permissions(old.drive, old.file_id) != _permissions(new.drive, new.file_id):
         raise DriveAccessError("managed folder permissions differ")
 
 
+def _people(data: dict) -> frozenset[str] | None:
+    ids = data.get("permissionIds")
+    return frozenset(ids) if isinstance(ids, list) and all(isinstance(i, str) for i in ids) else None
+
+
+def shared_directly(root: DriveStorage, *items: str, inside: bool = False) -> bool | None:
+    """Can anybody open one of these, or with ``inside`` something in the last, who cannot open the root
+    they are under? None when Google did not say."""
+    try:
+        known = _people(metadata(root, root.folder_id, "permissionIds")[0])
+        found = [metadata(root, item, "permissionIds")[0] for item in items]
+        token = ""
+        for _ in range(_PAGES if inside else 0):
+            response = root._request(
+                "GET",
+                _API,
+                params={
+                    "q": f"'{_reference(items[-1])}' in parents and trashed = false",
+                    "fields": "nextPageToken,files(permissionIds)",
+                    "pageSize": 25,  # each with everybody who can open it
+                }
+                | ({"pageToken": token} if token else {}),
+            )
+            try:
+                page = root._json(response)
+            finally:
+                response.close()
+            found += page.get("files") or []
+            token = page.get("nextPageToken")
+            if not token:
+                break
+        if token:
+            return None
+    except DriveError:
+        return None
+    people = [_people(data) for data in found]
+    if known is None or None in people:
+        return None
+    return any(ids - known for ids in people)
+
+
 def verify_reparent(
-    drive: DriveStorage,
     item: MovingObject,
     *,
     operation: str,
@@ -123,6 +171,7 @@ def verify_reparent(
     before committing placement in the caller, and never modify permissions.
     """
     _reference(operation)
+    drive = old.drive
     report = item.review_artifact is not None
     if (report and any(x is not None for x in (item.revision_id, item.old_name, item.new_name))) or (
         not report and not all(isinstance(x, str) and x for x in (item.revision_id, item.old_name, item.new_name))
@@ -130,7 +179,7 @@ def verify_reparent(
         raise ValueError("invalid kind of managed move object")
 
     def observe(*, after: bool) -> str | None:
-        data, etag = _metadata(drive, item.file_id, _ITEM_FIELDS)
+        data, etag = metadata(drive, item.file_id, ITEM_FIELDS)
         props, caps, kind = data.get("appProperties", {}), data.get("capabilities"), data.get("mimeType")
         if (
             data.get("id") != item.file_id
@@ -159,7 +208,7 @@ def verify_reparent(
             raise DriveAccessError("the linked Drive grant cannot move this object")
         return etag
 
-    _same_access(drive, old, new)
+    _check_folders(old, new)
     if sent:
         observe(after=True)
         return
@@ -183,5 +232,5 @@ def verify_reparent(
         headers={"If-Match": etag} if etag else {},
     )
     response.close()
-    _same_access(drive, old, new)
+    _check_folders(old, new)
     observe(after=True)

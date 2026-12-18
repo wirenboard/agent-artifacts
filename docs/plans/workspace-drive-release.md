@@ -1,7 +1,6 @@
 # Workspace Drive: enable, pause and recover
 
-This safety slice is not deployed. Keep the public installation on disk and
-pair its devices by code. Use separate Workspace volume, environment and
+Keep a public installation on disk and pair its devices by code. Use separate Workspace volume, environment and
 backups; do not promote a pilot database or copy its Google grant.
 
 ## Configuration and pausing uploads
@@ -23,8 +22,8 @@ binding cannot be adopted simply by filling in `.env`.
 
 To pause Google writes while keeping existing Drive links readable, keep
 the same settings and set `AA_DRIVE_READ_ONLY=1`. New uploads, replacement
-of Drive files and native Docs commands return `503 drive_read_only`; none
-fall back to disk. Replacements of existing disk files stay on disk. Google
+of Drive files, their deletion and moves, and native Docs commands return `503
+drive_read_only`; none fall back to disk. What was queued for erasing before waits. Replacements of existing disk files stay on disk. Google
 login and per-user reads remain available. To resume, use the same
 configuration with `AA_DRIVE_READ_ONLY=0`. Stop or drain old writers before
 changing modes; a config switch does not cancel an in-flight request.
@@ -85,7 +84,7 @@ or copy the pilot grant to avoid this step.
 
 ## Read-only recovery inventory
 
-Run this on a standalone SQLite backup, not the live database (versions 14–19):
+Run this on a standalone SQLite backup, not the live database (versions 14–32):
 
 ```sh
 python -m agent_artifacts.drive_recovery \
@@ -95,7 +94,8 @@ python -m agent_artifacts.drive_recovery \
 
 The output is a new `0600` file with the destination, exact version
 references and sizes, managed folder IDs, Doc mappings and unresolved
-attempts, including closing publications without a verified report. It
+attempts, including closing publications without a verified report, and what
+waits to be erased (`erasures`) or to join that queue (`deletions`). It
 includes hidden and expired items. It contains neither file
 bytes nor review bodies, names or credentials. Do not publish it. It
 checks the SQLite copy but makes no Google requests and verifies no remote
@@ -131,12 +131,12 @@ it does not prove independent Drive/Docs backup or two-account access.
   response, it reads the same ID instead of dispatching a second edit.
 - Moving an artifact between projects needs a separate, journaled operation
   for both the blob and its native Doc. Google cannot move the pair
-  atomically. Check both parents before exposing the new placement; leave
-  a partial move unresolved instead of claiming success or copying just
-  `HEAD`. Project moves are still blocked in the app.
-- Drive hard deletion remains blocked. Expiry of a working link does not
-  prove that a Google file can be removed. Before release, agree on archive
-  visibility, retention for unfiled items and cited versions, independent
-  backups and who performs a verified restore. My Drive ownership and
-  access can change when a person leaves; a metadata inventory alone does
-  not solve that problem.
+  atomically. The app checks both parents before it shows the new placement, and
+  settles a move whose answer was lost on its own. Since 0.14.0 a file or a whole
+  project also moves between the shared and the person's own folder; see
+  [personal folders](personal-folders.md).
+- Since 0.14.0 deletion is for good and erases in Drive too: the file and its
+  review Doc past Google's trash, the empty folder of a project to the trash. A
+  metadata backup does not bring them back. Expiry deletes nothing: the file goes
+  to the archive. My Drive ownership and access can change when a person leaves;
+  a metadata inventory alone does not solve that problem.

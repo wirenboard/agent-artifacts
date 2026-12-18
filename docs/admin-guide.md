@@ -90,9 +90,10 @@ The values are kept in the service's database and survive restarts. The
 environment variables in [deploy.md](deploy.md#settings) only give the values a
 new installation starts with.
 
-A new lifetime applies to new uploads and replaces. Files already stored keep
-their expiry, and files in a project have none: they stay until deleted, so
-the space limits, not the lifetime, bound them. None of these limits applies to
+A new lifetime applies to new uploads and replaces; files already stored keep
+theirs, and files in a project have none. When it ends, a file goes to the
+archive: its link still opens, read only, and it takes as much space as before.
+Nothing is deleted for its age, so only the space limits bound what is kept. None of these limits applies to
 files kept in Google Drive: they stay, and only the space of the Drive bounds
 them. The space in use that `stats` and `users` show leaves them out.
 
@@ -101,6 +102,11 @@ them. The space in use that `stats` and `users` show leaves them out.
 "Remove petrov from agent-artifacts" (`artifacts_cli.py remove petrov`). The
 key stops working and the files and projects are deleted at once, so the
 agent asks you to confirm first.
+
+An agent that has files in Google Drive is not removed (`retention_unresolved`):
+its files are in a person's Drive, and you cannot delete there for them. The person
+revokes the key in the account, under **Agent keys**; the files stay. Once the person
+has deleted the files, you can remove the agent too.
 
 An admin cannot remove its own key. Another admin can, or `agent remove` on
 the server.

@@ -11,7 +11,7 @@ const reviewKeys = (() => {
     const path = e.composedPath?.() || [e.target];
     if (path.some(node => node?.isContentEditable || node?.closest?.(typing))) return null;
     if (key === "f") return "fullscreen";
-    return e.shiftKey ? "toggle-comments" : "start-comment";
+    return "toggle-comments"; // with Shift too, as it was before C alone did this
   }
   return { command };
 })();

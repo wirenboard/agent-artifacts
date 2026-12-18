@@ -116,7 +116,6 @@ function same(a, b) {
           await page.setViewportSize({width, height: 800});
         };
         const add = async (text) => {
-          await panel.getByRole('button', {name: 'Add comment', exact: true}).click();
           const spot = page.frameLocator('#frame').locator('#check-label');
           if (desktop) await spot.click();
           else await spot.tap();
@@ -152,15 +151,6 @@ function same(a, b) {
           await preview.waitFor();
         };
         await open();
-        const addInHeader = panel.locator('.head').getByRole('button', {name: 'Add comment', exact: true});
-        const heading = panel.getByText('Comments', {exact: true}).first();
-        assert(await addInHeader.evaluate(el => !el.classList.contains('pri')));
-        const textRight = await heading.evaluate(el => {
-          const range = document.createRange();
-          range.selectNodeContents(el);
-          return range.getBoundingClientRect().right;
-        });
-        assert((await addInHeader.boundingBox()).x - textRight >= 4);
         assert.equal(await preview.count(), 0);
         const emptyReview = foot.getByRole('button', {name: 'General comment…', exact: true});
         await emptyReview.click();

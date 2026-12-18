@@ -2,6 +2,77 @@
 
 ## [Unreleased]
 
+## [0.14.0] - 2026-12-17
+
+- Comments on a file are now open or closed, with no separate mode for adding
+  them. Closed, the file has no pins and works as its author made it; open, the
+  pins show and a tap on a spot writes a comment, so **Add comment** and **Stop
+  adding comments** are gone. A tap on the file closes the one comment that is
+  open. The Comments button, the menu and the floating button in full screen show
+  how many comments need you; the C key and, on a phone, a long press on the
+  floating button open and close comments. Closing them in full screen says how many
+  drafts are not sent yet.
+- With files in Google Drive, you stay signed in while you use the site: the
+  session ends after 30 days without a visit, not 72 hours after sign-in. Once a
+  day the service asks Google whether the account still has access, and signs the
+  person out if not.
+- Files in Google Drive can be deleted, by an agent and in the account. The file
+  and its review document are erased in Drive too, past Google's trash; the empty
+  folder of a deleted project goes to the trash.
+- **Archive** in the account puts a file or a project away: it leaves the lists
+  and becomes read only, while its links, versions, comments and place in Google
+  Drive stay. **Archive · N** at the end of the page lists what is there, with
+  **Restore**, which the owner also has on the page of the file or the project.
+  In the API it is `PATCH` with `{"archived": true}` or `false`.
+- **Delete…** in the account now asks first and then deletes for good at once.
+  The minute to undo is gone, and with it the error `409 deletion_pending`: to
+  put something away and be able to bring it back, use the archive.
+- A file outside a project on the server's own disk is no longer deleted when its
+  lifetime (`AA_TTL_HOURS`) ends. It goes to the archive: the link keeps opening,
+  read only, and the file still takes space in the agent's quota and the total
+  limit. If you run a server and count on files going away, watch `stats`. Files
+  whose lifetime had ended before the upgrade and that were not removed yet go to the
+  archive too, so their links open again.
+- The command line has `archive`, `restore`, `project-archive`, `project-restore`,
+  `list --archived` and `projects --archived`. An agent asked to remove something
+  now puts it in the archive, and deletes only when asked to delete. Its watcher
+  says `archived` once when the file or project is put away. Update the skill
+  after the server.
+- With files in Google Drive, you can keep projects and files in a folder of your
+  own My Drive instead of the shared folder. Add it in the account under **Where
+  files are saved** and choose where new files go: shared, your folder, or ask
+  each time. You share them in Google Drive; people without access do not see
+  even the titles. A project, or a file outside one, can be moved from one folder
+  to the other in the account or by an agent, with the same links, versions and
+  comments. The browser extension names the folders in its list of projects. With
+  **Ask me**, an extension older than 0.14.0 can publish only into a project.
+- The command line has `upload` and `project-new` with `--place shared|own`,
+  `move`, `project-move` and `default-place`.
+- With files in Google Drive, a project's page and the list of its files in the
+  viewer's header open only for people who can open the project's folder there.
+  Until now everyone signed in who had the link saw the titles of its files.
+- **Set up the extension** in the account no longer describes how to install a
+  package by hand: the extension is in the Chrome Web Store. Set
+  `AA_EXTENSION_URL` to `https://aadegtyarev.github.io/agent-artifacts/`, where
+  people choose their browser.
+- The database moves to version 32, and no older release serves it. Back it up
+  before the [upgrade](docs/deploy.md#upgrade). To go back, restore that backup;
+  what was written since is lost, and what was deleted in Google Drive stays
+  deleted. With a Google sign-in also delete `workspace-auth.sqlite`: the older
+  release does not check its long sessions.
+- The Firefox extension needs Firefox 142 or later, not 140.
+- Update the installed skill and, to see the folders in its list of projects, the
+  browser extension.
+
+## [0.13.2] - 2026-12-17
+
+- Security: with files in Google Drive, a signed-in person who had the link but
+  no access to the file could read and write its comments by adding an encoded
+  line break to the address. Such addresses are now not found. Versions 0.10.0 to
+  0.13.1 are affected.
+- Nothing else changes in the service, the command line or the browser extension.
+  The database stays at version 27.
+
 ## [0.13.1] - 2026-12-16
 
 - The browser extension can be published in the Chrome Web Store and in the

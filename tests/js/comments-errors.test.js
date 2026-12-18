@@ -44,6 +44,7 @@ test('exchange uses only explicit safe copy and narrowly recognizes name refusal
 
 function reviewAction(context) {
   context.foot = { querySelectorAll: () => [] };
+  context.paintPlacing = () => {};
   if (context.finishButton) context.finishButton.setAttribute = () => {};
 
   const block = (a, b) => source.slice(source.indexOf(a), source.indexOf(b, source.indexOf(a)));
@@ -178,7 +179,8 @@ test('comment polling asks about the displayed version without adopting head', a
 test('saving a placed pin sends the version kept with the spot, not the new head', async () => {
   const old = 'a'.repeat(22), next = 'b'.repeat(22), requests = [];
   const field = { value: '', focus() {} }, anchor = { type: 'point', x: .1, y: .4 };
-  const c = { historyOpen: () => false, S: { mode: true, drafts: [], pos: 'm' }, fields: { compose: field },
+  const c = { historyOpen: () => false, S: { drafts: [], pos: 'm' }, fields: { compose: field },
+    placing: () => true, replyFirst: () => false, panelOpen: () => true, desk: { matches: false },
     pinVersion: old, sheet: { dataset: { version: old } }, savingDraft: false,
     name: 'Viewer', sendButton: {}, go() {}, revealSoon() {}, changed() {}, render() {},
     strip: { classList: { add() {}, remove() {} } },
@@ -249,6 +251,7 @@ test('stale Workspace review sends the page marker, preserves text and never ret
 });
 
 function refreshAction(context) {
+  context.archived ??= false;
   context.historyOpen = () => false;
   context.document.addEventListener ??= () => {};
   context.document.dispatchEvent ??= () => {};
@@ -340,7 +343,7 @@ test('Show retries transient failures silently, honours Retry-After, waits for i
       return { ok: true, status: 200, text: async () => '' };
     },
     DOMParser: class { parseFromString() { return { querySelector: () => null,
-      getElementById: () => ({ dataset: { kind: 'html', version: next } }) }; } },
+      getElementById: () => ({ hasAttribute: () => false, dataset: { kind: 'html', version: next } }) }; } },
   };
   refreshAction(c);
 
@@ -406,6 +409,20 @@ test('Show aborts a stalled viewer request and schedules a retry', async () => {
   assert([...timers.values()][0].delay <= 1000);
 });
 
+test('Show loads the page again when the file came back from the archive', async () => {
+  const next = 'b'.repeat(22), done = [];
+  const c = { sheet: { dataset: { kind: 'html', version: 'a'.repeat(22) } }, archived: true, workspaceMarker: null,
+    artifact: 'fixture', S: {}, fields: { compose: {}, reply: { value: '' }, general: {}, finalNote: {} },
+    document: { querySelector: () => ({}) }, $: () => null, toast: text => done.push(text),
+    location: { pathname: '/a/fixture', reload: () => done.push('reload') },
+    fetch: async () => ({ ok: true, status: 200, text: async () => '' }),
+    DOMParser: class { parseFromString() { return { querySelector: () => null,
+      getElementById: () => ({ hasAttribute: () => false, dataset: { kind: 'html', version: next } }) }; } } };
+  refreshAction(c);
+  await c.showNewFile();
+  assert.deepEqual(done, ['reload']);
+});
+
 test('Show adopts the new Drive revision and download while retaining draft text', async () => {
   const old = 'a'.repeat(22), next = 'b'.repeat(22), calls = [];
   let loaded;
@@ -415,7 +432,7 @@ test('Show adopts the new Drive revision and download while retaining draft text
   const versions = { href: `/a/fixture/versions/${old}` };
   const sheet = { dataset: { workspaceMarker: 'session', kind: 'html', version: old } };
   const fresh = { querySelector: () => null,
-    getElementById: id => id === 'comments' ? { dataset: { ...sheet.dataset, version: next } } : null };
+    getElementById: id => id === 'comments' ? { hasAttribute: () => false, dataset: { ...sheet.dataset, version: next } } : null };
   const c = { sheet, workspaceMarker: 'session', artifact: 'fixture', showing: false, sending: false,
     pinVersion: old, S: { comments: [{ pin_history: { origin: 1, extra: 2 } }] },
     reviewCount: () => 1, fields: { general: { value: 'Unsubmitted review' }, finalNote: { value: '' }, reply: { value: '' } },

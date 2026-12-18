@@ -1,0 +1,14 @@
+{#- What a move between the two folders posts, and what the person reads
+    before more people can open something: in the dialog of the account and on
+    the page without scripts. #}
+{% macro fields(kind, id, place, confirm=False) -%}
+  <input type="hidden" name="kind" value="{{ kind }}"><input type="hidden" name="target" value="{{ id }}"><input type="hidden" name="place" value="{{ place }}">
+  {%- if confirm %}<input type="hidden" name="confirm" value="1">{% endif %}
+{%- endmacro %}
+{% macro who(kind, files) -%}
+  People with access to the shared folder will be able to open
+  {%- if kind == 'file' %} it, its earlier versions and comments.
+  {%- elif files == 0 %} everything you save in it.
+  {%- elif files == 1 %} its file, the earlier versions and comments.
+  {%- else %} its {{ files }} files, their earlier versions and comments.{% endif %}
+{%- endmacro %}

@@ -72,6 +72,14 @@ class WorkspaceDriveGrants:
             raise DriveGrantStoreError("Drive grant could not be read") from None
         return value
 
+    def forget(self, subject: str, refresh_token: str) -> None:
+        """Drop a grant that Google no longer honours, unless the person has given another since."""
+        if self.get(subject) == refresh_token:
+            try:
+                self._path(subject).unlink(missing_ok=True)
+            except OSError:
+                raise DriveGrantStoreError("Drive grant could not be removed") from None
+
     def put(self, subject: str, refresh_token: str) -> None:
         path = self._path(subject)
         if not valid_oauth_token(refresh_token):

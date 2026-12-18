@@ -6,6 +6,7 @@ it by a trusted origin/host check, never by passing a request's Host as an origi
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import hashlib
 import json
@@ -43,6 +44,11 @@ LOGIN_COOKIE = "__Host-aa-workspace-login"
 SESSION_COOKIE = "__Host-aa-workspace-session"
 LOGIN_TTL = 300
 SESSION_TTL = 72 * 60 * 60
+# With a Google Drive grant the service can ask Google whether the account still has access. It asks once a
+# day of use, and each yes keeps the session for this long without a visit.
+KEPT_SESSION_TTL = 30 * 24 * 60 * 60
+SESSION_CHECK_EVERY = 24 * 60 * 60
+_SESSION_CHECK_RETRY = 10 * 60
 _LEGACY_SESSION_TTL = 8 * 60 * 60
 _RANDOM = re.compile(r"[A-Za-z0-9_-]{43}")
 _MAIN_RETURN = re.compile(rf"(?:/|/a/{ID_RE}(?:/versions/{ID_RE})?(?:/(?:raw|download))?|/p/{ID_RE}|/join/{TOKEN_RE})")
@@ -140,6 +146,10 @@ class WorkspaceAuthStore:
                     token_hash TEXT PRIMARY KEY REFERENCES sessions(token_hash) ON DELETE CASCADE,
                     issued REAL NOT NULL
                 );
+                CREATE TABLE IF NOT EXISTS session_checked (
+                    token_hash TEXT PRIMARY KEY REFERENCES sessions(token_hash) ON DELETE CASCADE,
+                    checked REAL NOT NULL
+                );
             """)
 
     def _hash(self, value: str) -> str:
@@ -175,16 +185,17 @@ class WorkspaceAuthStore:
             ).fetchone()
         return row
 
-    def create_session(self, origin: str, identity: GoogleIdentity) -> str:
+    def create_session(self, origin: str, identity: GoogleIdentity, ttl: int = SESSION_TTL) -> str:
         token = _random()
         token_hash = self._hash(token)
         now = self.clock()
         with self._db() as db:
             db.execute(
                 "INSERT INTO sessions VALUES (?, ?, ?, ?, ?, ?)",
-                (token_hash, origin, identity.subject, identity.email, identity.name, now + SESSION_TTL),
+                (token_hash, origin, identity.subject, identity.email, identity.name, now + ttl),
             )
             db.execute("INSERT INTO session_issued VALUES (?, ?)", (token_hash, now))
+            db.execute("INSERT INTO session_checked VALUES (?, ?)", (token_hash, now))
         return token
 
     def identity(self, token: str, origin: str) -> GoogleIdentity | None:
@@ -195,9 +206,44 @@ class WorkspaceAuthStore:
             ).fetchone()
         return GoogleIdentity(*row) if row else None
 
+    def claim_check(self, token: str, origin: str) -> bool:
+        """Whether this request is the one to check the session with Google now.
+
+        The claim holds for 10 minutes: a check that breaks off or gets no answer is made again then.
+        keep() records the answer yes, logout() the answer no."""
+        key, now = self._hash(token), self.clock()
+        due = now - SESSION_CHECK_EVERY
+        with self._db() as db:
+            # Read first: the write lock is for the one request a day that finds the check due.
+            row = db.execute("SELECT checked FROM session_checked WHERE token_hash = ?", (key,)).fetchone()
+            if row and row[0] > due:
+                return False
+            return bool(
+                db.execute(
+                    "INSERT INTO session_checked SELECT token_hash, ? FROM sessions "
+                    "WHERE token_hash = ? AND origin = ? AND expires > ? "
+                    "ON CONFLICT (token_hash) DO UPDATE SET checked = excluded.checked WHERE checked <= ?",
+                    (due + _SESSION_CHECK_RETRY, key, origin, now, due),
+                ).rowcount
+            )
+
+    def keep(self, token: str, origin: str) -> bool:
+        key, now = self._hash(token), self.clock()
+        with self._db() as db:
+            kept = db.execute(
+                "UPDATE sessions SET expires = ? WHERE token_hash = ? AND origin = ? AND expires > ?",
+                (now + KEPT_SESSION_TTL, key, origin, now),
+            ).rowcount
+            db.execute("UPDATE session_checked SET checked = ? WHERE token_hash = ?", (now, key))
+        return bool(kept)
+
     def logout(self, token: str, origin: str) -> None:
         with self._db() as db:
             db.execute("DELETE FROM sessions WHERE token_hash = ? AND origin = ?", (self._hash(token), origin))
+
+    def logout_everywhere(self, subject: str) -> None:
+        with self._db() as db:
+            db.execute("DELETE FROM sessions WHERE subject = ?", (subject,))
 
     def devices(self, token: str, origin: str, subject: str) -> list[WorkspaceDevice]:
         current = self._hash(token)
@@ -244,7 +290,9 @@ class WorkspaceAuth:
         raw: bool = False,
         accounts: bool = False,
         drive_grants: WorkspaceDriveGrants | None = None,
+        check_access: Callable[[str], bool | None] | None = None,
     ) -> None:
+        """check_access asks Google about a subject: True or False, or None when it cannot tell."""
         if raw and drive_grants is not None:
             raise ValueError("the raw origin cannot request Drive grants")
         self.store = store
@@ -253,6 +301,8 @@ class WorkspaceAuth:
         self.raw = raw
         self.accounts = accounts and not raw
         self.drive_grants = drive_grants
+        self.check_access = check_access
+        self._checks: dict[str, asyncio.Future[bool | None]] = {}  # by session token, while one runs
         self.callback_uri = origin + CALLBACK_PATH
         if self.callback_uri not in oidc.callbacks:
             raise ValueError("origin is not a configured OIDC callback origin")
@@ -380,6 +430,7 @@ class WorkspaceAuth:
             if errors[0] == "access_denied":
                 return fail(400, "google_access_denied", destination)
             return fail(400, "google_authorization_error", destination)
+        ttl = SESSION_TTL
         callback = {"code": codes[0], "redirect_uri": self.callback_uri, "code_verifier": verifier, "nonce": nonce}
         try:
             if self.drive_grants is None:
@@ -392,6 +443,7 @@ class WorkspaceAuth:
                 if login.refresh_token is not None:
                     try:
                         await run_in_threadpool(self.drive_grants.put, identity.subject, login.refresh_token)
+                        ttl = KEPT_SESSION_TTL if self.check_access is not None else SESSION_TTL
                     except DriveGrantStoreError:
                         log.warning("Workspace Drive grant not saved: store unavailable")
                         if renew:
@@ -404,10 +456,10 @@ class WorkspaceAuth:
             response = RedirectResponse(destination, status_code=303, headers=_AUTH_HEADERS)
             _clear_cookie(response, LOGIN_COOKIE)
             return response
-        token = await run_in_threadpool(self.store.create_session, self.origin, identity)
+        token = await run_in_threadpool(self.store.create_session, self.origin, identity, ttl)
         response = RedirectResponse(destination, status_code=303, headers=_AUTH_HEADERS)
         _clear_cookie(response, LOGIN_COOKIE)
-        _cookie(response, SESSION_COOKIE, token, SESSION_TTL)
+        _cookie(response, SESSION_COOKIE, token, ttl)
         return response
 
     async def identity(self, request: Request) -> GoogleIdentity | None:
@@ -415,6 +467,39 @@ class WorkspaceAuth:
         if not _valid_token(token):
             return None
         return await run_in_threadpool(self.store.identity, token, self.origin)
+
+    async def keep_session(self, request: Request, identity: GoogleIdentity) -> bool | None:
+        """Once a day of use, ask Google about a session that identity() has verified.
+
+        True: the session was kept for longer, so send kept_cookie(). False: Google
+        withdrew the access and the person's sessions have ended. None: nothing changed."""
+        if self.check_access is None:
+            return None
+        token = request.cookies[SESSION_COOKIE]
+        # Requests that come together wait for one answer: none of them is served on an access in doubt.
+        running = self._checks.get(token)
+        if running is None:
+            running = self._checks[token] = asyncio.ensure_future(self._check_session(token, identity))
+            running.add_done_callback(lambda _: self._checks.pop(token, None))
+        return await asyncio.shield(running)
+
+    async def _check_session(self, token: str, identity: GoogleIdentity) -> bool | None:
+        if not await run_in_threadpool(self.store.claim_check, token, self.origin):
+            return None
+        allowed = await run_in_threadpool(self.check_access, identity.subject)
+        if allowed:
+            return await run_in_threadpool(self.store.keep, token, self.origin) or None
+        if allowed is None:
+            return None
+        # All of them: the grant is gone, so a check of the others would have nothing to ask about.
+        log.warning("a person's Workspace sessions ended: Google no longer grants access")
+        await run_in_threadpool(self.store.logout_everywhere, identity.subject)
+        return False
+
+    def kept_cookie(self, request: Request) -> str:
+        response = Response()
+        _cookie(response, SESSION_COOKIE, request.cookies[SESSION_COOKIE], KEPT_SESSION_TTL)
+        return response.headers["set-cookie"]
 
     def page_marker(self, request: Request) -> str:
         # Only call after identity() has verified this request's session cookie.
