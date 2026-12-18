@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+## [0.13.5] - 2026-12-18
+
+- No change in how the service works. The asynchronous Google Drive client
+  gains shares of Drive work for each person and agent, which nothing takes
+  yet: waiting needs no threads, and a cancelled request gives its place back.
+
 ## [0.13.4] - 2026-12-18
 
 - No change in how the service works. The server gains an asynchronous Google
