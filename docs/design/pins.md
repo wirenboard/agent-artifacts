@@ -48,8 +48,8 @@ name with the pins (`dot`); pins.js takes only `red`, `green` or `yellow`,
 anything else is red, and sets it on its layer even when red, so the page's
 own `--dot` never reaches the badge. It shows for an agent question (`asked`)
 unless another state takes precedence, or for an unread reply from a colleague.
-The [desktop review dot](components.md#desktop-review-attention) is a separate
-indicator on the viewer's controls, not a pin badge.
+The [count](components.md#the-count) on the viewer's controls is a separate
+indicator, not a pin badge.
 
 ## Earlier versions
 
@@ -128,7 +128,6 @@ the agent's".
 | Agent avatar in a comment's chat | 28 px circle in `--purple-fill`, white star 19 |
 | Person avatar | 28 px circle, initial 13/600 white; `--orange`, `--blue-fill` for this browser; "↩" on an unsent reply |
 | Project page | no pins: a row has only the dot, see [components.md](components.md#project-page) |
-| Floating ≡ in comment mode | 12 px `--blue` bubble at the top right; not the review dot |
 
 A peer reply badge counts replies from other non-agent keys, not display
 names. Opening the thread acknowledges the replies already present. A pin tap

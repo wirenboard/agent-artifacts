@@ -393,6 +393,8 @@ def comment_routes(
                 return {"review_closure": closure} | ({"review_notes": notes} if notes is not None else {})
 
         review = await run_in_threadpool(pending_reviews) if versioned_reviews else {"review_closure": None}
+        if await run_in_threadpool(store.archive.holds, "artifact", artifact_id):
+            review["archived"] = True
         response = _updated(_answer({"comments": rows} | review), updated_at)
         response.headers["Cache-Control"] = "no-store"
         return response

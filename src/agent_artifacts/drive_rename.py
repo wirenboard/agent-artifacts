@@ -7,7 +7,7 @@ from collections.abc import Callable
 from dataclasses import astuple, dataclass, replace
 from typing import TYPE_CHECKING
 
-from .drive_layout import _available_name, _key, display_name, project_scope
+from .drive_layout import _available_name, _key, display_name, project_scope, require_settled
 from .drive_storage import _API, DriveAccessError, DriveStorage, _segment
 from .store import Artifact, DriveConflict
 
@@ -139,6 +139,7 @@ class DriveRenames:
                 return None
             if db.execute("SELECT 1 FROM drive_moves WHERE artifact_id=?", (artifact_id,)).fetchone():
                 raise DriveConflict("Drive move is unresolved")
+            require_settled(db, artifact.project)
             active = self._active(db, artifact_id)
             if active is not None:
                 if active.new_title != title:
@@ -237,6 +238,8 @@ class DriveRenames:
                 raise DriveConflict("Drive revision changed during rename")
             return data
 
+        if self.store.drive_layout.root_of_file(operation.artifact_id) != drive.folder_id:
+            raise DriveConflict("the file has moved to another Drive folder")
         with self.store._conn() as db:
             active = self._check(db, operation, owner)
 

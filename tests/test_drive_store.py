@@ -8,6 +8,7 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 
 import pytest
+from test_archive import without_archive
 
 from agent_artifacts.drive_storage import DriveAccessError, DriveRevision, DriveTransientError
 from agent_artifacts.store import (
@@ -151,7 +152,7 @@ def test_drive_failures_preserve_metadata_and_comments(setup, failure):
         put(store, drive, b"new", art.id)
     with pytest.raises(type(failure)):
         read(store, drive, art.id)
-    assert store.purge_expired() == 0
+    assert store.clean_up() == 0
     assert store.get_drive(art.id) == before
     assert store.comments(art.id, owner="alice")[1] == [comment]
 
@@ -177,7 +178,7 @@ def test_drive_files_have_no_lifetime(setup):
     assert art.expires_at is None
     store.set_settings(ttl_seconds=0)
     clock[0] = 10_000_000
-    assert store.purge_expired() == 0
+    assert store.clean_up() == 0
     assert put(store, drive, b"new", art.id).expires_at is None
     assert read(store, drive, art.id)[1] == b"new"
     project = store.add_project("alice", "Project")
@@ -256,6 +257,11 @@ def test_version_backfill_migrates_existing_drive_reference_and_is_stable(setup)
     store, drive, _ = setup
     art = put(store, drive, b"old")
     with store._conn(write=True) as db:
+        without_archive(db)
+        db.execute("DROP TABLE account_places")
+        db.execute("ALTER TABLE projects DROP COLUMN drive_root")
+        db.execute("DROP TABLE drive_project_moves")
+        db.execute("DROP TABLE drive_erasures")
         db.execute("DROP TABLE project_section_order")
         db.execute("ALTER TABLE artifacts DROP COLUMN sort_order")
         db.execute("DROP TABLE account_keys")
@@ -565,7 +571,7 @@ def test_expiry_during_upload_is_not_republished_or_purged(setup):
         try:
             assert drive.entered.wait(5)
             clock[0] = 111
-            assert store.purge_expired() == 0
+            assert store.clean_up() == 0
         finally:
             drive.resume.set()
         assert future.result(timeout=5) is None

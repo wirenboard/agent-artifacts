@@ -51,7 +51,6 @@ const base = process.env.BASE_URL;
       const narrow = width === 320;
       await page.locator(narrow ? '#strip-text' : '#comments-toggle').click();
       if (variant === 'link') {
-        await page.getByRole('button', { name: 'Add comment', exact: true }).click();
         await page.frameLocator('#frame').locator('body *').first().click();
         await page.locator('.sheet textarea').fill('A draft for finish review');
         await page.locator('.send').click();

@@ -18,8 +18,9 @@ TTL = 48 * 3600
 
 @pytest.fixture
 def env(tmp_path, monkeypatch):
-    # The app's own first purge runs in the background and, when late, would take what a test purges.
+    # The app's own jobs run in the background and would take what a test does itself.
     monkeypatch.setattr("agent_artifacts.web._purge_forever", AsyncMock())
+    monkeypatch.setattr("agent_artifacts.web._archive_expired_forever", AsyncMock())
     config = Config(data_dir=tmp_path, public_url="https://art.example.org", max_file_bytes=1000)
     store = Store(tmp_path, max_total_bytes=10**6, ttl_seconds=TTL)
     keys = {name: store.add_agent(name) for name in ("alice", "bob")}
@@ -119,14 +120,14 @@ def test_a_project_file_never_expires_until_taken_out(env):
     plain = upload(client, keys["alice"]).json()
     assert patch(client, keys["alice"], plain["id"], {"project": p}).json()["expires_at"] is None
     later(store, 10 * TTL)
-    assert store.purge_expired() == 0
+    assert store.clean_up() == 0
     store.add_draft(art["id"], "h", author="p", text="hi", anchor=None)
     assert [c.n for c in store.publish(art["id"], "h", author="p", text=None)] == [1]
     for path in ("", "/raw", "/download", "/comments"):
         assert client.get(f"/a/{art['id']}{path}").status_code == 200, path
     # The header names the project instead of an expiry.
     page = client.get(f"/a/{art['id']}").text
-    assert 'id="files-button"' in page and "expires" not in page
+    assert 'id="files-button"' in page and "goes to the archive" not in page
     assert store.agent_info("alice").files == 2
     # Taken out: a new lifetime of the current ttl from then. The clock stands
     # still, so a second boundary cannot fall between the move and the check.
@@ -136,9 +137,9 @@ def test_a_project_file_never_expires_until_taken_out(env):
     out = patch(client, keys["alice"], art["id"], {"project": None}).json()
     assert out["expires_at"] == iso(store.clock() + 3600)
     later(store, 3601)
-    assert store.purge_expired() == 1
-    # An expired file never joins a project.
-    assert patch(client, keys["alice"], art["id"], {"project": p}).status_code == 404
+    # Then it is in the archive, and joins no project from there.
+    assert store.clean_up() == 0 and store.get(art["id"]).archived_at
+    assert patch(client, keys["alice"], art["id"], {"project": p}).json()["error"] == "archived"
 
 
 def test_deleting_a_project_deletes_its_files_and_comments(env):
@@ -174,7 +175,7 @@ def test_a_file_lost_from_disk_is_404_then_purged_with_its_comments(env, caplog)
         assert client.get(f"/a/{art['id']}{path}").status_code == 404, path
     assert "file of alice's 'a.txt' is missing" in caplog.text
     assert store.agent_info("alice").used_bytes == 5
-    assert store.purge_expired() == 1
+    assert store.clean_up() == 1
     assert "removed alice's 'a.txt': its file is missing" in caplog.text
     assert art["id"] not in caplog.text
     assert store.get(art["id"]) is None
@@ -190,7 +191,7 @@ def test_many_files_missing_at_once_or_unreadable_are_kept(env, caplog, monkeypa
     ids = [upload(client, keys["alice"], project=p).json()["id"] for _ in range(store_module.LOST_AT_ONCE + 1)]
     for i in ids:
         (store._db.parent / "files" / i).unlink()
-    assert store.purge_expired() == 0
+    assert store.clean_up() == 0
     assert "files are missing; none removed" in caplog.text
     assert all(store.get(i) for i in ids)
     # A file that cannot be looked at (permissions, I/O) is not lost either.
@@ -215,7 +216,7 @@ def test_a_file_being_uploaded_is_not_purged(env, monkeypatch):
 
     def slow_replace(src, dst):
         nonlocal purge
-        purge = threading.Thread(target=lambda: purged.append(store.purge_expired()))
+        purge = threading.Thread(target=lambda: purged.append(store.clean_up()))
         purge.start()
         purge.join(0.3)
         assert purge.is_alive()  # waiting for the upload's write lock
@@ -412,7 +413,7 @@ def test_the_project_page_of_a_missing_or_deleted_project_is_404(env):
     client.delete(f"/api/v1/projects/{p}", headers=auth(keys["alice"]))
     for path in (f"/p/{p}", f"/p/{'x' * 22}"):
         r = client.get(path)
-        assert r.status_code == 404 and "expired or never existed" in r.text, path
+        assert r.status_code == 404 and "deleted or never existed" in r.text, path
         r = client.get(f"{path}/summary")
         assert (r.status_code, r.json()["error"]) == (404, "not_found")
 
@@ -551,7 +552,7 @@ def test_a_project_files_header_lists_the_project(env):
     # The second line: the project's title as the list's button, no expiry.
     assert 'aria-controls="files-drop"' in header and 'aria-expanded="false"' in header
     assert ">Landing &lt;b&gt;</span>" in header and "<b>" not in page and "<i>" not in page
-    assert "expires" not in header and "kept until deleted" not in header
+    assert "goes to the archive" not in header and "kept until deleted" not in header
     drop = page[page.index('id="files-drop"') : page.index('<div class="stage')]
     order = [
         drop.index(x)
@@ -580,7 +581,7 @@ def test_a_file_outside_a_project_has_no_list(env):
     page = client.get(f"/a/{art}").text
     assert "files-button" not in page and "files-drop" not in page
     assert 'data-act="files"' not in page and "project.js" not in page
-    assert "expires " in page
+    assert "goes to the archive <time" in page
 
 
 def _menu(page):
@@ -589,7 +590,7 @@ def _menu(page):
     return [(act, when or "all") for act, when in re.findall(r'data-act="([\w-]+)"(?: data-when="(\w+)")?', fan)]
 
 
-def test_the_viewer_menu_lists_panel_mode_and_fullscreen_separately(tmp_path):
+def test_the_viewer_menu_lists_comments_and_full_screen_first(tmp_path):
     config = Config(data_dir=tmp_path, public_url="https://art.example.org", raw_url="https://raw.example.net")
     store = Store(tmp_path, max_total_bytes=10**6, ttl_seconds=TTL)
     key = store.add_agent("alice")
@@ -602,7 +603,7 @@ def test_the_viewer_menu_lists_panel_mode_and_fullscreen_separately(tmp_path):
             "inside": client.get(f"/a/{inside}").text,
             "project": client.get(f"/p/{p}").text,
         }
-    head = [("comments", "all"), ("comment", "all"), ("enter", "normal"), ("exit", "full")]
+    head = [("comments", "all"), ("enter", "normal"), ("exit", "full")]
     tail = [("separate", "all"), ("share", "all"), ("settings", "all")]
     assert _menu(pages["plain"]) == [*head, *tail]
     assert _menu(pages["inside"]) == [*head, ("files", "all"), *tail]

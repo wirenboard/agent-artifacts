@@ -311,7 +311,7 @@ def recover(client, key):
         for row in rows:
             if not isinstance(row, dict) or type(n := row.get("n")) is not int or n < 1:
                 raise ValueError("invalid comment number")
-            if row.get("agent") == "working" and row.get("resolved") is not True:
+            if row.get("agent") == "working" and row.get("resolved") is not True and not cli._is_archived(data):
                 working.append({"n": n})
         if working:
             files.append({"id": file_id, "comments": working})

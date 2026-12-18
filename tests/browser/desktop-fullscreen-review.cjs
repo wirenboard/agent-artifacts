@@ -14,49 +14,50 @@ async function spot(p,x=20) { await p.frameLocator('main iframe').locator('#prev
 async function makePage(browser,id=process.env.ARTIFACT_ID) {
  const p=await browser.newPage({viewport:{width:1366,height:800}});
  await p.addInitScript(()=>{if(window===window.top){localStorage.setItem('agent-artifacts:author-key','aaaaaaaaaaaaaaaaaaaaaa');localStorage.setItem('agent-artifacts:name','Alex');}});
+ // Full screen by the page alone: a window in the browser's own cannot be resized.
+ await p.addInitScript(()=>{Element.prototype.requestFullscreen=Element.prototype.webkitRequestFullscreen=undefined;});
  await p.goto(`${base}/a/${id}`); return p;
 }
 async function list(p) { await p.locator('#comments-toggle').click(); await p.getByText('Can we show the timezone?',{exact:true}).waitFor(); }
 const placing = p => p.locator('body').evaluate(el=>el.classList.contains('commenting'));
-const start = p => p.getByRole('button',{name:'Add comment',exact:true}).click();
 (async()=>{
  const browser=await chromium.launch({executablePath:process.env.CHROME,args:['--no-sandbox']});
  try {
-  // Each dirty editor survives mode off, exit (or resize), then selecting the pin.
+  // Each dirty editor survives closing, exit (or resize), then selecting the pin.
   for(const kind of ['compose','reply','edit']) for(const transition of ['exit','resize']) {
    console.log(`retention ${kind} ${transition}`);
    const p=await makePage(browser); await list(p);
    let field;
-   if(kind==='compose') { await start(p); await spot(p); field=p.getByRole('textbox',{name:'Comment',exact:true}); }
+   if(kind==='compose') { await spot(p); field=p.getByRole('textbox',{name:'Comment',exact:true}); }
    if(kind==='reply') { await p.getByText('Can we show the timezone?',{exact:true}).click(); field=p.getByRole('textbox',{name:'Reply to the agent'}); }
    if(kind==='edit') { await p.getByText('Keep the full timestamp in CSV.',{exact:false}).first().click(); await p.getByRole('button',{name:'Edit',exact:true}).click(); field=p.locator('#comments textarea:visible'); }
    const text=`Retained ${kind} ${transition}`; await field.fill(text); const handle=await field.elementHandle(); await full(p);
    assert(!(await p.locator('#comments').isVisible())); await p.keyboard.press('Escape'); assert.equal(await handle.inputValue(),text);
    if(transition==='exit') await menu(p,'exit');
-   else { await p.setViewportSize({width:899,height:800}); await p.setViewportSize({width:1366,height:800}); }
+   else { await p.setViewportSize({width:899,height:800}); await p.waitForTimeout(150); await p.setViewportSize({width:1366,height:800}); await p.waitForTimeout(150); }
+   if(transition==='exit') await p.locator('#comments-toggle').click(); else await menu(p,'comments');
    await p.waitForTimeout(500); await pin(p);
    assert.equal(await field.inputValue(),text); assert(await field.isVisible());
    if(kind==='compose') { await pin(p); assert.equal(await field.inputValue(),text); }
-   assert(!(await placing(p))); await p.close();
+   assert.equal(await placing(p),kind==='compose'); await p.close();
   }
   // Escape never discards typed text; explicit Discard keeps Undo.
   // Restored anchored compose keeps its anchor and remains protected against replacement.
   {
-   const p=await makePage(browser); await list(p); await full(p); await menu(p,'comment');
+   const p=await makePage(browser); await list(p); await full(p); await menu(p,'comments');
    await p.frameLocator('main iframe').getByText('Share the result',{exact:true}).click();
    const field=p.getByRole('textbox',{name:'Comment',exact:true}); await field.fill('Undo anchored compose'); const handle=await field.elementHandle();
    await p.keyboard.press('Escape'); assert.equal(await handle.inputValue(),'Undo anchored compose');
-   assert(!(await placing(p))); await p.getByRole('button',{name:'Discard',exact:true}).click();
+   assert(!(await placing(p))); await menu(p,'comments'); await p.getByRole('button',{name:'Discard',exact:true}).click();
    const undo=p.getByRole('button',{name:'Undo',exact:true}); assert(await undo.isVisible());
-   await menu(p,'comments'); assert(await undo.isVisible()); await undo.click();
+   await menu(p,'comments'); assert(await undo.isVisible()); await menu(p,'comments'); assert(await undo.isVisible()); await undo.click();
    assert.equal(await field.inputValue(),'Undo anchored compose');
-   assert(!(await placing(p)));
    let submitted; await p.route('**/drafts',async route=>{if(route.request().method()!=='POST') return route.continue(); submitted=route.request().postDataJSON(); await route.fulfill({status:500,body:'{}'});});
    await p.getByRole('button',{name:'Add',exact:true}).click(); await p.waitForTimeout(100);
    assert.equal(submitted.text,'Undo anchored compose'); assert.equal(submitted.anchor.type,'element'); assert.equal(submitted.anchor.text,'Share the result'); await p.close();
   }
   {
-   const p=await makePage(browser); await list(p); await full(p); await menu(p,'comment');
+   const p=await makePage(browser); await list(p); await full(p); await menu(p,'comments');
    await spot(p); const field=p.getByRole('textbox',{name:'Comment',exact:true});
    await field.fill('Old retained text'); await p.getByRole('button',{name:'Discard',exact:true}).click();
    await spot(p,60); await field.fill('Newer text');
@@ -66,10 +67,10 @@ const start = p => p.getByRole('button',{name:'Add comment',exact:true}).click()
   // Empty pinless content takes the general comment, kept after closing the panel.
   {
    const p=await makePage(browser,process.env.EMPTY_ID); assert(!(await p.locator('#comments').isVisible()));
-   await full(p); assert(!(await p.locator('#comments').isVisible())); await menu(p,'comment'); assert(await p.locator('#comments').isVisible());
-   assert(!(await placing(p))); const field=p.getByRole('textbox',{name:'General comment, optional',exact:true});
-   await field.fill('Retained pinless comment'); await menu(p,'comment'); assert(await p.locator('#comments').isVisible());
-   await menu(p,'exit'); assert(!(await p.locator('#comments').isVisible()));
+   await full(p); assert(!(await p.locator('#comments').isVisible())); await menu(p,'comments'); assert(await p.locator('#comments').isVisible());
+   assert(!(await placing(p))); await p.getByRole('button',{name:'General comment…',exact:true}).click(); const field=p.getByRole('textbox',{name:'General comment, optional',exact:true});
+   await field.fill('Retained pinless comment'); await menu(p,'comments'); assert(!(await p.locator('#comments').isVisible()));
+   await menu(p,'comments'); assert(await field.isVisible()); await menu(p,'exit'); assert(!(await p.locator('#comments').isVisible()));
    await p.locator('#comments-toggle').click(); assert.equal(await field.inputValue(),'Retained pinless comment');
    await p.locator('#comments-toggle').click(); await p.setViewportSize({width:899,height:800}); await p.locator('#sheet-strip').click();
    assert(await field.isVisible()); assert.equal(await field.inputValue(),'Retained pinless comment'); await p.close();
@@ -77,7 +78,7 @@ const start = p => p.getByRole('button',{name:'Add comment',exact:true}).click()
   // Only Show's fetch is changed; clean kind change navigates, dirty changes stay.
   for(const kind of ['compose','reply','edit','clean']) {
    console.log(`kind-change Show ${kind}`); const p=await makePage(browser); await list(p);
-   if(kind==='compose') {await start(p); await spot(p); await p.getByRole('textbox',{name:'Comment',exact:true}).fill('Unsaved compose');}
+   if(kind==='compose') {await spot(p); await p.getByRole('textbox',{name:'Comment',exact:true}).fill('Unsaved compose');}
    if(kind==='reply') {await p.getByText('Can we show the timezone?',{exact:true}).click(); await p.getByRole('textbox',{name:'Reply to the agent'}).fill('Unsaved reply');}
    if(kind==='edit') {await p.getByText('Keep the full timestamp in CSV.',{exact:false}).first().click(); await p.getByRole('button',{name:'Edit',exact:true}).click(); await p.locator('#comments textarea:visible').fill('Unsaved edit');}
    await full(p);
@@ -97,17 +98,17 @@ const start = p => p.getByRole('button',{name:'Add comment',exact:true}).click()
   }
   // A pinless archive has no replaceable content; its Show guard also keeps work.
   {
-   const p=await makePage(browser,process.env.EMPTY_ID); await full(p); await menu(p,'comment');
+   const p=await makePage(browser,process.env.EMPTY_ID); await full(p); await menu(p,'comments'); await p.getByRole('button',{name:'General comment…',exact:true}).click();
    const field=p.getByRole('textbox',{name:'General comment, optional',exact:true}); await field.fill('Archive work');
-   await menu(p,'comment'); await p.locator('.banner').evaluate(el=>{el.hidden=false;});
+   await menu(p,'comments'); await p.locator('.banner').evaluate(el=>{el.hidden=false;});
    await p.getByRole('button',{name:'Show',exact:true}).click();
    await p.getByText('Save or discard your changes before showing the new file').waitFor();
-   await menu(p,'comment'); assert.equal(await field.inputValue(),'Archive work'); await p.close();
+   await menu(p,'comments'); assert.equal(await field.inputValue(),'Archive work'); await p.close();
   }
   // A long desktop composer fits the short viewport and scrolls internally.
   {
    const p=await makePage(browser); await p.setViewportSize({width:1000,height:400});
-   await p.locator('#comments-toggle').click(); await start(p); await spot(p);
+   await p.locator('#comments-toggle').click(); await spot(p);
    const field=p.getByRole('textbox',{name:'Comment',exact:true});
    await field.fill(Array.from({length:40},(_,i)=>`Line ${i+1}`).join('\n'));
    const metrics=await field.evaluate(e=>({scroll:e.scrollHeight,client:e.clientHeight,bottom:e.getBoundingClientRect().bottom,resize:getComputedStyle(e).resize}));
