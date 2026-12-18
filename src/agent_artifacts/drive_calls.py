@@ -25,6 +25,8 @@ class Calls:
         self.count = 0
         self.seconds = 0.0
         self.waited = 0.0
+        self.queue = 0.0
+        self.refused = False
         self.problem = False
         self._active = 0
         self._since = 0.0
@@ -48,6 +50,12 @@ class Calls:
             self._active -= 1
             if not self._active:
                 self.waited += now - self._since
+
+    def queued(self, seconds: float, *, refused: bool) -> None:
+        with self._lock:
+            self.queue += seconds
+            self.refused = self.refused or refused
+            self.problem = self.problem or refused or seconds > SLOW_SECONDS
 
     def server_timing(self) -> str:
         return f"drive;dur={round(self.waited * 1000)}"
