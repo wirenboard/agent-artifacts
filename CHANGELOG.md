@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+## [0.13.4] - 2026-12-18
+
+- No change in how the service works. The server gains an asynchronous Google
+  Drive client that nothing calls yet: one shared HTTP/2 connection pool
+  without cookies or redirects, kept access keys and one repeat of a read Google
+  fails for a passing reason. `httpx2` with HTTP/2 joins the runtime
+  dependencies; `AA_GOOGLE_HTTP2=0` will turn HTTP/2 off once the client is in
+  use.
+
 ## [0.13.3] - 2026-12-18
 
 - The server log shows each Google call that fails or takes longer than a
