@@ -39,7 +39,7 @@ from starlette.responses import (
 from starlette.routing import Mount, Route, request_response
 from starlette.staticfiles import StaticFiles
 
-from . import kinds, pages
+from . import drive_calls, kinds, pages
 from .account_pages import AccountPages
 from .admin import admin_routes
 from .agent_oauth import AgentOAuth
@@ -1111,7 +1111,7 @@ def create_app(
                 with suppress(asyncio.CancelledError):
                     await task
 
-    middleware = [Middleware(_CommonHeaders)]
+    middleware = [Middleware(_CommonHeaders), Middleware(_DriveTiming, secret=store.accounts.log_secret())]
     main_auth = None
     if config.workspace is not None:
         auth_store = WorkspaceAuthStore(config.data_dir / "workspace-auth.sqlite", config.workspace)
@@ -1452,6 +1452,37 @@ class _CommonHeaders:
             await send(message)
 
         await self.app(scope, receive, send_with_headers if scope["type"] == "http" else send)
+
+
+class _DriveTiming:
+    """Server-Timing and a summary log line for requests that called Google; polls log only problems."""
+
+    def __init__(self, app, secret: bytes) -> None:  # noqa: ANN001
+        self.app, self.secret = app, secret
+
+    async def __call__(self, scope, receive, send) -> None:  # noqa: ANN001
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        calls = drive_calls.Calls(self.secret)
+        status = None
+
+        async def send_timed(message) -> None:  # noqa: ANN001
+            nonlocal status
+            if message["type"] == "http.response.start":
+                status = message["status"]
+                if calls.count:
+                    MutableHeaders(scope=message).append("Server-Timing", calls.server_timing())
+            await send(message)
+
+        token = drive_calls.current.set(calls)
+        try:
+            await self.app(scope, receive, send_timed)
+        finally:
+            drive_calls.current.reset(token)
+            if calls.count and (calls.problem or not _REVIEW_PATH.fullmatch(scope["path"])):
+                route = scope.get("route")
+                calls.summary(getattr(route, "path", "-"), status)
 
 
 async def _finish_reviews_forever(store: Store) -> None:

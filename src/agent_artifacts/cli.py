@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import logging
 import re
 import sqlite3
 import sys
@@ -48,6 +49,12 @@ def main(argv: list[str] | None = None) -> int:
         spool = config.data_dir / "tmp"
         spool.mkdir(parents=True, exist_ok=True)
         tempfile.tempdir = str(spool.resolve())
+
+        # The root logger has no handler under uvicorn, so INFO summaries would be dropped.
+        calls_log = logging.getLogger("agent_artifacts.drive_calls")
+        calls_log.setLevel(logging.INFO)
+        if not calls_log.handlers:
+            calls_log.addHandler(logging.StreamHandler())
 
         # No access log: the link in each request line is the access to the file.
         uvicorn.run(create_app(config), host=args.host, port=args.port, access_log=False)

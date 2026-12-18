@@ -587,6 +587,10 @@ class Accounts:
     def _salt(self, db: sqlite3.Connection) -> bytes:
         return db.execute("SELECT salt FROM account_pair_salt WHERE id = 1").fetchone()[0]
 
+    def log_secret(self) -> bytes:
+        with self._conn() as db:
+            return self._salt(db)
+
     def offer_pairing(self, session: str) -> str | None:
         with self._conn(write=True) as db:
             source = self._device(db, session)
