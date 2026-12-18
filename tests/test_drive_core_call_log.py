@@ -1,31 +1,24 @@
 """Google call log and the time a request waited for Google, on the asynchronous Drive core."""
 
 import logging
-import time
 
 import httpx2
 import pytest
-from conftest import FILE, FOLDER, REVISION, ROOT, with_drive
+from drive_core_fakes import FILE, FOLDER, KEPT, REVISION, ROOT, deadline, frame_read, with_drive
 
 from agent_artifacts import drive_calls
-from agent_artifacts.drive_storage import DriveCapacityError, DriveRevision, DriveTransientError
+from agent_artifacts.drive_storage import DriveCapacityError, DriveTransientError
 
 LOGGER = "agent_artifacts.drive_calls"
-KEPT = DriveRevision(FILE, REVISION)
 
 
 async def page_check(drive, who="author"):
     """What an artifact page asks Google: the key, then the root, the file, its folder and the revision."""
-    async with drive.open(who, deadline=time.monotonic() + 10) as calls:
+    async with drive.open(who, deadline=deadline()) as calls:
         await calls.metadata(ROOT, kind="root")
         await calls.metadata(FILE)
         await calls.metadata(FOLDER, kind="folder")
         await calls.revision(KEPT)
-
-
-async def frame_read(drive, who="author"):
-    async with drive.open(who, deadline=time.monotonic() + 10) as calls, calls.media(KEPT) as chunks:
-        return b"".join([chunk async for chunk in chunks])
 
 
 def counted(scenario):
@@ -51,10 +44,10 @@ def call_lines(caplog):
 
 
 @pytest.mark.parametrize(("delay", "logged"), [(0.99, False), (1.0, False), (1.01, True)])
-def test_a_call_longer_than_one_second_is_logged(google, grants, caplog, delay, logged):
-    google.delay = delay
+def test_a_call_longer_than_one_second_is_logged(async_google, async_grants, caplog, delay, logged):
+    async_google.delay = delay
     with caplog.at_level(logging.INFO, logger=LOGGER):
-        with_drive(google, grants, page_check)
+        with_drive(async_google, async_grants, page_check)
     lines = call_lines(caplog)
     assert bool(lines) is logged
     if logged:
@@ -67,31 +60,31 @@ def test_a_call_longer_than_one_second_is_logged(google, grants, caplog, delay, 
     ("kind", "status"),
     [("token", 503), ("root", 500), ("file", 500), ("folder", 500), ("revision", 500), ("media", 500)],
 )
-def test_a_failed_call_is_logged_with_its_kind_status_and_reason(google, grants, caplog, kind, status):
+def test_a_failed_call_is_logged_with_its_kind_status_and_reason(async_google, async_grants, caplog, kind, status):
     for _ in range(2):
-        google.fail(status, kind)
+        async_google.fail(status, kind)
     with caplog.at_level(logging.INFO, logger=LOGGER), pytest.raises(DriveTransientError):
-        with_drive(google, grants, frame_read if kind == "media" else page_check)
+        with_drive(async_google, async_grants, frame_read if kind == "media" else page_check)
     lines = call_lines(caplog)
     retries = ["no"] if kind == "token" else ["no", "yes"]  # the token exchange is never repeated
     assert [line.split(" retry=")[1].split()[0] for line in lines] == retries
     assert all(line.startswith(f"drive call kind={kind} ms=0 status={status} reason=- ") for line in lines)
 
 
-def test_a_refusal_is_logged_with_the_reason_google_gave(google, grants, caplog):
+def test_a_refusal_is_logged_with_the_reason_google_gave(async_google, async_grants, caplog):
     limited = httpx2.Response(403, json={"error": {"errors": [{"reason": "rateLimitExceeded"}]}})
-    google.fail(limited, "file")
-    google.fail(limited, "file")
+    async_google.fail(limited, "file")
+    async_google.fail(limited, "file")
     with caplog.at_level(logging.INFO, logger=LOGGER), pytest.raises(DriveCapacityError):
-        with_drive(google, grants, page_check)
+        with_drive(async_google, async_grants, page_check)
     assert call_lines(caplog)[0].startswith("drive call kind=file ms=0 status=403 reason=rateLimitExceeded retry=no ")
 
 
-def test_the_log_carries_no_identifiers_only_short_tags(google, grants, caplog):
+def test_the_log_carries_no_identifiers_only_short_tags(async_google, async_grants, caplog):
     calls, run = counted(page_check)
-    google.delay = 2.0
+    async_google.delay = 2.0
     with caplog.at_level(logging.INFO, logger=LOGGER):
-        with_drive(google, grants, run)
+        with_drive(async_google, async_grants, run)
         calls.summary("/a/{id:artifact_id}", 200)
     text = "\n".join(drive_lines(caplog))
     assert call_lines(caplog) and "drive request " in text
@@ -103,20 +96,20 @@ def test_the_log_carries_no_identifiers_only_short_tags(google, grants, caplog):
     assert len(accounts) == 1 and len(next(iter(accounts))) == 10
 
 
-def test_a_page_check_ends_with_one_summary_line(google, grants, caplog):
+def test_a_page_check_ends_with_one_summary_line(async_google, async_grants, caplog):
     calls, run = counted(page_check)
-    google.delay = 0.25
+    async_google.delay = 0.25
     with caplog.at_level(logging.INFO, logger=LOGGER):
-        with_drive(google, grants, run)
+        with_drive(async_google, async_grants, run)
         calls.summary("/a/{id:artifact_id}", 200)
     assert drive_lines(caplog) == ["drive request route=/a/{id:artifact_id} status=200 calls=5 ms=1250 sum_ms=1250"]
     assert calls.server_timing() == "drive;dur=1250"
 
 
-def test_quick_successful_calls_write_nothing(google, grants, caplog):
+def test_quick_successful_calls_write_nothing(async_google, async_grants, caplog):
     calls, run = counted(page_check)
     with caplog.at_level(logging.INFO, logger=LOGGER):
-        with_drive(google, grants, run)
+        with_drive(async_google, async_grants, run)
     assert drive_lines(caplog) == [] and calls.count == 5 and not calls.problem
 
 

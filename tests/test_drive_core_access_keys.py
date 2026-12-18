@@ -4,17 +4,13 @@ import asyncio
 import time
 
 import pytest
-from conftest import FILE, ROOT, refresh_of, with_drive
+from drive_core_fakes import FILE, ROOT, deadline, refresh_of, with_drive
 
 import agent_artifacts.drive_core as drive_core
 from agent_artifacts.drive_core import AccessKeys, _RenewingBearer, google_client
 from agent_artifacts.drive_storage import DriveTransientError
 
 LIFETIME = 3600
-
-
-def deadline(seconds=5.0):
-    return time.monotonic() + seconds
 
 
 @pytest.fixture
@@ -36,64 +32,64 @@ async def write_check(drive, who="author"):
         await calls.metadata(ROOT, kind="root")
 
 
-def refreshes(google, grants, *scenarios, who="author"):
+def refreshes(async_google, async_grants, *scenarios, who="author"):
     """Refreshes of ``who`` after each scenario, all run on one service."""
     counts = []
 
     async def run(drive):
         for scenario in scenarios:
-            before = google.refreshes.count(who)
+            before = async_google.refreshes.count(who)
             await scenario(drive)
-            counts.append(google.refreshes.count(who) - before)
+            counts.append(async_google.refreshes.count(who) - before)
 
-    with_drive(google, grants, run)
+    with_drive(async_google, async_grants, run)
     return counts
 
 
-def test_a_second_read_of_the_same_account_reuses_the_key(google, grants, now):
-    assert refreshes(google, grants, read, read, read) == [1, 0, 0]
+def test_a_second_read_of_the_same_account_reuses_the_key(async_google, async_grants, now):
+    assert refreshes(async_google, async_grants, read, read, read) == [1, 0, 0]
 
 
 @pytest.mark.parametrize(("left", "refreshed"), [(120, 0), (60, 1)])
-def test_a_key_is_renewed_a_minute_before_it_expires(google, grants, now, left, refreshed):
+def test_a_key_is_renewed_a_minute_before_it_expires(async_google, async_grants, now, left, refreshed):
     async def later(drive):
         now[0] += LIFETIME - left
         await read(drive)
 
-    assert refreshes(google, grants, read, later) == [1, refreshed]
+    assert refreshes(async_google, async_grants, read, later) == [1, refreshed]
 
 
-def test_another_account_never_gets_the_first_accounts_key(google, grants, now):
-    assert refreshes(google, grants, read, lambda drive: read(drive, "viewer"), who="viewer") == [0, 1]
-    assert [who for who, *_ in google.operations[-2:]] == ["viewer", "viewer"]
+def test_another_account_never_gets_the_first_accounts_key(async_google, async_grants, now):
+    assert refreshes(async_google, async_grants, read, lambda drive: read(drive, "viewer"), who="viewer") == [0, 1]
+    assert [who for who, *_ in async_google.operations[-2:]] == ["viewer", "viewer"]
 
 
-def test_a_new_grant_of_the_same_account_gets_a_new_key(google, grants, now):
+def test_a_new_grant_of_the_same_account_gets_a_new_key(async_google, async_grants, now):
     async def regranted(drive):
-        await asyncio.to_thread(grants.put, "author", refresh_of("author") + "-again")
+        await asyncio.to_thread(async_grants.put, "author", refresh_of("author") + "-again")
         await read(drive)
 
-    assert refreshes(google, grants, read, regranted) == [1, 1]
+    assert refreshes(async_google, async_grants, read, regranted) == [1, 1]
 
 
-def test_a_key_google_refuses_is_replaced_once_and_the_read_repeated(google, grants, now):
+def test_a_key_google_refuses_is_replaced_once_and_the_read_repeated(async_google, async_grants, now):
     async def refused(drive):
-        google.refuse("author")
+        async_google.refuse("author")
         await read(drive)
 
-    assert refreshes(google, grants, read, refused) == [1, 1]
+    assert refreshes(async_google, async_grants, read, refused) == [1, 1]
 
 
-def test_writes_take_a_new_key_for_every_operation(google, grants, now):
-    assert refreshes(google, grants, read, write_check, write_check) == [1, 1, 1]
+def test_writes_take_a_new_key_for_every_operation(async_google, async_grants, now):
+    assert refreshes(async_google, async_grants, read, write_check, write_check) == [1, 1, 1]
 
 
-def test_signing_out_drops_the_accounts_key(google, grants, now):
+def test_signing_out_drops_the_accounts_key(async_google, async_grants, now):
     async def signed_out(drive):
         drive.forget("author")
         await read(drive)
 
-    assert refreshes(google, grants, read, signed_out) == [1, 1]
+    assert refreshes(async_google, async_grants, read, signed_out) == [1, 1]
 
 
 def test_concurrent_reads_of_one_account_share_one_refresh():
@@ -220,11 +216,11 @@ def test_a_key_fetched_while_its_account_signs_out_is_not_kept():
     asyncio.run(main())
 
 
-def renewing(google, renew):
+def renewing(async_google, renew):
     """Send two GETs and a POST through a bearer that Google always refuses."""
 
     async def main():
-        async with google_client({}, transport=google.transport) as client:
+        async with google_client({}, transport=async_google.transport) as client:
             bearer = _RenewingBearer("old", renew)
             post = await bearer.send(client, "POST", "https://www.googleapis.com/drive/v3/files")
             statuses = [post.status_code]
@@ -239,38 +235,38 @@ def renewing(google, renew):
             return statuses
 
     statuses = asyncio.run(main())
-    sent = [(r.method, r.headers["Authorization"].removeprefix("Bearer ")) for r in google.requests]
+    sent = [(r.method, r.headers["Authorization"].removeprefix("Bearer ")) for r in async_google.requests]
     return statuses, sent
 
 
-def test_a_failed_replacement_of_a_refused_key_fails_every_read_of_the_check(google):
+def test_a_failed_replacement_of_a_refused_key_fails_every_read_of_the_check(async_google):
     renewals = []
 
     async def renew(access):
         renewals.append(access)
         raise DriveTransientError("Google authorization is temporarily unavailable")
 
-    statuses, sent = renewing(google, renew)
+    statuses, sent = renewing(async_google, renew)
     assert statuses == [401, "failed", "failed", "failed"] and renewals == ["old"]
     assert sent == [("POST", "old"), ("GET", "old"), ("GET", "old"), ("GET", "old")]
 
 
-def test_a_new_key_is_taken_only_once_and_only_for_reads(google):
+def test_a_new_key_is_taken_only_once_and_only_for_reads(async_google):
     renewals = []
 
     async def renew(access):
         renewals.append(access)
         return "new"
 
-    statuses, sent = renewing(google, renew)
+    statuses, sent = renewing(async_google, renew)
     assert statuses == [401, 401, 401, 401] and renewals == ["old"]
     assert sent == [("POST", "old"), ("GET", "old"), ("GET", "new"), ("GET", "new"), ("GET", "new")]
 
 
-def test_parallel_reads_refused_together_take_one_new_key(google):
+def test_parallel_reads_refused_together_take_one_new_key(async_google):
     renewals = []
-    google.keys["refused-key"] = "author"
-    google.refused.add("refused-key")
+    async_google.keys["refused-key"] = "author"
+    async_google.refused.add("refused-key")
 
     async def renew(access):
         renewals.append(access)
@@ -278,8 +274,8 @@ def test_parallel_reads_refused_together_take_one_new_key(google):
         return "fresh-key"
 
     async def parallel():
-        google.keys["fresh-key"] = "author"
-        async with google_client({}, transport=google.transport) as client:
+        async_google.keys["fresh-key"] = "author"
+        async with google_client({}, transport=async_google.transport) as client:
             bearer = _RenewingBearer("refused-key", renew)
             url = f"https://www.googleapis.com/drive/v3/files/{ROOT}"
             responses = await asyncio.gather(*(bearer.send(client, "GET", url) for _ in range(3)))

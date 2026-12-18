@@ -6,34 +6,33 @@ import time
 import anyio
 import httpx2
 import pytest
-from conftest import FILE, REVISION, ROOT
+from drive_core_fakes import FILE, KEPT, ROOT
 
 from agent_artifacts.drive_core import DriveRequests, _Bearer, google_client
 from agent_artifacts.drive_storage import (
     DriveAccessError,
     DriveCapacityError,
     DriveProtocolError,
-    DriveRevision,
     DriveTransientError,
 )
 
 KEY = "synthetic-access-value-fixed"
 
 
-def run(google, scenario, seconds=10.0):
+def run(async_google, scenario, seconds=10.0):
     """A read with ``seconds`` left, or a write's request when ``seconds`` is None."""
-    google.keys[KEY] = "author"
+    async_google.keys[KEY] = "author"
     deadline = None if seconds is None else time.monotonic() + seconds
 
     async def main():
-        async with google_client({}, transport=google.transport) as client:
+        async with google_client({}, transport=async_google.transport) as client:
             bearer = _Bearer(KEY)
             return await scenario(DriveRequests(client, bearer, account="author", max_bytes=1000, deadline=deadline))
 
     return anyio.run(main)
 
 
-async def root_read(calls):
+async def root_metadata(calls):
     return await calls.metadata(ROOT, kind="root")
 
 
@@ -68,11 +67,11 @@ def too_many(retry_after=None):
     ],
     ids=["timeout", "reset", "dropped", "503", "500", "429", "rateLimit", "userRateLimit", "rateLimitSecond"],
 )
-def test_a_read_failing_once_for_a_passing_reason_succeeds(google, failure, caplog):
-    google.fail(failure)
+def test_a_read_failing_once_for_a_passing_reason_succeeds(async_google, failure, caplog):
+    async_google.fail(failure)
     with caplog.at_level(logging.INFO, logger="agent_artifacts.drive_calls"):
-        assert run(google, root_read)["id"] == ROOT
-    assert len(google.requests) == 2
+        assert run(async_google, root_metadata)["id"] == ROOT
+    assert len(async_google.requests) == 2
     reason = "timeout" if isinstance(failure, httpx2.TimeoutException) else "connection"
     if isinstance(failure, Exception):
         assert f" reason={reason} retry=no " in caplog.records[0].getMessage()
@@ -84,23 +83,23 @@ def test_a_read_failing_once_for_a_passing_reason_succeeds(google, failure, capl
     ("first", "second", "error"),
     [(503, 503, DriveTransientError), (too_many(), 503, DriveTransientError), (503, too_many(), DriveCapacityError)],
 )
-def test_two_failures_in_a_row_end_the_read_without_a_third_attempt(google, first, second, error):
-    google.fail(first)
-    google.fail(second)
+def test_two_failures_in_a_row_end_the_read_without_a_third_attempt(async_google, first, second, error):
+    async_google.fail(first)
+    async_google.fail(second)
     with pytest.raises(error):
-        run(google, root_read)
-    assert len(google.requests) == 2
+        run(async_google, root_metadata)
+    assert len(async_google.requests) == 2
 
 
 @pytest.mark.parametrize(
     ("status", "error"),
     [(401, DriveAccessError), (403, DriveAccessError), (404, DriveAccessError), (400, DriveProtocolError)],
 )
-def test_a_refusal_is_not_repeated(google, status, error):
-    google.fail(status)
+def test_a_refusal_is_not_repeated(async_google, status, error):
+    async_google.fail(status)
     with pytest.raises(error) as raised:
-        run(google, root_read)
-    assert len(google.requests) == 1
+        run(async_google, root_metadata)
+    assert len(async_google.requests) == 1
     if error is DriveAccessError:
         assert raised.value.status == status
 
@@ -109,36 +108,36 @@ def test_a_refusal_is_not_repeated(google, status, error):
     ("reason", "error"),
     [("insufficientFilePermissions", DriveAccessError), ("dailyLimitExceeded", DriveCapacityError)],
 )
-def test_a_403_other_than_a_rate_limit_is_not_repeated(google, reason, error):
-    google.fail(limited(reason))
+def test_a_403_other_than_a_rate_limit_is_not_repeated(async_google, reason, error):
+    async_google.fail(limited(reason))
     with pytest.raises(error):
-        run(google, root_read)
-    assert len(google.requests) == 1
+        run(async_google, root_metadata)
+    assert len(async_google.requests) == 1
 
 
-def test_a_507_is_not_repeated(google):
-    google.fail(507)
+def test_a_507_is_not_repeated(async_google):
+    async_google.fail(507)
     with pytest.raises(DriveCapacityError):
-        run(google, root_read)
-    assert len(google.requests) == 1
+        run(async_google, root_metadata)
+    assert len(async_google.requests) == 1
 
 
 @pytest.mark.parametrize(("retry_after", "budget", "attempts"), [("1", 3.0, 2), ("3", 3.0, 1), ("30", 3.0, 1)])
-def test_a_limit_waits_for_retry_after_only_within_the_budget(google, retry_after, budget, attempts):
-    google.fail(too_many(retry_after))
+def test_a_limit_waits_for_retry_after_only_within_the_budget(async_google, retry_after, budget, attempts):
+    async_google.fail(too_many(retry_after))
     started = time.monotonic()
     if attempts == 2:
-        run(google, root_read, budget)
+        run(async_google, root_metadata, budget)
         assert time.monotonic() - started >= 1
     else:
         with pytest.raises(DriveCapacityError):
-            run(google, root_read, budget)
+            run(async_google, root_metadata, budget)
         assert time.monotonic() - started < 0.5
-    assert len(google.requests) == attempts
+    assert len(async_google.requests) == attempts
 
 
 @pytest.mark.parametrize(("failure", "attempts"), [(too_many("2"), 2), (too_many("3"), 1), (503, 2)])
-def test_a_read_without_a_deadline_waits_at_most_two_seconds_to_repeat(google, failure, attempts, monkeypatch):
+def test_a_read_without_a_deadline_waits_at_most_two_seconds_to_repeat(async_google, failure, attempts, monkeypatch):
     pauses = []
 
     async def pause(seconds):
@@ -146,64 +145,64 @@ def test_a_read_without_a_deadline_waits_at_most_two_seconds_to_repeat(google, f
             pauses.append(seconds)
 
     monkeypatch.setattr(anyio, "sleep", pause)
-    google.fail(failure)
+    async_google.fail(failure)
     if attempts == 2:
-        run(google, root_read, None)
+        run(async_google, root_metadata, None)
     else:
         with pytest.raises(DriveCapacityError):
-            run(google, root_read, None)
-    assert len(google.requests) == attempts
+            run(async_google, root_metadata, None)
+    assert len(async_google.requests) == attempts
     assert pauses == ([2.0] if failure != 503 and attempts == 2 else [])
 
 
 @pytest.mark.parametrize("retry_after", ["Wed, 21 Oct 2026 07:28:00 GMT", "1.5"])
-def test_a_retry_after_that_is_not_a_whole_number_waits_one_second(google, retry_after):
-    google.fail(too_many(retry_after))
+def test_a_retry_after_that_is_not_a_whole_number_waits_one_second(async_google, retry_after):
+    async_google.fail(too_many(retry_after))
     started = time.monotonic()
-    run(google, root_read)
+    run(async_google, root_metadata)
     assert 1 <= time.monotonic() - started < 2
-    assert len(google.requests) == 2
+    assert len(async_google.requests) == 2
 
 
-def test_a_timeout_that_uses_up_the_deadline_is_not_repeated(google):
-    google.wait = 0.4
-    google.fail(httpx2.ReadTimeout("slow"))
+def test_a_timeout_that_uses_up_the_deadline_is_not_repeated(async_google):
+    async_google.wait = 0.4
+    async_google.fail(httpx2.ReadTimeout("slow"))
     with pytest.raises(DriveTransientError):
-        run(google, root_read, 0.3)
-    assert len(google.requests) == 1
+        run(async_google, root_metadata, 0.3)
+    assert len(async_google.requests) == 1
 
 
-def test_a_cancel_during_the_pause_ends_the_read(google):
-    google.fail(too_many("2"))
+def test_a_cancel_during_the_pause_ends_the_read(async_google):
+    async_google.fail(too_many("2"))
 
     async def cancelled(calls):
         with anyio.move_on_after(0.1):
-            await root_read(calls)
+            await root_metadata(calls)
             pytest.fail("the read went on after its cancel")
 
     started = time.monotonic()
-    run(google, cancelled)
-    assert time.monotonic() - started < 1 and len(google.requests) == 1
+    run(async_google, cancelled)
+    assert time.monotonic() - started < 1 and len(async_google.requests) == 1
 
 
 @pytest.mark.parametrize("failure", [503, httpx2.ReadTimeout("slow"), too_many()])
-def test_a_write_is_never_repeated(google, failure):
-    google.fail(failure)
+def test_a_write_is_never_repeated(async_google, failure):
+    async_google.fail(failure)
 
     async def write(calls):
         return await calls._request("PATCH", f"https://www.googleapis.com/upload/drive/v3/files/{FILE}", kind="upload")
 
     with pytest.raises((DriveTransientError, DriveCapacityError)):
-        run(google, write, None)
-    assert [request.method for request in google.requests] == ["PATCH"]
+        run(async_google, write, None)
+    assert [request.method for request in async_google.requests] == ["PATCH"]
 
 
-def test_a_download_may_take_longer_than_a_metadata_request(google):
+def test_a_download_may_take_longer_than_a_metadata_request(async_google):
     async def download(calls):
         await calls.metadata(FILE)
-        async with calls.media(DriveRevision(FILE, REVISION)) as chunks:
+        async with calls.media(KEPT) as chunks:
             return b"".join([chunk async for chunk in chunks])
 
-    assert run(google, download, 20) == b"kept bytes"
-    timeouts = dict(google.timeouts)
+    assert run(async_google, download, 20) == b"kept bytes"
+    timeouts = dict(async_google.timeouts)
     assert timeouts["file"] <= 2 and 9 < timeouts["media"] <= 10
