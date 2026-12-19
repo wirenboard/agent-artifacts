@@ -1500,6 +1500,22 @@ anchor on a diagram, its drawing or its controls has the diagram's source as
 `text` and goes by it. When the file was replaced after the comment, a table
 cell and a link keep their selector: the text may be what the comment asked to
 change, and another element often says the same.
+
+A WB.CAD specification ID at the start of the anchor's `text` (`[R-…]`,
+`[AC-…]`, `[D-…]`, `[Q-…]`, the IDs the page draws as labels) places the pin
+by it once the selector's element has other text: on the element that starts
+with that label (of the selector's tag when it has one), or on the label itself
+when the comment was on it; of several, the one nearest to the selector's
+element. With the ID gone from the page the pin is not drawn. An element whose
+text starts with such a label also matches by its text after the label, so a
+comment made before an item got its ID keeps its place. In a replaced file,
+when the selector's element has neither the same start (16 characters) nor at
+least half of the words, an element of its tag that starts as the anchor's
+`text` did for 24 characters or more takes its place (the item edited further
+on; of several, the nearest); without one, the selector's element keeps the pin
+unless it starts with an ID of its own: then another item took the place and
+the pin is not drawn.
+
 When the element is on the page but not shown (another screen of
 an app, a closed tab), the script reports it in `hidden` beside `missing`
 and the item says "on another screen"; otherwise it says "spot not found" and

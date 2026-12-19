@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+- A pin on a Markdown item that starts with a WB.CAD specification ID, such as
+  `[Q-FLOW-002]`, follows that ID after the file is replaced: it stays on its
+  item when the item moves or its words change, and shows as not found when the
+  item is gone. Before, it stayed at the old place, on whatever item came there.
+- A pin made before an item got its ID stays on it, also when the item was
+  edited further on, and a pin no longer goes to another item that has an ID of
+  its own.
+
 ## [0.14.0] - 2026-12-17
 
 - Comments on a file are now open or closed, with no separate mode for adding

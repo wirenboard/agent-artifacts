@@ -169,20 +169,91 @@
   // A diagram is commented by its source, which its drawing replaces, also by a
   // click on the drawing or its controls.
   const sourceOf = (x) => clean((x.closest("div.diagram")?.querySelector("pre") || x).dataset?.mermaidSource, 200);
-  const shows = (x, want) => textOf(x).startsWith(want) || sourceOf(x).startsWith(want);
+  // A WB.CAD specification ID ([R-…], [AC-…], [D-…], [Q-…]), which the page
+  // draws as a label, the same pattern as markdown.html. An item that starts
+  // with one keeps it while its words change. An item may get one later: its
+  // text after the label counts too.
+  const SPEC_ID = /^\[(?:R|AC|D|Q)-[A-Z0-9]+(?:-[A-Z0-9]+)*\]/;
+  const plainOf = (x) => {
+    const t = textOf(x);
+    return SPEC_ID.test(t) ? clean(clean(x.innerText, 400).replace(SPEC_ID, ""), 200) : "";
+  };
+  const shows = (x, want) => textOf(x).startsWith(want) || sourceOf(x).startsWith(want)
+    || (markdown && plainOf(x).startsWith(want));
   // The element the selector leads to may not be shown (in a closed <details>):
   // its text as written counts too.
   const bare = (t) => t.replace(/\s+/g, "");
   const says = (x, want) => (want ? shows(x, want) || bare(x.textContent).startsWith(bare(want)) : !textOf(x));
-  // The only element of this tag whose whole text is `want`. A diagram's labels
-  // are not the document's.
-  function single(tag, want) {
+  // Of several elements, the one nearest in the page to `near`; the first
+  // without it.
+  function nearest(list, near) {
+    if (list.length < 2 || !near) return list[0] || null;
+    const all = [...document.body.querySelectorAll("*")];
+    const at = all.indexOf(near);
+    const off = (x) => Math.abs(all.indexOf(x) - at);
+    return list.reduce((a, b) => (off(b) < off(a) ? b : a));
+  }
+  // The only element of this tag whose whole text is `want`, its text after a
+  // specification ID too. A diagram's labels are not the document's.
+  function ofTag(tag) {
     if (!texts.has(tag)) {
       texts.set(tag, [...document.querySelectorAll(esc(tag))].filter((x) => !x.parentElement?.closest("svg"))
-        .map((x) => [x, textOf(x), sourceOf(x)]));
+        .map((x) => [x, textOf(x), sourceOf(x), plainOf(x)]));
     }
-    const same = texts.get(tag).filter(([, text, source]) => text === want || source === want);
+    return texts.get(tag);
+  }
+  function single(tag, want) {
+    const same = ofTag(tag).filter(([, text, source, plain]) => text === want || source === want || plain === want);
     return same.length === 1 ? same[0][0] : null;
+  }
+
+  // The element that starts with the specification ID `id`: the block with its
+  // label first (of the selector's tag when it has one), or the label itself
+  // when that was what the comment was on. Of several, the nearest to `near`.
+  const BLOCKS = "li,p,td,th,h1,h2,h3,h4,h5,h6,dt,dd,blockquote";
+  function withId(id, want, tag, near) {
+    const labels = [...document.querySelectorAll("span.spec-id")].filter((x) => x.textContent === id);
+    const hits = new Set();
+    for (const label of labels) {
+      if (want === id) { hits.add(label); continue; }
+      let block = label.parentElement?.closest(BLOCKS);
+      const up = tag && block && block.parentElement?.closest(esc(tag));
+      if (up && textOf(up).startsWith(id)) block = up;
+      if (block && textOf(block).startsWith(id)) hits.add(block);
+    }
+    return nearest([...hits], near);
+  }
+  // The tag of a selector's last step: "li" for "ul:nth-of-type(2) > li:nth-of-type(3)".
+  const tagOf = (selector) => (/(?:^|[\s>+~])([a-z][a-z0-9]*)[^\s>+~]*$/.exec(selector || "") || [])[1] || "";
+
+  // Texts compared without a leading specification ID and case: how many
+  // characters they start with in common.
+  const bareId = (t) => t.replace(SPEC_ID, "").trim().toLowerCase();
+  function shared(a, b) {
+    let i = 0;
+    while (i < a.length && a[i] === b[i]) i++;
+    return i;
+  }
+  // Whether an element's text today could be an edit of `want`: the same start
+  // or at least half of the shorter one's words.
+  const words = (s) => new Set(s.match(/[\p{L}\p{N}]{3,}/gu) || []);
+  function alike(text, want) {
+    const a = bareId(text);
+    const b = bareId(want);
+    if (shared(a, b) >= Math.min(16, a.length, b.length)) return true;
+    const x = words(a);
+    const y = words(b);
+    const common = [...x].filter((w) => y.has(w)).length;
+    return common > 0 && common * 2 >= Math.min(x.size, y.size);
+  }
+  // An element of this tag whose text starts as `want` does for 24 characters
+  // or more, its ID aside: the commented item, edited further on. Of several,
+  // the nearest to `near`.
+  function begins(tag, want, near) {
+    const b = bareId(want);
+    if (b.length < 24) return null;
+    const like = ofTag(tag).filter(([x, text]) => x !== near && shared(bareId(text), b) >= 24);
+    return nearest(like.map(([x]) => x), near);
   }
 
   // Where a selector of an earlier release leads in today's markup and, when it
@@ -207,7 +278,9 @@
 
   // The selector first; if it matches nothing, the first element whose
   // visible text starts with the anchor's text, the innermost such. `replaced`:
-  // the file was replaced after the comment.
+  // the file was replaced after the comment. On a Markdown page an anchor that
+  // starts with a specification ID goes by the ID; see below for a replaced
+  // file.
   function lookup(anchor, replaced) {
     const at = (selector) => {
       try {
@@ -227,9 +300,20 @@
       // A later release counted diagrams alone: this one may be another now.
       else if (!right(el) && !now?.closest("div.diagram")) el = el || now;
     }
+    // An item with a specification ID is found by it: the item with the ID
+    // gone, the pin is not drawn.
+    const id = markdown && want ? SPEC_ID.exec(want) : null;
+    if (id && !right(el)) return withId(id[0], want, tagOf(anchor.selector), el);
     if (markdown && want && el && !right(el) && !(replaced && el.matches("td,th,a"))) {
       // The controls of a diagram all have its source: its drawing stands for them.
       el = single(el.localName, want) || (el.closest("div.diagram") && single("pre", want)) || el;
+      // In a replaced file an element at the old place that reads otherwise may
+      // be the commented one rewritten as asked: it keeps the pin. Not when an
+      // element starts as the comment's did, and not when it has its own
+      // specification ID: another item took the place.
+      if (replaced && !right(el) && !el.closest("div.diagram") && !alike(textOf(el), want)) {
+        el = begins(el.localName, want, el) || (SPEC_ID.test(textOf(el)) ? null : el);
+      }
     }
     if (!el && want) {
       const raw = (x) => x.dataset?.mermaidSource || x.textContent || x.getAttribute("alt") || "";
