@@ -1,12 +1,12 @@
 """Google's token endpoint and Drive on httpx2.MockTransport, for the asynchronous Drive core."""
 
-import time
 from collections import Counter
 from urllib.parse import parse_qs
 
 import anyio
 import httpx2
 
+import agent_artifacts.drive_core as drive_core
 from agent_artifacts.config import WorkspaceConfig
 from agent_artifacts.drive_core import AsyncDrive, google_client
 from agent_artifacts.drive_storage import DriveRevision
@@ -152,7 +152,7 @@ def with_drive(google, grants, scenario, *, max_bytes=1000):
 
 
 def deadline(seconds=10.0):
-    return time.monotonic() + seconds
+    return drive_core._now() + seconds
 
 
 async def root_read(drive, who="author"):

@@ -18,7 +18,7 @@ FILES_URL = f"https://www.googleapis.com/drive/v3/files/{ROOT}"
 @pytest.fixture
 def now(monkeypatch):
     """The clock of the key cache."""
-    clock = [1000.0]
+    clock = [time.monotonic()]
     monkeypatch.setattr(drive_core, "_now", lambda: clock[0])
     return clock
 

@@ -6,8 +6,9 @@ import time
 import anyio
 import httpx2
 import pytest
-from drive_core_fakes import FILE, KEPT, ROOT
+from drive_core_fakes import FILE, KEPT, ROOT, Stream
 
+import agent_artifacts.drive_core as drive_core
 from agent_artifacts.drive_core import DriveRequests, _Bearer, google_client
 from agent_artifacts.drive_storage import (
     DriveAccessError,
@@ -206,3 +207,28 @@ def test_a_download_may_take_longer_than_a_metadata_request(async_google):
     assert run(async_google, download, 20) == b"kept bytes"
     timeouts = dict(async_google.timeouts)
     assert timeouts["file"] <= 2 and 9 < timeouts["media"] <= 10
+
+
+@pytest.mark.parametrize(("status", "error"), [(429, DriveCapacityError), (503, DriveTransientError)])
+def test_a_retry_after_with_a_digit_beyond_ascii_still_gives_a_drive_error_and_closes(async_google, status, error):
+    bodies = [Stream([b""]) for _ in range(2)]
+    for body in bodies:
+        async_google.fail(httpx2.Response(status, headers=[(b"Retry-After", b"\xb2")], stream=body))
+    with pytest.raises(error):
+        run(async_google, root_metadata)
+    assert all(body.closed for body in bodies)
+
+
+def test_a_failed_read_does_not_speak_of_a_write(async_google):
+    async_google.fail(httpx2.ReadError("reset"))
+    async_google.fail(httpx2.ReadError("reset"))
+    with pytest.raises(DriveTransientError) as raised:
+        run(async_google, root_metadata)
+    assert "write" not in str(raised.value)
+
+
+def test_a_read_past_its_deadline_on_the_cores_clock_never_reaches_google(async_google, monkeypatch):
+    monkeypatch.setattr(drive_core, "_now", lambda: time.monotonic() + 60)
+    with pytest.raises(DriveTransientError):
+        run(async_google, root_metadata)
+    assert async_google.requests == []

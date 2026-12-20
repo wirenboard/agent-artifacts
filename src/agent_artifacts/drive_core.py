@@ -71,7 +71,7 @@ def google_client(
 
 
 def _remaining(deadline: float) -> float:
-    remaining = deadline - time.monotonic()
+    remaining = deadline - _now()
     if remaining <= 0:
         raise DriveTransientError("Drive read stopped or timed out")
     return remaining
@@ -190,16 +190,16 @@ class _Bearer:
         self.access = access
 
     async def send(self, client: httpx2.AsyncClient, method: str, url: str, **kwargs) -> httpx2.Response:
-        return await _send(client, self.access, method, url, **kwargs)
+        return await self._send(client, self.access, method, url, **kwargs)
 
-
-async def _send(
-    client: httpx2.AsyncClient, access: str, method: str, url: str, *, headers: dict | None = None, **kwargs
-) -> httpx2.Response:
-    request = client.build_request(
-        method, url, headers={**(headers or {}), "Authorization": f"Bearer {access}"}, **kwargs
-    )
-    return await client.send(request, stream=True, follow_redirects=False)
+    @staticmethod
+    async def _send(
+        client: httpx2.AsyncClient, access: str, method: str, url: str, *, headers: dict | None = None, **kwargs
+    ) -> httpx2.Response:
+        request = client.build_request(
+            method, url, headers={**(headers or {}), "Authorization": f"Bearer {access}"}, **kwargs
+        )
+        return await client.send(request, stream=True, follow_redirects=False)
 
 
 class _RenewingBearer(_Bearer):
@@ -213,7 +213,7 @@ class _RenewingBearer(_Bearer):
 
     async def send(self, client: httpx2.AsyncClient, method: str, url: str, **kwargs) -> httpx2.Response:
         access = self.access
-        response = await _send(client, access, method, url, **kwargs)
+        response = await self._send(client, access, method, url, **kwargs)
         if response.status_code != 401 or method != "GET":
             return response
         try:
@@ -237,11 +237,11 @@ class _RenewingBearer(_Bearer):
             await _close(response)
             raise
         await _close(response)
-        return await _send(client, access, method, url, **kwargs)
+        return await self._send(client, access, method, url, **kwargs)
 
 
 class DriveRequests:
-    """Logged Drive requests; a ``deadline`` marks a read, and only GETs are repeated once on a passing failure."""
+    """Logged Drive requests; a ``deadline`` marks a read; GETs are repeated once on a passing failure."""
 
     def __init__(
         self,
@@ -258,27 +258,21 @@ class DriveRequests:
     async def _request(self, method: str, url: str, *, kind: str, **kwargs) -> httpx2.Response:
         deadline = self._deadline
         ref = url.removeprefix(_API + "/").split("/", 1)[0] if url.startswith(_API + "/") else None
-        started = time.monotonic()
-        retried = False
-        while True:
+        started = _now()
+        for retried in (False, True):
             try:
                 with drive_calls.Call(kind, ref, self._account) as call:
                     call.retried = retried
                     return await self._send(call, method, url, **kwargs)
             except (DriveTransientError, DriveCapacityError):
                 pause = None if retried or method != "GET" else _retry_pause(call)
-                if pause is None or (deadline is None and pause > _UNBOUNDED_PAUSE_SECONDS):
+                if deadline is None:
+                    budget = _RETRY_BUDGET_SECONDS - (_now() - started)
+                    if pause is None or pause > _UNBOUNDED_PAUSE_SECONDS or pause >= budget:
+                        raise
+                elif pause is None or pause >= deadline - _now():
                     raise
-                budget = (
-                    deadline - time.monotonic()
-                    if deadline is not None
-                    else _RETRY_BUDGET_SECONDS - (time.monotonic() - started)
-                )
-                if pause >= budget:
-                    raise
-            if pause:
-                await anyio.sleep(pause)
-            retried = True
+            await anyio.sleep(pause)
 
     async def _send(self, call: drive_calls.Call, method: str, url: str, **kwargs) -> httpx2.Response:
         deadline = self._deadline
@@ -287,18 +281,18 @@ class DriveRequests:
         else:
             limit = _MEDIA_TIMEOUT if call.kind == "media" else _METADATA_TIMEOUT
             timeout = min(limit, _still_reading(call, deadline))
+        failed = "Drive transport failed" + ("" if deadline is not None else "; write outcome may be unknown")
         try:
             response = await self._bearer.send(self._client, method, url, timeout=timeout, **kwargs)
         except httpx2.TimeoutException:
             call.reason = "timeout"
-            raise DriveTransientError("Drive transport failed; write outcome may be unknown") from None
+            raise DriveTransientError(failed) from None
         except (httpx2.NetworkError, httpx2.RemoteProtocolError):
             call.reason = "connection"
-            raise DriveTransientError("Drive transport failed; write outcome may be unknown") from None
+            raise DriveTransientError(failed) from None
         except httpx2.HTTPError:
-            raise DriveTransientError("Drive transport failed; write outcome may be unknown") from None
+            raise DriveTransientError(failed) from None
         call.status = response.status_code
-        call.retry_after = _retry_after(response)
         if deadline is not None:
             try:
                 _still_reading(call, deadline)
@@ -310,6 +304,7 @@ class DriveRequests:
         status = response.status_code
         reasons: list[str] = []
         try:
+            call.retry_after = _retry_after(response)
             if status == 403:
                 try:
                     errors = (await _json(response)).get("error", {}).get("errors", [])
@@ -472,7 +467,7 @@ async def _json(response: httpx2.Response) -> dict:
 
 def _retry_after(response: httpx2.Response) -> float | None:
     value = response.headers.get("Retry-After")
-    return float(value) if isinstance(value, str) and value.isdigit() else None
+    return float(value) if value is not None and value.isascii() and value.isdigit() else None
 
 
 def _retry_pause(call: drive_calls.Call) -> float | None:
