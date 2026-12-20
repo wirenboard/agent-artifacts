@@ -132,6 +132,35 @@ invite claims require a Workspace browser session. External reviewers are not
 supported. The Workspace session database is `workspace-auth.sqlite` on the
 data volume; losing it signs users out. Changing the configured hosted domain or
 OAuth client invalidates existing sessions and pending logins for the new policy.
+With files in Drive a session lasts up to 30 days without a visit, and once a day
+of use the service asks `oauth2.googleapis.com` whether the account still has
+access ([contract](contract.md#company-sign-in-optional)). It asks with the
+person's grant in `workspace-drive-grants-v1` on the data volume, because without a
+grant a session is neither kept nor ended early. To sign everybody out at once, for instance when you roll back to a release
+before 0.14.0, which does not ask, stop the service and delete
+`workspace-auth.sqlite`.
+
+With accounts and files in Drive, each person may add a folder of their own My
+Drive in the account and keep projects and files there instead of the shared
+folder ([contract](contract.md#places)). The service reaches it with that
+person's grant only, so it needs no other scope or setting. Such files take the
+person's space in Google Drive and go with that person's Google account, unless
+your Workspace administrator transfers them.
+
+Deleting a file or a project erases it in Google Drive too, past Google's trash.
+A backup of the database brings back the record of a deleted file, not the file.
+Set `AA_DRIVE_READ_ONLY=1` before you start the service on a restored database:
+its queue of objects to erase can be older than later decisions. While writes are
+paused, what people deleted in the account just before stays hidden and goes when
+writes resume. Look at the queue before that: run the
+[recovery inventory](plans/workspace-drive-release.md#read-only-recovery-inventory)
+on a copy of the database. `erasures` in its output is the queue, with the ID in
+Google Drive (none for a review document whose creation was never confirmed);
+`deletions` is what people deleted in the account and what joins the queue at its
+deadline. To keep something, stop the service and remove its row: `DELETE FROM
+drive_erasures WHERE sequence = N`, or `DELETE FROM account_deletions WHERE
+artifact_id = '…'` (or `project_id`), which also shows it again. Then set
+`AA_DRIVE_READ_ONLY=0` and start.
 
 ### Browser accounts (optional)
 
@@ -151,16 +180,17 @@ non-Google installations, save the recovery code outside the current browser
 before signing out the last device.
 
 Disabling `AA_ACCOUNTS` hides the account pages but preserves the visibility
-and cleanup rules for pending deletions. Agents already linked to one account
+and cleanup rules for deletions an older version left pending. Agents already linked to one account
 keep their access to each other's files. To end an agent's access, revoke its
 key under **Agent keys** before you disable accounts, or enable them again for
 it: without the account pages only `agent remove` ends it, and that deletes the
-agent's files and projects too. Disconnect browser extensions under
+agent's files and projects too, and refuses while it has files in Google Drive. Disconnect browser extensions under
 **Extensions** first as well: their keys keep working with accounts off, and no
 command removes them.
 
-Do not run an older build that does not understand pending deletion markers
-against a database that still has any: it would expose those files again. Back up `meta.sqlite` and `files/`
+Up to and including 0.13.2 the account's **Delete** could be undone for a minute. Do not run a
+build that does not understand those pending deletion markers against a database
+that still has any: it would expose those files again. Back up `meta.sqlite` and `files/`
 together and use a build that still honors these markers for a rollback.
 
 ### Storage mode at deployment
@@ -236,7 +266,7 @@ Keys without invites, for your own agents or scripts:
 ```bash
 docker compose exec app agent-artifacts agent add ci-bot
 docker compose exec app agent-artifacts agent list
-docker compose exec app agent-artifacts agent remove ci-bot   # also deletes its files
+docker compose exec app agent-artifacts agent remove ci-bot   # also deletes its files; refused while it has any in Google Drive
 ```
 
 ## Settings
@@ -247,18 +277,18 @@ docker compose exec app agent-artifacts agent remove ci-bot   # also deletes its
 | `AA_RAW_URL` | empty | [the raw origin](#the-raw-origin-optional) for "Open separately"; empty hides that menu item |
 | `AA_EXTENSION_URL` | empty | absolute HTTPS URL where people get the browser extension; under Extensions in the account it adds **Set up the extension**: this link as **Get the extension**, how to install and connect the extension, and this server to copy; with no extension connected and this empty, that section is hidden |
 | `AA_EXTENSION_IDS` | empty | IDs of a browser extension build of your own that may sign in, besides the pinned ones, separated by commas or spaces: a Chrome extension ID (32 letters `a`–`p`) and a Firefox add-on ID (`name@domain` or a `{GUID}`), exactly as in the build's manifest, case included; anything else stops the start |
-| `AA_TTL_HOURS` | `48` | lifetime of a file after its last upload; files in a project or in Google Drive have none |
+| `AA_TTL_HOURS` | `48` | lifetime of a file after its last upload, then it goes to the archive and still takes space; files in a project or in Google Drive have none |
 | `AA_MAX_FILE_MB` | `25` | size limit of one file |
 | `AA_MAX_TOTAL_MB` | `2048` | size limit of all files on the server, without those in Google Drive |
 | `AA_USER_QUOTA_MB` | `500` | size limit of one key's live files on the server |
 | `AA_PORT` | `8090` | host port on `127.0.0.1` |
 
 Point `AA_EXTENSION_URL` at `https://aadegtyarev.github.io/agent-artifacts/`, the extension's page: its
-buttons lead to the packages for Chrome and Firefox. The latest release is not enough: this repository
-submits its Firefox versions to the catalogue of addons.mozilla.org, and their releases hold no `.xpi`.
-For a build of your own, point it at the latest release of your fork: `.github/workflows/extension.yml`
-builds the packages on a release tag and attaches them to the tag's release: the Chrome zip, the zip for
-the Chrome Web Store and the Firefox `.xpi`.
+buttons lead to the Chrome Web Store and to the package for Firefox. The latest release is not enough:
+this repository submits its Firefox versions to the catalogue of addons.mozilla.org, and their releases
+hold no `.xpi`. For a build of your own, point it at the latest release of your fork:
+`.github/workflows/extension.yml` builds the packages on a release tag and attaches them to the tag's
+release: the Chrome zip, the zip for the Chrome Web Store and the Firefox `.xpi`.
 
 A fork builds an extension of its own: addons.mozilla.org signs an add-on ID only for the account
 that first signed it, so the fork's build needs IDs of its own, and the server must accept them.
@@ -311,6 +341,11 @@ docker compose cp app:/data/backup.sqlite ./meta-$(date +%F).sqlite
 docker compose cp app:/data/files ./files-$(date +%F)
 ```
 
+With a Google sign-in, this copy leaves out the sessions and people's grants for
+Google Drive: after a restore they sign in and give Drive access again, and nothing
+else is lost. A snapshot of the whole volume has both. The grants open people's
+Drive, so keep such a snapshot protected.
+
 In that order, after a restore, a file uploaded between the two copies has
 no row and is removed as a leftover once it is an hour old; a file deleted
 between them is a lost file, below. A snapshot of the whole volume, or a copy
@@ -319,8 +354,8 @@ taken with the service stopped, has neither.
 To restore, put `meta.sqlite` and `files/` back into the volume together,
 with the service stopped.
 
-If only the database comes back, every file whose own file is missing (files
-in projects, which never expire, included) answers 404. On start and every
+If only the database comes back, every file whose own file is missing
+answers 404. On start and every
 ten minutes after, the service removes such rows, with their comments, and
 logs the owner and the file name of each. Keys, invites and settings stay.
 With more than 5 files missing at once it takes the `files/` folder itself
@@ -358,6 +393,10 @@ with it afterwards. A newer database is left untouched and logged. The
 to version N" and names the older releases that still serve it, if any. To go
 back to one of those, start the older image on the same database. For any
 other, restore the backup first; what was written since is lost.
+
+From 0.14.0 on, a file on the server's disk is not deleted when its lifetime ends but
+goes to the archive. That holds for files whose lifetime ended shortly before the
+upgrade and that were not removed yet: their links open again. Delete what must not.
 
 To roll back across the migration to version 2 (comments without
 `for_agent` and `read_at`) without losing what was written since, add the

@@ -2,67 +2,115 @@
 {% import "menu.html" as menu %}
 {% import "icons.html" as icon %}
 {% import "files.html" as files %}
-{% macro share(kind, id, title, origin) %}
-  <button type="button" class="btn" data-share-link="{{ origin }}/{{ kind }}/{{ id }}" aria-haspopup="dialog" aria-label="Share {{ title }}">Share…</button>
+{% import "account-move-text.html" as move %}
+{% import "account-delete-text.html" as delete %}
+{% macro share(kind, id, title, origin, access) %}
+  <button type="button" class="btn" data-share-link="{{ origin }}/{{ kind }}/{{ id }}"{% if access is not none %} data-share-access="{{ access }}"{% endif %} aria-haspopup="dialog" aria-label="Share {{ title }}">Share…</button>
 {% endmacro %}
-{% macro deletion(kind, id, title, scope) %}
-  <form method="post" action="/account/delete">
+{#- With scripts Delete… asks in the dialog, with these words; without them
+    the server asks on a page. -#}
+{% macro deletion(kind, id, scope, drive) %}
+  <form method="post" action="/account/delete" data-delete-confirm="{{ scope.fingerprint }}" data-delete-title="{{ delete.question(kind, scope.title, scope.count) }}" data-delete-what="{{ delete.what(kind, scope.count, drive) }}">
     <input type="hidden" name="kind" value="{{ kind }}">
     <input type="hidden" name="target" value="{{ id }}">
-    {% if scope %}<input type="hidden" name="scope" value="{{ scope }}">{% endif %}
-    <button type="submit" class="btn" aria-label="Delete {{ title }}">Delete</button>
+    <button type="submit" class="btn" aria-label="Delete {{ scope.title }}…" aria-haspopup="dialog">Delete…</button>
   </form>
 {% endmacro %}
-{% macro row_actions(kind, item, origin, scope=none) %}
+{% macro archiving(action, kind, id, title, class='') %}
+  <form method="post" action="/account/{{ action }}"{% if class %} class="{{ class }}"{% endif %}>
+    <input type="hidden" name="kind" value="{{ kind }}">
+    <input type="hidden" name="target" value="{{ id }}">
+    <button type="submit" class="btn" aria-label="{{ action|capitalize }} {{ title }}">{{ action|capitalize }}</button>
+  </form>
+{% endmacro %}
+{#- With scripts a move to the shared folder asks in the dialog, with these
+    words; without them the server asks on a page. -#}
+{% macro moving(kind, id, title, place, files) %}
+  <form method="post" action="/account/move"{% if place == 'shared' %} data-move-title="{{ title }}" data-move-who="{{ move.who(kind, files) }}"{% endif %}>
+    {{ move.fields(kind, id, place) }}
+    <button type="submit" class="btn" aria-label="Move to {{ 'the shared folder' if place == 'shared' else 'my folder' }}: {{ title }}"{% if place == 'shared' %} aria-haspopup="dialog"{% endif %}>Move to {{ 'the shared folder…' if place == 'shared' else 'my folder' }}</button>
+  </form>
+{% endmacro %}
+{#- ``state``: active, archived (Restore has a button of its own in the row and
+    is in the menu on a phone), or inside, a file of an archived project, which
+    returns with it. -#}
+{% macro row_actions(kind, item, origin, access, scope, drive, place=none, files=1, state='active') %}
+  {% if state == 'archived' %}{{ archiving('restore', kind, item.id, item.title, 'account-restore') }}{% endif %}
   <button type="button" class="btn account-row-trigger" data-account-menu data-row-title="{{ item.title }}"
       aria-label="Actions for {{ item.title }}" aria-haspopup="dialog" aria-controls="account-row-menu" aria-expanded="false" hidden>{{ icon.dots() }}</button>
   <div class="account-row-actions">
-    {{ share('p' if kind == 'project' else 'a', item.id, item.title, origin) }}{{ deletion(kind, item.id, item.title, scope) }}
+    {{ share('p' if kind == 'project' else 'a', item.id, item.title, origin, access.get(item.id)) }}{% if place %}{{ moving(kind, item.id, item.title, place, files) }}{% endif %}{% if state == 'active' %}{{ archiving('archive', kind, item.id, item.title) }}{% elif state == 'archived' %}{{ archiving('restore', kind, item.id, item.title, 'account-restore-menu') }}{% endif %}{{ deletion(kind, item.id, scope, drive) }}
   </div>
 {% endmacro %}
-{% macro file_row(row, origin) %}
-    <li class="account-row">{{ files.link(row, named='account-file') }}{{ row_actions('file', row.a, origin) }}</li>
+{% macro file_row(row, origin, access, scope, drive, place=none, goes_to=none, state='active', meta=none) %}
+    <li class="account-row">{{ files.link(row, named='account-file', place=place, meta=meta) }}{{ row_actions('file', row.a, origin, access, scope, drive, place=goes_to, state=state) }}</li>
 {%- endmacro %}
+{#- The square folds the project's files in place; the title opens the
+    project. Without scripts the files stay listed under it. -#}
+{% macro project_row(project, rows, origin, access, scopes, in_drive, place=none, state='active', since=none) %}
+    <div class="account-project">
+    <div class="account-row">{% if rows %}<button type="button" class="ft account-fold" data-project-fold="{{ project.id }}" aria-expanded="false" aria-controls="account-project-files-{{ project.id }}" aria-label="Files in {{ project.title }}">{{ icon.down() }}</button>{% endif %}<span class="ft account-project-mark">{{ icon.files() }}</span><h3><a class="pf" href="/p/{{ project.id }}" aria-labelledby="account-project-{{ project.id }}" aria-describedby="account-count-{{ project.id }}"><span class="tx"><span class="main" id="account-project-{{ project.id }}">{{ project.title }}</span><span class="st" id="account-count-{{ project.id }}">{% if since %}Archived {{ since }} · {% endif %}{% if project.id in access %}My folder · {% endif %}{{ rows|length }} {{ 'file' if rows|length == 1 else 'files' }}</span></span></a></h3>{{ row_actions('project', project, origin, access, scopes[project.id], project.id in in_drive, place, rows|length, state) }}</div>
+    {% if rows %}<ul id="account-project-files-{{ project.id }}" class="account-project-files">{% for row in rows %}{% if row.heading %}<li><h4 class="sec">{{ row.heading }}</h4></li>{% endif %}{{ file_row(row, origin, access, scopes[row.a.id], row.a.id in in_drive, state='active' if state == 'active' else 'inside') }}{% endfor %}</ul>{% endif %}
+    </div>
+{%- endmacro %}
+{% macro when(since) %}{% if since.iso %}<time datetime="{{ since.iso }}" data-local-date>{{ since.text }}</time>{% else %}{{ since.text }}{% endif %}{% endmacro %}
 {% block body %}
-{% if deletions or toast %}
-<aside id="account-deletions" class="toast toast-top on" aria-label="Recent changes">
+{% if toast or moved or put_away %}
+<aside id="account-changes" class="toast toast-top on" aria-label="Recent changes">
   <div class="toast-stack">
     {% if toast %}<div class="toast-box" data-undo-ms="2600"><span class="toast-text" role="status">{{ toast }}</span></div>{% endif %}
-    {% for entry, remaining_ms in deletions %}
-    <form id="account-undo-{{ entry.id }}" method="post" action="/account/undo" class="toast-box" data-undo-ms="{{ remaining_ms }}">
-      <span class="toast-text" role="status">Deleted {% if entry.kind == 'project' %}1 project, {% endif %}{{ entry.files }} {{ 'file' if entry.files == 1 else 'files' }} · {{ entry.title }}</span>
-      <input type="hidden" name="deletion" value="{{ entry.id }}">
-      <button type="submit" class="btn toast-undo" aria-label="Undo deletion of {{ entry.title }}">Undo</button>
+    {% if moved and moved.mine %}
+    <form id="account-undo-move" method="post" action="/account/move" class="toast-box" data-undo-ms="10000">
+      <span class="toast-text" role="status">Moved to your folder · {{ moved.title }}</span>
+      {{ move.fields(moved.kind, moved.item, 'shared', confirm=True) }}
+      <button type="submit" class="btn toast-undo" aria-label="Undo moving {{ moved.title }}">Undo</button>
     </form>
-    {% endfor %}
+    {% elif moved %}
+    <div class="toast-box" data-undo-ms="4000"><span class="toast-text" role="status">Moved to the shared folder · {{ moved.title }}</span></div>
+    {% endif %}
+    {% if put_away and put_away.away %}
+    <form id="account-undo-archive" method="post" action="/account/restore" class="toast-box" data-undo-ms="10000">
+      <span class="toast-text" role="status">Archived · {{ put_away.title }}</span>
+      <input type="hidden" name="kind" value="{{ put_away.kind }}"><input type="hidden" name="target" value="{{ put_away.item }}">
+      <button type="submit" class="btn toast-undo" aria-label="Undo archiving {{ put_away.title }}">Undo</button>
+    </form>
+    {% elif put_away %}
+    <div class="toast-box" data-undo-ms="4000"><span class="toast-text" role="status">Restored · {{ put_away.title }}</span></div>
+    {% endif %}
   </div>
 </aside>
 {% endif %}
-{% set has_work = projects or standalone %}
+{% set put_count = archived_projects|length + archived_files|length %}
+{% set has_work = projects or standalone or put_count %}
 <main class="join account-page account-workspace{% if has_work %} account-has-work{% endif %}">
   <h1 tabindex="-1">Your account</h1>
   {% if email %}<p class="account-identity">{{ email }}</p>{% endif %}
   {% if notice %}<p role="status">{{ notice }}</p>{% endif %}
+  {% if moved and moved.people %}<p role="status">{% if moved.people == '1' %}Some people were given access directly and can still open “{{ moved.title }}”{% if moved.kind == 'project' %} or files in it{% endif %}.{% else %}Google Drive did not say who else can open “{{ moved.title }}” now.{% endif %} <a href="{{ moved.access }}" target="_blank" rel="noopener">Manage access in Google Drive</a></p>{% endif %}
   <div class="account-layout">
   {% if has_work %}<div class="account-work">
   <section aria-labelledby="account-projects">
     <h2 id="account-projects" class="sec">Projects</h2>
     {% for project, rows in projects %}
-    {#- The square folds the project's files in place; the title opens the
-        project. Without scripts the files stay listed under it. #}
-    <div class="account-project">
-    <div class="account-row">{% if rows %}<button type="button" class="ft account-fold" data-project-fold="{{ project.id }}" aria-expanded="false" aria-controls="account-project-files-{{ project.id }}" aria-label="Files in {{ project.title }}">{{ icon.down() }}</button>{% endif %}<span class="ft account-project-mark">{{ icon.files() }}</span><h3><a class="pf" href="/p/{{ project.id }}" aria-labelledby="account-project-{{ project.id }}" aria-describedby="account-count-{{ project.id }}"><span class="tx"><span class="main" id="account-project-{{ project.id }}">{{ project.title }}</span><span class="st" id="account-count-{{ project.id }}">{{ rows|length }} {{ 'file' if rows|length == 1 else 'files' }}</span></span></a></h3>{{ row_actions('project', project, origin, project_scopes[project.id]) }}</div>
-    {% if rows %}<ul id="account-project-files-{{ project.id }}" class="account-project-files">{% for row in rows %}{% if row.heading %}<li><h4 class="sec">{{ row.heading }}</h4></li>{% endif %}{{ file_row(row, origin) }}{% endfor %}</ul>{% endif %}
-    </div>
+    {{ project_row(project, rows, origin, own_access, delete_scopes, in_drive, goes_to.get(project.id)) }}
     {% else %}<p class="empty">No projects yet</p>{% endfor %}
   </section>
   <section aria-labelledby="account-files">
     <h2 id="account-files" class="sec">Files without a project</h2>
-    {% if standalone %}<ul>{% for row in standalone %}{{ file_row(row, origin) }}{% endfor %}</ul>
+    {% if standalone %}<ul>{% for row in standalone %}{{ file_row(row, origin, own_access, delete_scopes[row.a.id], row.a.id in in_drive, 'My folder' if row.a.id in own_access else none, goes_to.get(row.a.id)) }}{% endfor %}</ul>
     {% else %}<p class="empty">No files yet</p>{% endif %}
   </section>
+  {% if put_count %}<details id="account-archive" class="account-details account-archive">
+    <summary>Archive · {{ put_count }}{{ icon.chevron() }}</summary>
+    <p class="set-note">Read only. Links still open for the people who have access.</p>
+    {% for project, rows in archived_projects %}
+    {{ project_row(project, rows, origin, own_access, delete_scopes, in_drive, state='archived', since=when(since[project.id])) }}
+    {% endfor %}
+    {% if archived_files %}<ul>{% for row in archived_files %}{% set meta %}Archived {{ when(since[row.a.id]) }} · {% if row.a.project %}from {{ project_titles[row.a.project] }}{% else %}{% if row.a.id in own_access %}My folder · {% endif %}{{ row.size }}{% endif %}{% endset %}{{ file_row(row, origin, own_access, delete_scopes[row.a.id], row.a.id in in_drive, state='inside' if row.a.project in since else 'archived', meta=meta) }}{% endfor %}</ul>{% endif %}
+  </details>{% endif %}
   </div>{% endif %}
   <div class="account-access">
+  {% if places %}{% include "account-places-panel.html" %}{% endif %}
   <section aria-labelledby="account-agents">
     <h2 id="account-agents" class="sec" tabindex="-1">Agent keys</h2>
     {% if agents %}<ul class="account-agent-list">
@@ -116,5 +164,21 @@
     <button type="button" class="btn account-menu-cancel" data-account-menu-close>Cancel</button>
   </div>
 </dialog>
-{{ menu.share_dialog('', company_only=email is not none) }}
+{{ menu.share_dialog('', company_only=email is not none, rows=places is not none) }}
+{% if goes_to %}<div id="move-dialog" class="scrim mid" hidden>
+  <form class="modal" method="post" action="/account/move" role="dialog" aria-modal="true" aria-labelledby="move-title" aria-describedby="move-who" tabindex="-1">
+    <h2 id="move-title"></h2>
+    <p id="move-who"></p>
+    {{ move.fields('', '', 'shared', confirm=True) }}
+    <div class="buttons"><button type="button" class="btn" data-close>Cancel</button><button type="submit" class="btn pri">Move</button></div>
+  </form>
+</div>{% endif %}
+{% if has_work %}<div id="delete-dialog" class="scrim mid" hidden>
+  <form class="modal" method="post" action="/account/delete" role="dialog" aria-modal="true" aria-labelledby="delete-title" aria-describedby="delete-what" tabindex="-1">
+    <h2 id="delete-title"></h2>
+    <p id="delete-what"></p>
+    <input type="hidden" name="kind"><input type="hidden" name="target"><input type="hidden" name="confirm">
+    <div class="buttons"><button type="button" class="btn" data-close>Cancel</button><button type="submit" class="btn pri">Delete</button></div>
+  </form>
+</div>{% endif %}
 {% endblock %}

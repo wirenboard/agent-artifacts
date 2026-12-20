@@ -49,6 +49,8 @@ def _number(value):
 
 def _event(event, kind, target):
     # Construct an allowlisted record; never serialize arbitrary server data.
+    if event == {"event": "archived"}:
+        return json.dumps(event, separators=(",", ":"))
     if not isinstance(event, dict) or event.get("event") not in (
         "waiting",
         "accepted",
@@ -106,6 +108,7 @@ def _checkpoint(state):
         "next_detail": None if state.next_detail is None else _id(state.next_detail),
         "review_closures": {_id(fid): _id(closure) for fid, closure in state.review_closures.items()},
         "review_notes": {_id(fid): _id(submission) for fid, submission in state.review_notes.items()},
+        "archived": state.archived is True,
     }
     encoded = json.dumps(data, separators=(",", ":"), allow_nan=False)
     if len(encoded.encode()) > MAX_CHECKPOINT_BYTES:
@@ -126,6 +129,7 @@ def _restore(state, encoded):
     )
     state.review_closures = {_id(fid): _id(closure) for fid, closure in data.get("review_closures", {}).items()}
     state.review_notes = {_id(fid): _id(submission) for fid, submission in data.get("review_notes", {}).items()}
+    state.archived = data.get("archived") is True
 
 
 def _origin(origin):

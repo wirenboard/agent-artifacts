@@ -64,7 +64,7 @@ def report_routes(
         ticket = prepare[kind](artifact, agent, fields)
         if ticket.confirmed_doc is not None:
             return ReportResult(ticket.confirmed_doc, False)
-        with drive.open(subject) as storage:
+        with drive.open(subject, root=store.drive_layout.root_of_file(artifact)) as storage:
             return journal.execute(ticket, DocsReport(storage, public_url=public_url, artifact_file_id=ticket.file_id))
 
     def problem(status: int, code: str, message: str, **extra) -> JSONResponse:

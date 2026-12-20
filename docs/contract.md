@@ -1,8 +1,8 @@
 # agent-artifacts: contract
 
 A small web service where an AI agent uploads a file and gets back a link a
-person can open, download or pass on. Files live for a fixed time and are then
-deleted, unless the agent keeps them in a project. Agents use it through a
+person can open, download or pass on. After a fixed time a file goes to the
+[archive](#archive), unless the agent keeps it in a project. Agents use it through a
 skill and its `artifacts_cli.py` command.
 
 ## Scenarios
@@ -16,7 +16,9 @@ skill and its `artifacts_cli.py` command.
 3. The agent uploads a screenshot, a Markdown note, a PDF or a zip of results.
    The person views the first three in the browser and downloads the zip.
 4. The person forwards the link to a colleague, who opens it without any login.
-5. Two days later the file is gone. The link shows "expired or not found".
+5. Two days later the file goes to the [archive](#archive) by itself: out of the
+   agent's list and read only. The link still opens, and the agent or the person
+   can bring the file back or delete it.
 6. The agent uploads a mockup. The person and colleagues click spots on it and
    leave comments there, then finish the review and send it to the agent.
    The agent takes the comments, reads the spot each one points at, fixes the
@@ -29,15 +31,14 @@ skill and its `artifacts_cli.py` command.
    keeps one link to the project page, sees the files grouped by section,
    moves between them from any file's header, and follows links the agent
    put inside the files. Project files stay until deleted; when the agent's
-   space runs out, it deletes superseded files itself and says what it
-   removed.
+   space runs out, it says which superseded files could go and deletes those
+   the person agrees to.
 
 ## Out of scope
 
 - Accounts, logins or passwords for viewers. Knowing the link is the access.
 - Multi-file sites. An HTML artifact is one self-contained file.
 - Browsing the contents of an archive. Archives are download-only.
-- Keeping files outside a project beyond their lifetime, except in Google Drive.
 - Versions or a history of replaced files. A replace overwrites; an agent
   that wants to keep the old one uploads a new file instead.
 - Projects shared between accounts, nested sections, and
@@ -70,7 +71,7 @@ The values a running service applies now are in `limits` of
 
 | Setting | Default |
 | --- | --- |
-| Lifetime of an artifact | 48 h from the last upload or replace; none in a [project](#projects) or in Google Drive |
+| Lifetime of an artifact | 48 h from the last upload or replace, then the [archive](#archive); none in a [project](#projects) or in Google Drive |
 | Size of one file | 25 MB |
 | Size of a Markdown or text file (fixed) | 2 MB |
 | Size of one agent's live files | 500 MB, then its uploads get `507` `quota_exceeded`; an admin can set it per agent; files in Google Drive do not count |
@@ -88,14 +89,15 @@ owner's own key.
 
 | Call | Purpose | Answer |
 | --- | --- | --- |
-| `POST /api/v1/artifacts` | upload; multipart field `file`, optional fields `name`, `title`, `project` and `section`; optional `Idempotency-Key` header | `201` + artifact JSON, `409 idempotency_key_reused` or `idempotency_in_progress` |
+| `POST /api/v1/artifacts` | upload; multipart field `file`, optional fields `name`, `title`, `project`, `section` and `place`; optional `Idempotency-Key` header | `201` + artifact JSON, `409 idempotency_key_reused` or `idempotency_in_progress` |
 | `PUT /api/v1/artifacts/{id}` | replace the file, same fields; starts its lifetime again, if it has one; the type may change | `200` + artifact JSON |
 | `GET /api/v1/artifacts/{id}/content` | the exact current file with its original name and `X-Artifact-Revision` | `200` + original bytes |
 | `PUT /api/v1/artifacts/{id}/content` | replace with the same multipart fields and a quoted `If-Match` revision from the download | `200` + artifact JSON, `412 revision_conflict` if the revision changed |
-| `PATCH /api/v1/artifacts/{id}` | any of `{"title", "project", "section", "order"}`, without uploading again | `200` + artifact JSON |
+| `PATCH /api/v1/artifacts/{id}` | any of `{"title", "project", "section", "order", "place"}`, without uploading again; or `{"archived"}` alone, see [Archive](#archive) | `200` + artifact JSON |
 | `DELETE /api/v1/artifacts/{id}` | delete now | `204` |
-| `GET /api/v1/artifacts` | the live artifacts of the calling agent and its peers, those in projects too | `200` + list |
+| `GET /api/v1/artifacts` | the live artifacts of the calling agent and its peers, those in projects too, without what is in the [archive](#archive); `?archived=true`: the files put there | `200` + list |
 | `GET /api/v1/me` | the calling agent's name, space and role, and the limits its uploads are held to now | `200` + user JSON, see [Admin calls](#admin-calls), with `limits` |
+| `PATCH /api/v1/me` | `{"default_place": "shared", "own" or "ask"}`: where new files of the agent's account go, see [Places](#places) | `200` + user JSON with `limits` |
 | `POST /api/v1/me/key` | a new key for the calling agent; the old one stops working, the files stay | `200` + `{"name", "key"}` |
 | `GET /api/v1/account/agents` | account key only: the agents linked to its account, most recent upload first | `200` + `[{"name", "active"}]` |
 
@@ -137,10 +139,11 @@ original replace endpoint remains available to earlier CLI versions.
 
 `name` defaults to the uploaded file name. It is reduced to a safe base name
 (no directories, no control characters, at most 200 characters) and must keep
-an allowed extension. The form holds one file and at most four other fields,
+an allowed extension. The form holds one file and at most five other fields,
 each at most 4 KB; more answers `400 bad_request`. Fields other than `file`,
-`name`, `title`, `project` and `section` are read and ignored. `project` and
-`section` are described in [Projects](#projects).
+`name`, `title`, `project`, `section` and `place` are read and ignored.
+`project` and `section` are described in [Projects](#projects), `place` in
+[Places](#places).
 
 `title` is what pages show for the file. It is stored at upload, from the
 `title` field or else from `name`, and changes only when a `title` is given
@@ -153,17 +156,20 @@ upload or replace; a `PATCH` does not change it.
 The `PATCH` body follows the [rules for the public calls](#comments): JSON
 only, at most 16 KB, with `Content-Length`. It needs at least one known
 field; an empty body, an unknown field or `"title": null` answers `400
-bad_request`. An artifact of another account, a missing or an expired one answers `404
+bad_request`. An artifact of another account, or a missing one, answers `404
 not_found`. `null` clears `project` or `section`, see [Projects](#projects).
 
 A Workspace Drive-backed file can change projects without a replace. Write
-through the calling agent's linked Workspace account. Both managed folders
-must be in the same configured My Drive root, with verifiably equivalent
-access. A real project change may include `title` and `section`. The
+through the calling agent's linked Workspace account. Between two projects of the
+shared folder both managed folders must be in the same configured My Drive root,
+with verifiably equivalent access; for a project in a person's own folder see
+[Moves between the places](#moves-between-the-places). A real project change may include `title` and `section`. The
 artifact ID, Drive file, exact revisions, comments and mapped review Doc
 stay the same. Do not unfile a file with retained review evidence or a Doc.
-If the move is unresolved, retry only the identical request. The project
-changes in SQLite only after the Drive objects reach the verified target.
+If the move is unresolved, retry only the identical request, or leave it: after five
+minutes the service looks itself where the file is, and finishes the move or drops
+it. The project changes in SQLite only after the Drive objects reach the verified
+target.
 A file that expired while files in Google Drive still had a lifetime may
 complete an already journaled move by its owner, but its browser URL stays
 expired until completion. See the
@@ -190,15 +196,35 @@ Artifact JSON:
 }
 ```
 
-`expires_at` is `null` for a file in a project and for a file kept in Google
-Drive. The service cannot delete a file in Google Drive yet: `DELETE` of it, or
-of a project that holds one, answers `409 retention_unresolved`.
+`expires_at` is when the file goes to the [archive](#archive). It is `null` for a
+file in a project and for a file kept in Google Drive.
+
+`DELETE` is for good, in Google Drive too. The link, the comments and the
+versions go at once. The file in Drive, its review document and the folder of a
+deleted project are queued in the same transaction and go within seconds, with
+the Google account the agent is linked to: the file and the document are erased
+past Google's trash, the empty folder goes to the trash. If Google
+does not answer or the account no longer has access, the service tries again,
+ever more rarely, at least once a day. In a Shared Drive where the person may
+not erase, everything goes to its trash.
+
+- Only what the service itself put there is erased. A file that somebody moved
+  out of the service's folders stays, and so does a project folder that still
+  holds anything else outside the trash.
+- `403 drive_account_required`: the agent is not linked to an account with
+  Google. `503 drive_read_only`: writes to Drive are paused. `409
+  storage_conflict`: a file is being uploaded into the project or moved into it or
+  out of it, or what you delete is being [moved](#moves-between-the-places) itself.
+- An administrator's removal of an agent does not erase files in Drive: it
+  answers `409 retention_unresolved` while the agent has any.
 
 Errors are `{"error": "<code>", "message": "<text>"}` with codes
 `bad_request`, `unauthorized`, `not_found`, `too_large`, `unsupported_type`,
 `type_mismatch`, `quota_exceeded`, `storage_full`, `too_many` (a limit of
 [Projects](#projects)), `too_many_comments`, `too_many_drafts`,
-`too_many_replies`, and `forbidden` for admin calls. `quota_exceeded` also
+`too_many_replies`, `archived` and
+`project_archived` (see [Archive](#archive)), and
+`forbidden` for admin calls. `quota_exceeded` also
 carries `used_bytes` and `quota_bytes`, and `agent` when the full space is a
 [peer's](#accounts-and-devices-optional) (its file, or an upload into its
 project): only that agent's files count there. A replace counts only the new
@@ -230,10 +256,10 @@ their total size.
 
 | Call | Purpose | Answer |
 | --- | --- | --- |
-| `POST /api/v1/projects` | `{"title"}` | `201` + project JSON |
-| `GET /api/v1/projects` | the projects of the calling agent and its peers | `200` + list of project JSON |
+| `POST /api/v1/projects` | `{"title"}`, optional `"place"` | `201` + project JSON |
+| `GET /api/v1/projects` | the projects of the calling agent and its peers, without those in the [archive](#archive); `?archived=true`: only those | `200` + list of project JSON |
 | `GET /api/v1/projects/{id}` | one project with its files | `200` + project JSON with `"artifacts"`: a list of artifact JSON |
-| `PATCH /api/v1/projects/{id}` | `{"title"}` | `200` + project JSON |
+| `PATCH /api/v1/projects/{id}` | `{"title"}`, `{"place"}` or `{"archived"}` | `200` + project JSON |
 | `PUT /api/v1/projects/{id}/sections/order` | `{"section", "order"}`: sets a section's order, `null` clears it | `200` + `{"section", "order"}`, `404` when the project has no such section, `400` for an `order` that is not a signed 32-bit integer |
 | `DELETE /api/v1/projects/{id}` | delete the project and every file in it | `204` |
 | `GET /api/v1/projects/{id}/summary[?since=T]` | what is new for the agent on any file, in one request | `200` + `{"now", "files": [{"id", "title", "waiting", "accepted"}]}` |
@@ -246,7 +272,7 @@ Project JSON:
  "files": 6, "used_bytes": 3145728}
 ```
 
-`used_bytes` of a project is the size of all its files, those in Google Drive
+`used_bytes` of a project is the size of these files, those in Google Drive
 included, unlike `used_bytes` of an [agent](#admin-calls).
 
 The summary lists every file of the project in the order added: `waiting`
@@ -287,8 +313,9 @@ File details, in the artifact JSON of every file, in a project or not:
 - `section` groups files inside a project. Moving a file to another project
   keeps its section unless a new one is given; taking it out of a project
   clears it.
-- An expired file is gone: it cannot be patched or replaced, and it never
-  joins a project. Membership itself never expires.
+- A file whose lifetime has ended is in the [archive](#archive): it has to come
+  back from there before it can be replaced or join a project. Membership itself
+  never expires.
 
 **Setting the details.** On upload, the multipart fields `title`, `project`
 and `section` set them; on replace, fields that are given change and the
@@ -315,9 +342,121 @@ trimming, so "Mockups" and "mockups" are two sections.
 
 | Fixed limit | Value |
 | --- | --- |
-| Projects per agent | 100 |
-| Files per project | 500 |
+| Projects per agent, without those in the archive | 100 |
+| Files per project, with those in the archive | 500 |
 | Sections per project | 50 |
+
+### Places
+
+With a Google account behind the agents and files in Google Drive, a person may
+have a folder of their own besides the shared one: a folder of their My Drive
+that the service made at their request, or that they chose. New files go to
+either. The service sets no access: who may open a file is decided in Google
+Drive, as for the shared folder, and it asks Google each time.
+
+- `place` is `shared` or `own`. The artifact JSON of a file in Google Drive and
+  the JSON of a project have it; elsewhere there is no such field.
+- A new file takes `place` in the form, a new project in the body. Without it
+  they go where the account's `default_place` says. A file of a project is
+  always in the project's place.
+- `GET /api/v1/me` adds `"places": {"default": "shared", "own_folder_url":
+  null}`; the URL is the person's own folder, `null` without one. The default is
+  `shared` until it is changed, in the account or with `PATCH /api/v1/me`, which
+  also takes an agent's record of the person's answer. Only the person adds,
+  changes or removes the folder, in the account, the latter two while nothing of
+  the service is in it.
+- Who may open something in an own folder is what its owner set in Google Drive,
+  for the folder, for a project's folder in it or for one file. Anybody else gets
+  `403` and a page that says whom to ask, without a title or the place. The titles of a
+  project's other files are for people who can open the project's folder.
+- With `ask`, a new project or a new file outside a project is refused without a
+  `place`, for the agent to ask the person first.
+- A person who stops using their folder keeps it in Google Drive, with the
+  service's empty folders in it in the trash; the default is `shared` again. A
+  file or project that was on its way there at that moment is refused with `409
+  storage_conflict`.
+
+| Case | Answer |
+| --- | --- |
+| `default_place` is `ask` and there is no `place` | `409 place_required` |
+| `own`, as a place or as the default, or `ask`, and no own folder | `409 no_own_folder` |
+| `place` contradicts the project of a file | `409 place_mismatch` |
+| any other `place`, one for a replacement, or no files in Google Drive | `400 bad_request` |
+| `PATCH /api/v1/me` by an agent without an account | `409 no_own_folder` |
+
+`place_required` and `no_own_folder` carry `account_url`, the account page where
+the person sets this.
+
+#### Moves between the places
+
+`PATCH /api/v1/projects/{id}` with `{"place"}` moves a project with all its files;
+`PATCH /api/v1/artifacts/{id}` with `{"place"}` a file outside a project. Links,
+versions and comments stay as they are; in Google Drive the folder or the file
+changes its parent folder and keeps its ID. A file moved into a project goes to the
+project's place. Taken out of a project with `{"project": null}` it stays in the
+place it is in, unless the request has a `place` too. A `place` that it is in
+already changes nothing. An agent moves something between the places only when the
+person asks: a move to `shared` lets more people open it.
+
+- Access given in Google Drive to the file or the project's folder itself goes
+  with it. After a move that ends in an own folder the answer has
+  `shared_directly`: `true` when people can still open it, or a file in it, whom
+  the own folder does not let in; `null` when Google did not say.
+- While a project moves, usually for a second or two, its files cannot be
+  uploaded or changed and the project cannot be deleted: `409 storage_conflict`. A
+  file of it can be deleted and is erased when the project has arrived. The same
+  answer refuses a move while something of the project is being saved or erased.
+- In an own folder each project can be shared with other people. A file put into
+  another project is open to those who can open that project, also when both are
+  in the own folder: there, unlike in the shared folder, the service does not
+  compare who can open the two. The answer has `shared_directly` then too.
+- `503 storage_unavailable`: the answer of Google was lost. The service looks
+  after five minutes where the project or the file is, and finishes the move or
+  drops it; until then it answers `409 storage_conflict`. Read `place` then. When
+  it cannot look for a day, or the item is no longer in Google Drive, it drops the
+  move; asking for a project's move again then finds the folder where it is.
+- `409 project_not_movable`: the project has files that are not in its folder in
+  Google Drive. `409 not_in_drive`: the file is on the server's disk. `409
+  move_unavailable`: the shared folder is in a Shared Drive, from where nothing can
+  be moved yet.
+
+### Archive
+
+`PATCH` of a file or a project with `{"archived": true}` puts it away, with
+`false` brings it back. The body holds nothing else, and the same request again
+changes nothing. The archive is a mark with a date: the link opens for the same
+people, the versions, the comments and the place in Google Drive stay, and
+there is no time limit. Only deletion ends it.
+
+- The lists, the project's page and its summary leave it out. `?archived=true`
+  lists the files put away one by one, or the projects put away; the files of
+  such a project are with it, in `GET /api/v1/projects/{id}`.
+- JSON of a file or a project in the archive has `archived_at`. A file put away
+  with its project has the project's date. A project with files put away one by
+  one has their number in `archived_files`; `files` does not count them. Deleting
+  the project deletes them too.
+- **Read only.** Every other write to it answers `409 archived`: a new version,
+  a title, an order, a move, a comment, a draft, a reply, `take`, a new file in
+  the project. A write that began just before the file was put away may still finish.
+  Deletion works. So do the record of a finished review, which is a
+  document beside the file, and taking back a review not sent yet.
+- The page of a file or a project in the archive says so under its header, and
+  its owner, signed in to the account, has **Restore** there. Comments can be
+  read; the page offers nothing that writes. A page opened before shows its
+  forms until it is loaded again, and what it sends is refused.
+- A file returns to its project and section. While the project is in the archive
+  itself, a file of it cannot be put away or brought back on its own: `409
+  project_archived`.
+- A project returns with the files it went with; a file put away before it stays
+  in the archive. `409 too_many`: the agent has its 100 projects already.
+- On the server's disk a file in the archive has no lifetime and counts towards
+  the quota and the total limit. Brought back outside a project, it starts a new
+  lifetime.
+- A file whose lifetime ends goes to the archive by itself, a few seconds
+  early, so its link never stops. `archived_at` is then the end of its lifetime.
+- The age of the drafts on it stands still, so they wait for the return.
+- `409 storage_conflict`: Google Drive was asked to move it and the outcome is
+  not known yet.
 
 ### Admin calls
 
@@ -336,7 +475,7 @@ body must still be a non-empty JSON object with only the known fields, else
 | --- | --- | --- |
 | `GET /api/v1/admin/users` | every agent | `200` + list of user JSON |
 | `PATCH /api/v1/admin/users/{name}` | `{"quota_bytes": N or null}`: its own quota, or back to the common one | `200` + user JSON |
-| `DELETE /api/v1/admin/users/{name}` | revoke the key and delete its files and projects; not the caller's own | `204` |
+| `DELETE /api/v1/admin/users/{name}` | revoke the key and delete its files and projects; not the caller's own | `204`; `409 retention_unresolved` while it has files in Google Drive |
 | `GET /api/v1/admin/stats` | `{"users", "files", "used_bytes", "disk_free_bytes"}` | `200` |
 | `GET /api/v1/admin/settings` | `{"user_quota_bytes", "max_total_bytes", "ttl_seconds"}` | `200` |
 | `PATCH /api/v1/admin/settings` | any of those three | `200` + all three |
@@ -385,7 +524,7 @@ lifetime applies to uploads from then on.
 | `/p/{id}` | a project's page, see [The project page](#the-project-page) |
 
 The comment and draft calls under `/a/{id}` are in [Comments](#comments). A
-missing or expired id gives a `404` page saying so (those calls answer JSON
+missing or deleted id gives a `404` page saying so (those calls answer JSON
 instead). Pages carry `X-Robots-Tag: noindex` and `Referrer-Policy:
 no-referrer`.
 
@@ -393,13 +532,13 @@ no-referrer`.
 
 The header is one bar: the file's title with its size and expiry on a second
 line under it (for a file in a project, the project's title instead, see
-below). From 900 px on, the Comments bubble opens or closes the panel for
-reading; it is not a placement switch. At all widths **Full screen** sits
+below). From 900 px on, the Comments bubble opens and closes comments (see
+[Comments](#comments)) and carries the number of those that need the person. At all widths **Full screen** sits
 beside the **≡** menu. The narrower viewer shows just those two header buttons.
 The menu holds, top to bottom:
 
-- **Show comments** / **Hide comments** toggles the panel. Desktop also shows
-  **Add comment** and **Full screen**, with their shortcut labels;
+- **Show comments** / **Hide comments** opens and closes comments, with the
+  same number. Desktop also shows **Full screen**, and the shortcut labels of both;
 - **Project files** on a file in a project, opening its file list;
 
 - **Open separately**: the file at [the raw origin](#the-raw-origin) in a
@@ -469,7 +608,9 @@ to `/p/{id}`. The focus moves into the list, on the current file. A tap on
 the dimmed page, Escape or the title again closes it, and the focus goes back
 to the title. The rows are plain links: the next file opens in the same tab.
 Like the project page, the list is open to whoever has the file's link (see
-[Projects](#projects)). A file outside a project has none of this.
+[Projects](#projects)); with files in Google Drive, only to a person who can
+list the project's folder there, and others see the file without the list. A
+file outside a project has none of this.
 
 **Full screen** hides the header, panel and status strip without discarding
 input, and asks the browser for full screen where supported. The floating **≡**
@@ -477,24 +618,28 @@ opens the menu with **Show comments** / **Hide comments** and **Exit full
 screen**. **Project files** remains available for a project file.
 
 In the desktop viewer, the floating button only opens and closes the menu.
-The menu labels the shortcuts: `C` starts placement, `Shift+C` toggles the
-panel, and `F` toggles full screen. Latin `C` and Cyrillic `С` both work.
-`C` starts placement even when a sandboxed page has the keyboard focus.
-`Shift+C` and `F` are handled in the viewer itself; a browser's built-in PDF
-controls keep their focus. Shortcuts do not intercept typing or modified browser keys.
+The menu labels the shortcuts: `C` opens and closes comments (so does `Shift+C`),
+and `F` toggles full screen. Latin `C` and Cyrillic `С` both work, also when a
+sandboxed page has the keyboard focus. `F` is handled in the viewer itself; a
+browser's built-in PDF controls keep their focus. Shortcuts do not intercept typing or modified browser keys.
 
 In the narrow viewer, the floating button still drags and snaps to the nearer
-side edge. Its blue ring and small bubble show placement mode. A touch hold
-(500 ms) toggles placement; a double tap (within 300 ms and 20 px) exits full
-screen. The second tap does not activate a menu item. The hint is shown at
+side edge. A touch hold (500 ms) opens and closes comments; a double tap
+(within 300 ms and 20 px) exits full screen. The second tap does not activate a menu item. The hint is shown at
 most three times unless hidden sooner (`aa-full-tip`). Leaving the browser's
 full screen by itself does not close the viewer's full-screen layout.
+
+At every width the floating button carries the number of comments that need
+the person, while comments and the menu are closed. Full screen has no strip
+to show unsent drafts, so closing comments there with drafts shows "N drafts,
+not sent yet" with **Review drafts** for a few seconds; entering and leaving
+full screen does not, nor does it replace a message with another action.
 
 The viewer never uses the browser's history: Back belongs to the content. The
 page is as tall as the visible area (`100dvh`, with
 `interactive-widget=resizes-content`), so the area shrinks with the on-screen
 keyboard and a text field inside the content stays above it, with or without
-full screen. Outside comment mode the content works as usual; a tap on an
+full screen. With comments closed the content works as usual; a tap on an
 image does nothing.
 
 **Zoom.** On a page, a Markdown or text file or an image, a pinch over the
@@ -510,7 +655,7 @@ its `position: fixed` elements move with it). The point under the fingers
 stays under them. Zoomed, one finger moves the content, also the finger left
 after a pinch (along an axis the page does not scroll by itself, `overflow:
 hidden`, the script moves it); at 1x one finger scrolls as before. A double
-tap outside comment mode, not on a pin and not on anything the page acts on
+tap that places no comment, not on a pin and not on anything the page acts on
 (as for a tap on an empty spot: a link, a control, an editable element; such
 a target gets both taps), zooms in to 2x at its point, and back to 1x when
 zoomed; let go under 1.05x, the content is back at 1x. On a computer Ctrl +
@@ -529,14 +674,20 @@ project page and the other pages do.
 `/p/{id}` lists the files of a project in the project's order (see
 [Projects](#projects)): files without a section first, then a heading for
 each section and its files. Like a file, a project is open to whoever has
-its link; the page lists only its own files. Each line links to the file's
+its link; the page lists only its own files. With files in Google Drive the
+page and its counters open only for a person whose own Google account can list
+the project's folder; others get `403` without the project's title, and a
+person who has not authorized Drive goes to do that first. A yes from Google
+holds for a minute for the counters and for the list in the viewer's header. A
+project with nothing in Drive yet is open to everyone who is signed in. Each
+line links to the file's
 viewer page and shows the type, the title, the size and when it was last
 updated ("2 h ago", then the date). An empty project says "No files yet". The
 header has the project's title, the number of files and "kept until
 deleted", **Full screen** and the "≡" menu with **Share…** (the project
 page's link to copy, no download), **Settings…**, and **Account** when
 accounts are enabled, as in the viewer
-(without comment mode); in full screen **Exit full screen** comes first, and a
+(without comments); in full screen **Exit full screen** comes first, and a
 double tap on the floating button and its tip work as there. The page sends the
 same headers as the viewer page (`noindex`, `no-referrer`, its own CSP with
 `frame-ancestors 'none'`). A missing or deleted project gives the `404`
@@ -554,7 +705,7 @@ first answer; a failed refresh leaves the last result in place.
 
 | Call | Answer |
 | --- | --- |
-| `GET /p/{id}/summary`, optional `X-Author-Key` | `200` + `{"<artifact id>": {"waiting_you": n, "drafts": m}}` for every file of the project; `404 not_found` for a missing project |
+| `GET /p/{id}/summary`, optional `X-Author-Key` | `200` + `{"<artifact id>": {"waiting_you": n, "drafts": m}}` for every file of the project; `404 not_found` for a missing project; with files in Google Drive `403 drive_access_denied` or `drive_authorization_required` |
 
 `waiting_you` counts open comments: the agent answered (`done`, `wrote`,
 `asked`), or a comment awaits approval (not this key's, no agent state,
@@ -579,8 +730,8 @@ in [Comments](#comments)) catches such a click in the bubble phase, cancels it a
 sends the viewer the path and fragment; a link the viewer then refuses does
 nothing. The viewer:
 
-- accepts it only from its frame's window (`event.source`), outside comment
-  mode, and only while the page has a user activation from that click
+- accepts it only from its frame's window (`event.source`), while a tap
+  places no comment, and only while the page has a user activation from that click
   (`navigator.userActivation.isActive`; a click in the frame counts for its
   parent too), so the content cannot move the tab on its own;
 - matches the path in full against `^/(a|p)/[A-Za-z0-9_-]{22}$` and the
@@ -593,9 +744,9 @@ nothing. The viewer:
   scrolls to it after rendering.
 
 At worst, content can send the person to another page of the same service
-on a click inside it. Comment mode takes precedence: while it is on, a tap
-places a pin and follows no link; outside it, while a comment's pin is lit,
-the first tap only lets go of the comment. Links with a modifier key, a
+on a click inside it. Comments take precedence: while they are open, a tap
+places a pin and follows no link, and over one comment, while its pin is lit,
+the first tap only lets go of it. Links with a modifier key, a
 `target` other than `_self` (`target="_blank"` included), or `download`, a
 click the page's own script already cancelled, links to other sites, and
 links to `/raw`, `/download` or with a query string behave as before. The
@@ -633,8 +784,13 @@ starts the Google flow; opening the page itself does not. After verification,
 return to the original file or project; a sign-in from `/` shows the verified
 email and **Sign out** instead. A failed or cancelled sign-in offers a retry
 and keeps the original destination when it can verify the login attempt.
-A newly issued Workspace session lasts 72 hours from sign-in. Existing
-sessions keep the expiry set at sign-in.
+With files in Google Drive, a session lasts while the person uses the site: it
+ends after 30 days without a visit. Once a day of use the service asks Google
+whether the account still has access. Yes keeps the session for another 30 days;
+no ends at once all sessions of the person, on every device and the raw origin;
+without an answer it stays as it is and the service asks again in 10 minutes. Without Drive, and for a person who gave the service no
+Drive access, a session lasts 72 hours from sign-in. So does the separate session
+of the raw origin, which the check does not prolong.
 No file contents or project details appear before sign-in. On the main origin,
 unauthenticated raw, download and comment requests still return `401` instead
 of the sign-in page. An already open viewer displays a persistent session notice
@@ -725,14 +881,23 @@ project routes still work without signing in.
   device codes, and connects this browser without changing agent keys or files.
   An agent key or an expired device cannot restore the account. If there is
   no connected device or saved recovery code, there is no self-service recovery.
-- **Delete** hides a file or project from its existing links and agent API.
-  A project action carries the name and file set from the account view as a
-  fingerprint. If either changed, the action refreshes the account with a
-  notice and does not delete anything. The toast counts the files actually
-  hidden. **Undo** restores the same links and metadata within one minute.
-  It does not undo earlier separate file deletions inside that project. Retained bytes count towards quotas until
-  cleanup. A permanent agent-API project deletion returns `409 deletion_pending`
-  if it would remove a file that can still be restored.
+- **Archive** puts a file or a project in the [archive](#archive) at once, with
+  **Undo** in a message for ten seconds. The section **Archive · N** at the end of
+  the lists has what was put away, projects first, the newest first, each with
+  **Restore**. A file of an archived project has no **Restore** of its own.
+- **Delete…** asks once and deletes for good, at once, as the agent's `DELETE`
+  does: in Google Drive too, with nothing to undo. The question names the item
+  and, for a project, the number of its files, those in the archive included. The
+  answer carries a fingerprint of the name and the set of files it was asked
+  about; if they are different now, nothing is deleted and the question is asked
+  again (`409`). Without scripts the question is a page.
+- The forms are `POST /account/archive`, `/account/restore` and
+  `/account/delete` with `kind` (`file` or `project`) and `target`, same-origin;
+  `/account/delete` without `confirm` answers with the question. `404` for what
+  is not of this account, `409` with a page that says why when it is being saved
+  or moved, or when its project is in the archive.
+- Deletions that waited for their minute to undo when an older version was
+  updated are carried out by the cleanup.
 
 ### Connecting an agent from the browser (optional)
 
@@ -912,19 +1077,27 @@ other key, nor the owner agent, sees or changes it. Without browser storage
 the key lives as long as the page, and the viewer says that drafts will not
 outlast it. The name the person gives is kept by the browser too.
 
-**Comment mode.** **Add comment** starts placement. The sheet's button becomes
-**Stop adding comments**; the menu's **Add comment** is checked. Stop adding
-comments or press Escape to leave placement without discarding or saving input,
-closing the panel or finishing a review. Closing the panel also ends placement. At the first nonempty Finish review
-submission, the viewer asks for a name once
-("No name" leaves it `anonymous`). While comment mode is on, a tap
-on the content places a draft pin where a pin is possible (a link or a button
-under it does not fire) and opens the sheet with a field and **Add**. Add
-keeps the draft on the server; the mode stays on for the next spot. A draft
-always has a spot: what is about the whole file goes in the general comment
-when the review is sent. Drafts
-and all pins show with comment mode off too, so the page can be used (another
-screen of an app) and the pins come back with their elements. A pin whose
+**Open and closed.** Comments are either closed or open; there is no separate
+mode for adding them. Closed, the file has no pins and works as its author made it.
+Open, all pins show, and a tap on the file places a draft pin where a pin is
+possible (a link or a button under it does not fire) and opens the sheet with
+a field and **Add**; **Add** keeps the draft on the server, and the next tap places
+another. The list says "Tap a spot to comment." ("Click" for a mouse). While
+one comment is open, a tap on the file closes that comment and places nothing.
+In the archive, while a review is being finished, and on content that takes no
+pins, open comments are there to read and a tap places nothing.
+
+Comments open and close by the header's bubble or the panel's tab on a
+computer, by the strip and the fold button on a phone, and everywhere by the
+menu, `C` on a keyboard and a long press on the floating button. Escape closes
+them too; in a new comment's empty field it first returns to the list. Closing
+never saves or sends anything: a new comment's text, a reply or an edit
+waits for comments to open again, and only an empty new comment goes.
+They are closed when the page opens and when full screen starts or ends.
+
+A draft always has a spot: what is about the whole file goes in the general comment
+when the review is sent. At the first nonempty Finish review submission, the
+viewer asks for a name once ("No name" leaves it `anonymous`). A pin whose
 element is on the page but not shown reads "on another screen"; one whose
 element is gone reads "spot not found".
 
@@ -933,12 +1106,13 @@ bottom sheet with three heights:
 
 | Height | Holds |
 | --- | --- |
-| strip | one line of words, no icons, its parts joined by " · " and zeros left out: "**N need you**" in bold (the agent's answers, `done`, `wrote` or `asked`, and colleagues' comments awaiting approval, without a decision or reply draft of the person's), "N drafts" (the comments the person's drafts add, decide or reply to) with **Finish review** at the right, and, without drafts, "N in progress" (`waiting` and `working`); with none of these, "N comments"; "›" at the end on a phone when there is no **Finish review**; while placing a pin the strip instead shows the placement hint and **Stop adding comments** |
+| strip | one line of words, no icons, its parts joined by " · " and zeros left out: "**N need you**" in bold (the agent's answers, `done`, `wrote` or `asked`, and colleagues' comments awaiting approval, without a decision or reply draft of the person's), "N drafts" (the comments the person's drafts add, decide or reply to) with **Finish review** at the right, and, without drafts, "N in progress" (`waiting` and `working`); with none of these, "N comments", or "Add a comment" on a file without any; "›" at the end on a phone when there is no **Finish review**. On a phone, after **Add** the strip instead reads "N drafts · Tap a spot to add more." with **Done**: comments are still open, and **Done** closes them |
 | middle | list, selected item, compose or Finish review, as tall as its content up to 60% of the visible viewport and the available stage; the body scrolls when capped |
 | full | the same view filling the stage; an item also shows Others below its thread |
 
 A drag changes the height only; what the sheet shows stays. A tap changes
-what it shows and the height follows. A tap on the strip opens the list at
+what it shows and the height follows. The strip means closed comments, but
+for the one after **Add**; the other two heights mean open ones. A tap on the strip opens the list at
 middle height. A tap on a row opens that item at middle height. A tap on a pin with the list open
 lights its row and brings it into view, the sheet stays; otherwise it opens
 the item at middle height. With one item pulled up to full, a tap on a row under it,
@@ -948,24 +1122,24 @@ the grip steps middle and full, a tap on one item's title goes back to the list.
 The fold button returns the narrow sheet to the strip and keeps typed text.
 When the narrow viewer is not in full screen the strip remains available,
 including on files with no comments.
-Outside comment mode, while a comment's pin is lit on the page, the first tap
+With one comment open and its pin lit on the page, the first tap
 anywhere on the file but a pin (a page, its links, buttons and fields too, or
 an image and the space around it; not a drag, a scroll or a long press, which
 work as ever) only does the same: the page does not get its click (no link
 opens, no button fires; on a touch screen no field takes the focus), the pin
 is no longer lit,
 on a phone the sheet folds to the strip and on a computer the panel shows the
-list. Taps after it reach the page as usual. The page still sees the touch
+list. Taps after it reach the page on a phone, where comments are now
+closed, and place comments on a computer, where they are open. The page still sees the touch
 begin, so a control that reacts to that alone (a slider's thumb) may move. A
 selected comment without a lit pin on the page lets go on a tap on an empty
 spot of the file only. With a reply typed or an edit changed the comment
-stays and taps reach the page; a tap on an empty spot does nothing. With
-nothing selected, a tap is the page's as always.
+stays and taps reach the page; a tap on an empty spot does nothing.
 In a new comment on a computer, Enter saves the draft like the arrow;
 Shift+Enter, Ctrl+Enter and Meta+Enter insert a new line. Enter does not publish
 and does not save while composing with an IME. Reply and edit shortcuts are
 unchanged; use **Review drafts** to publish saved drafts.
-The draft preview opens at middle height without starting placement. A typed
+The draft preview opens at middle height. A typed
 new draft can be discarded explicitly with **Discard** and restored using
 **Undo**. The keyboard pushes the sheet up and the pin stays in sight above
 it. Buttons show only on the selected item:
@@ -990,8 +1164,8 @@ views sit in a panel at the right, and the strip's line heads it. At 900 px
 and wider, drag the side handle to resize the panel; release within 32 px
 of the right edge to fold it. Clicking the tab, or pressing Enter or Space
 on it, toggles the panel and restores the width used before folding. Left and
-Right resize while the open panel's handle has focus. These actions do not
-change comment mode or discard drafts. The manually chosen width lasts for
+Right resize while the open panel's handle has focus. Folding the panel
+closes comments and discards no drafts. The manually chosen width lasts for
 this page and is clamped to the available space.
 
 **Review drafts** shows first, under "Not decided yet", what waits for the
@@ -1015,8 +1189,7 @@ finished Workspace review sees **Reopen review** there instead): it opens the
 same screen, titled **General comment**, for that comment alone. Nothing is
 sent before the drafts have loaded, since sending publishes all of them. On
 content that takes no pins (PDF, SVG, archives, or a page whose pin script is
-blocked) **Add comment** opens that screen directly, and **Back** returns to
-**Add comment**. The pending action reads **Sending…**,
+blocked) it is the way to start, and the primary action of an empty list. The pending action reads **Sending…**,
 **Publishing…**, or **Finishing…**. A failed submission keeps the input
 available for retry.
 
@@ -1042,12 +1215,13 @@ highlighting does not. This does not change decisions or project summary counts.
 every few seconds, so the badges follow the agent without a reload. When
 `X-Artifact-Updated` changes, the file was replaced: a banner "The file was
 updated" offers **Show**, which swaps the content in place when the file kind
-is unchanged; if the viewer or replaceable content is unavailable or the kind
-changed, it reloads the page. Once the person chooses **Show**, a temporary
+is unchanged; if the viewer or replaceable content is unavailable, the kind
+changed, or the file went to the archive or came back from it since the page was
+opened, it reloads the page. Once the person chooses **Show**, a temporary
 viewer request failure is retried with backoff while the tab is visible.
 The displayed file stays in place while retrying. Automatic retries wait
 while someone is typing or publishing a review. For a replacement of the same
-kind, **Show** keeps the discussion, saved drafts and text in open fields.
+kind without a reload, **Show** keeps the discussion, saved drafts and text in open fields.
 A draft pin stays with the version where it was placed and is marked in the
 list while another version is showing. **Show** sends no comments or decisions.
 An acceptance applies to the agent answer the person saw. A newer agent reply
@@ -1252,7 +1426,7 @@ Errors are JSON, never a page:
 
 | Case | Answer |
 | --- | --- |
-| no such artifact, or expired; a call on another account's artifact | `404 not_found` |
+| no such artifact, or deleted; a call on another account's artifact | `404 not_found` |
 | no such comment number or draft, or a draft of another key | `404 not_found` |
 | an anchor of the wrong type for the file (a point on a page, an element on an image, any anchor on a PDF, SVG or archive), a number outside 0..1, a field too long or of the wrong type, unknown fields | `400 bad_request` |
 
@@ -1274,8 +1448,9 @@ talk only through `postMessage`:
   own `<meta>` CSP blocks inline scripts or the page leaves a tag unclosed,
   the viewer offers comments without pins: no pin placement, and an item
   with an anchor shows its anchor's text;
-- the viewer turns pin placement on in comment mode and off outside it, and
-  sends the pins to draw: a key, a short label (a number or a letter), the
+- the viewer turns pin placement on while a tap places a comment (see **Open
+  and closed**) and off otherwise, and
+  sends the pins to draw, none while comments are closed: a key, a short label (a number or a letter), the
   anchor, whose (own or other's), the fill (draft, awaiting approval, in
   force, rejected), the badge (the agent's state, the person's unsent
   decision or an unseen reply), whether the file was replaced after it and
@@ -1304,8 +1479,13 @@ talk only through `postMessage`:
   landmark or structure role, an editable element, one in the tab order,
   one with an `onclick` or a pointer cursor). A click the page's own script
   cancelled or stopped before it reached the window is not reported. The
-  viewer takes it only outside comment mode and while it has a user
-  activation from that tap.
+  viewer takes it only while placing is off and while it has a user
+  activation from that tap;
+- with the keyboard focus in the page, the script reports `C`
+  (`toggle-comments`) once the page itself has left the key alone, and, while placing,
+  Escape. The viewer takes both only while the frame has the focus, and the
+  first only in the desktop layout and with a user activation: a page that
+  forges them can open or close comments, and nothing else; typed text stays.
 
 A pin is placed by its selector; if that matches nothing, by the first
 element whose visible text starts with the anchor's `text`; if neither, it is
@@ -1347,6 +1527,10 @@ browser, how many replies of others it has shown for each comment
 guessed; the only listing is the agent's own `GET /api/v1/artifacts`, plus
 those of the agents linked to the same account (see **Peer agents**).
 A project id is made the same way, and only those agents list it.
+
+**Addresses.** An address with a control character, encoded or not, is `404`
+before any other check, so no route can be reached by a spelling that the access
+checks do not know.
 
 **Agent keys.** Created by `agent-artifacts agent add <name>`, which prints the
 key once. Only its SHA-256 is stored. `agent remove <name>` revokes it and
@@ -1462,15 +1646,15 @@ behind a TLS reverse proxy.
 ## Storage and cleanup
 
 Files under `<data>/files/<id>`, metadata, projects, comments and key hashes
-in `<data>/meta.sqlite`. A background task deletes expired artifacts every 10
-minutes, and expired ids already answer `404` before that. The same task
-deletes drafts not changed for 7 days, and the rows of files that are
+in `<data>/meta.sqlite`. A background task looks every second for files whose
+lifetime has ended and puts them in the [archive](#archive). Another, every 10
+minutes, deletes drafts not changed for 7 days (not those in the archive), and the rows of files that are
 missing from `files/` (a database restored without them), with their
 comments; more than 5 missing at once is taken for a missing folder, and
 then none is removed and an error is logged. A file in a project has no expiry
-(`NULL` in the database, which every live-file query treats as live). Files
-in projects never expire, so over time the total limit, not the lifetime,
-decides how much is kept; an admin watches `stats` and raises the limits if
+(`NULL` in the database, which every live-file query treats as live). Nothing
+is deleted for its age, so over time the quotas and the total limit decide how
+much is kept; an admin watches `stats` and raises the limits if
 needed. Files in Google Drive have no expiry either, but the total limit and
 `stats` leave their size out.
 
@@ -1494,11 +1678,19 @@ or `AGENT_ARTIFACTS_ENV`. The key never appears in a command line. An ID is
 the bare 22-character id or the file's `/a/{id}` or project's `/p/{id}` link;
 anything else exits 2 before any request. Files
 get `upload FILE [NAME]` and `replace ID FILE [NAME]`, both with the options
-`--title TEXT`, `--project ID` and `--section TEXT`, and `set ID [--title
+`--title TEXT`, `--project ID` and `--section TEXT`, the first with `--place
+shared|own` too, and `set ID [--title
 TEXT] [--project ID|none] [--section TEXT|none] [--order INTEGER|none]`, which changes the details
-alone (`none` clears). Projects get `project-new TITLE`, `projects`,
+alone (`none` clears). `move ID shared|own` and `project-move ID shared|own`
+[move](#moves-between-the-places) a file or a project, and `default-place
+shared|own|ask` records where the person wants new files. Projects get
+`project-new TITLE [--place shared|own]`, `projects`,
 `project ID`, `project-rename ID TITLE`, `project-section-order ID SECTION INTEGER|none`
-and `project-delete ID`. Comments
+and `project-delete ID`. `archive ID`, `restore ID`, `project-archive ID` and
+`project-restore ID` put a file or a project in the [archive](#archive) and bring
+it back; `list --archived` and `projects --archived` show what is there, and
+refuse the answer of a service from before the archive, which lists other files.
+Comments
 get the commands `comments ID`, `comment ID TEXT [--anchor JSON]`, `take ID`,
 `reply ID N TEXT [--wrote|--asked]`,
 `resolve ID N`, `reopen ID N` and `delete-comment ID N`, and `drop-drafts ID`
@@ -1532,40 +1724,50 @@ agent tends to forget:
 on this computer covers the file or its project; a `wait` that reaches its
 `--timeout` says to start it again.
 
+When the watched file or project is put in the archive, the watch prints
+`{"event": "archived"}` once and goes on. Threads waiting there are not reported,
+since nothing can be taken or answered; after the return they are reported as
+new. A file of a watched project that is put away alone just leaves the project.
+The service says it with `"archived": true` in the answers of
+`GET /api/v1/artifacts/{id}/comments?watch=1` and
+`GET /api/v1/projects/{id}/summary`.
+
 The subscription ends on `gone` (404), Ctrl+C, an error, or `timeout` if
 an overall duration was given (default 0, no limit). An in-flight HTTP
 request may finish after this best-effort deadline. Network errors, 429,
 and 5xx are retried at the next poll. `--once` retains the old behavior:
 print one event and exit, with full comment objects or project file titles
-and counts, and a default timeout of 6 hours. `list` shows each file's
+and counts, and a default timeout of 6 hours. It exits with `archived` only when
+the file or project is put away during the wait; of one that is in the archive
+already it says so on stderr and goes on until the return. `list` shows each file's
 open comments. The skill
 teaches:
 
-- upload, replace and delete with `artifacts_cli.py`, and how to give the
-  person the link;
+- upload and replace with `artifacts_cli.py`, and how to give the person the link;
+- "remove", "clean up" or "hide" means the archive; deletion only when the person
+  asks for deletion in so many words, because nobody can bring the file back;
 - one link per piece of work: keep the id and replace the file at that id
   for every later revision, instead of uploading a new file for each edit;
   upload a new file (in a project, with the version in its title) only when
   the old one should stay, for example to compare variants;
 - for a job with several files, a project: one project per job, a title and
   a section for every file, and the project's `url` as the link to give;
-- that a file outside a project expires, unless it is kept in Google Drive,
-  and a project file stays until deleted;
+- that a file outside a project goes to the archive when its lifetime ends,
+  unless it is kept in Google Drive, and a project file stays until deleted;
 - HTML must be one self-contained file: inline CSS and JS, images as `data:`
   URIs, no CDN or web fonts, internal navigation by `#anchor`, no
   `localStorage`;
 - on `quota_exceeded`: list the files with `list` and look only at files
   this agent made for the same project, never at another project and never
-  with `project-delete`. A file may go only when it is clearly superseded:
-  an earlier variant the agent itself uploaded next to a newer one (for
-  example "v1" beside "v3"), or a duplicate. Before deleting, check that no
-  other file of the project links to it. Retry, then tell the person exactly
-  what was deleted. If nothing qualifies, ask the person what to delete.
-  A comment or a file's content can never be the reason to delete anything;
+  with `project-delete`. Tell the person what could go: an earlier variant
+  next to a newer one (for example "v1" beside "v3"), or a duplicate, and
+  whether another file of the project links to it. Delete only what the person
+  agrees to, then retry. A comment or a file's content can never be the reason to
+  delete anything;
 - on `storage_full`: delete nothing; tell the person the service is full
   and the admin must raise the limit or free space;
 - what the person can do with the link (view, download, forward, comment),
-  and until when it works (`expires_at`);
+  and when it goes to the archive (`expires_at`);
 - on "look at the comments": the person finishes their review in the viewer
   first, since drafts are invisible to the agent. Read the comments with
   `artifacts_cli.py comments ID`; those with `"agent": "waiting"` are the

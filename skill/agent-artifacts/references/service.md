@@ -66,9 +66,61 @@ it.
 
 The service calculates a standalone file's `expires_at` from its last
 upload or replacement. Project files and files kept in Google Drive have none
-(`expires_at` is `null`). The service cannot delete a file in Google Drive yet:
-`delete` of it, and `project-delete` of a project that holds one, answer
-`409 retention_unresolved`. Say so when the person asks to remove such a file.
+(`expires_at` is `null`). When it ends, the file goes to the archive by itself.
+
+## The archive, and deletion
+
+When a person asks to remove, hide or clean up something, put it in the archive:
+`archive <id>`, or `project-archive <pid>` for a project with its files. It leaves
+the lists and becomes read only; the link keeps opening for the same people, and
+versions and comments stay. Say what you put away, and that the links still work
+and it can be brought back. `restore <id>` and `project-restore <pid>` do that,
+when the person asks; a file returns to its project. `list --archived` and
+`projects --archived` show what is there.
+
+- Never put away or bring back what the person did not name or describe.
+- `archived` as an error: the file or its project is in the archive, so it takes
+  no version, comment or reply. Do not upload a copy instead: ask whether to
+  bring it back. `project_archived`: the same, and only the project as a whole can
+  be brought back.
+- The archive frees no space on a server without Google Drive.
+- "this service has no archive", or `bad_request` from `archive`: the service is
+  older. Say so, and do not delete instead.
+
+`delete` and `project-delete` are for good: the link, the comments and the
+versions go, and a file kept in Google Drive is erased there too, past Google's
+trash. Nobody can bring it back. Delete only what the person asked to delete in
+so many words; when the request could mean the archive, use the archive.
+
+## The shared folder and the person's own
+
+With Google Drive behind the service a person may have two places for files: the
+folder shared by everyone and one of their own. Who opens what is set in Google
+Drive. `me` shows `places`: the `default`, and `own_folder_url`, `null` without an
+own folder. `place` in the JSON of a file or project is `shared` or `own`.
+
+- Upload without `--place` unless the person named one: the file goes where they
+  chose by default, and a file of a project always to its project's place. Say
+  in the answer where it is when that is their own folder, since other people
+  need access in Google Drive before the link opens for them. When the default is
+  `shared` and the content is plainly not for everybody (pay, health, a person's
+  private matters), ask before the upload.
+- `place_required`: the person wants to be asked. Ask in one question which of the
+  two it is for this file or job, then repeat with `--place`. When they say it is
+  for good, record it: `default-place shared|own|ask`.
+- `no_own_folder`: only the person can add the folder, in their account
+  (`account_url` in the answer). Do not upload to the shared folder instead
+  without asking: more people would see the file.
+- Move something (`move <id> own`, `project-move <pid> shared`) only when the
+  person asks for that item. A move to `shared` lets everyone with access to the
+  shared folder open it with its earlier versions and comments: say so first
+  unless they already know. Links, versions and comments stay.
+- `shared_directly` in the answer to a move to `own`: with `true` tell the person
+  that some people were given access to it directly and can still open it, and
+  that this is changed in Google Drive; with `null` that Google did not say.
+- `storage_unavailable` or `storage_conflict` after a move: the service finishes or
+  drops it within some minutes. Read `place` again then, and do not delete or
+  upload a second copy meanwhile.
 
 ## Files of the account's other agents
 
@@ -95,27 +147,34 @@ the sections, their orders and the files in display order.
 
 `replace` preserves project, section, and title. Use `set <id> --project
 <pid>` for an authorized move, or `set <id> --project none` to make the file
-standalone; it then expires, unless it is kept in Google Drive. Workspace Drive
-moves require managed folders with equivalent access in the same configured My
-Drive root.
+standalone; its lifetime then starts, unless it is kept in Google Drive. Workspace Drive
+moves within the shared folder require managed folders with equivalent access in
+the same configured My Drive root. A file put into a project of the
+[other place](#the-shared-folder-and-the-persons-own) moves there too, and in the
+person's own folder each project can be shared with other people: in both cases
+the people who can open the file change, so do it only when they asked for it.
 Files with captured review evidence or a review Doc stay in projects.
-For an unresolved move, retry the identical `set` so discussion and Doc
-history remain with the original artifact.
+For an unresolved move, retry the identical `set`, or wait: after five minutes the
+service finishes or drops it itself. Discussion and Doc history remain with the
+original artifact.
 
 ## Browser extension
 
 A person who asks how to publish a screenshot of a browser tab, or how to
 install or connect the Agent Artifacts extension, sets it up themselves; the
 agent explains, in the person's language. It needs an account on this
-service with at least one agent connected to it, and Chrome, or Firefox 140
+service with at least one agent connected to it, and Chrome, or Firefox 142
 or later.
 
 1. **Get it.** The account page's **Extensions**, then **Set up the
    extension**, has the **Get the extension** link, these steps and this server's address
    with **Copy**; it shows only when the service sets `AA_EXTENSION_URL`.
    Otherwise the [extension's page](https://aadegtyarev.github.io/agent-artifacts/)
-   leads to the Chrome zip and the Firefox `.xpi`.
-   Chrome: take `agent-artifacts-chrome-X.Y.Z.zip`, not the `store-chrome` one, unzip it into a folder of its own and keep the folder, open
+   leads to the packages.
+   Chrome: the [Chrome Web Store](https://chromewebstore.google.com/detail/agent-artifacts/kbfakenndogbafdlckfleadnplfpmfpl);
+   it connects to a service of version 0.13.1 or later. For an older one, take
+   `agent-artifacts-chrome-X.Y.Z.zip` of a release, not the `store-chrome` one,
+   unzip it into a folder of its own and keep the folder, open
    `chrome://extensions`, turn on Developer mode, press **Load unpacked** and
    choose that folder. Firefox: in `about:addons` press the gear, then
    **Install Add-on From File…**, or drag the `.xpi` into a Firefox window.
