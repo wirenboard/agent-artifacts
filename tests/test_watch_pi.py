@@ -38,7 +38,7 @@ def bridge(monkeypatch, tmp_path):
     return mod, requests, replies
 
 
-@pytest.mark.parametrize("event", ["waiting", "accepted", "gone", "timeout"])
+@pytest.mark.parametrize("event", ["waiting", "accepted", "archived", "gone", "timeout"])
 def test_one_notice_to_starting_session(bridge, event, monkeypatch, capsys):
     mod, requests, _ = bridge
     url = f"https://example.com/a/{FILE_ID}"

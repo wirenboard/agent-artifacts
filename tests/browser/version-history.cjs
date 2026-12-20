@@ -161,6 +161,10 @@ async function checkMarker(frame, count, { dot }) {
         await datesRequest;
         assert.equal(await p.frameLocator('#frame').locator('#spot').textContent(), 'New version');
         const currentFrame = p.frames().find(f => f !== p.mainFrame() && new URL(f.url()).pathname === fixture.latest + '/raw');
+        // The pins of the current file come with its comments.
+        if (!await p.locator('#sheet-body').isVisible()) {
+          await click(touch ? p.locator('#strip-text') : p.locator('#comments-toggle'));
+        }
         const currentMark = await checkMarker(currentFrame, 6, { dot: true });
         if (touch) assert.equal(currentMark.side, 'left');
         if (process.env.SHOTS) await p.screenshot({ path: path.join(process.env.SHOTS, `latest-${width}-${colorScheme}-${text}.png`) });
@@ -176,9 +180,6 @@ async function checkMarker(frame, count, { dot }) {
           assert(await compact.isVisible());
           assert.equal(await compact.textContent(), '· v7');
           assert((await p.locator('#files-button .pt').boundingBox()).width >= 40);
-        }
-        if (!await p.locator('#sheet-body').isVisible()) {
-          await click(touch ? p.locator('#strip-text') : p.locator('#comments-toggle'));
         }
         const thread = p.locator('#sheet-body .it').filter({ hasText: 'An old pin' });
         await click(thread);

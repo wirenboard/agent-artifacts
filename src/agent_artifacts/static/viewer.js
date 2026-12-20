@@ -4,7 +4,7 @@
 // it snaps to the nearer side edge and this browser keeps its place. A
 // double tap on it leaves full screen; a tip beside it says so on the first
 // few entries (float-tip.js). The browser's history is never touched: Back belongs to the content. The
-// project page uses it too, without comment mode.
+// project page uses it too, without comments.
 (() => {
   const $ = (id) => document.getElementById(id);
   const fan = $("fan");
@@ -15,11 +15,10 @@
   const commentsToggle = $("comments-toggle");
   const desk = matchMedia("(min-width: 900px)");
   const desktopViewer = () => Boolean(commentsToggle) && desk.matches;
-  const commentMode = (start = false) => document.dispatchEvent(new CustomEvent("aa:comment-mode", { detail: { start } }));
   const items = () => [...list.querySelectorAll(".fan-item")].filter((i) => i.getClientRects().length);
   const GAP = 8; // between a button and its menu, and from the window's edges
   const DRAG_PX = 8; // a move shorter than this is a tap
-  const LONG_MS = 500; // held this long, still: comment mode on or off
+  const LONG_MS = 500; // held this long, still: comments open or close
   const PLACE_KEY = "aa-float-button";
   const tip = $("float-tip");
   let pointerKind = matchMedia("(pointer: coarse)").matches ? "touch" : "mouse";
@@ -124,14 +123,13 @@
     // Links navigate by themselves. Restore focus here when they open a
     // new tab. The file list and dialogs manage their own return focus.
     const from = opener;
-    closeFan(item.matches("a") || ["comments", "comment"].includes(act));
+    closeFan(item.matches("a") || act === "comments");
     if (act === "exit") exitFull();
     else if (act === "enter") enterFull();
     else if (act === "files") {
       document.dispatchEvent(new CustomEvent("aa:files", { detail: { from } }));
     }
     else if (act === "comments") commentsToggle.click();
-    else if (act === "comment") commentMode();
     else if (act === "share" || act === "settings") {
       document.dispatchEvent(new CustomEvent("aa:dialog", { detail: { name: act, from } }));
     }
@@ -163,11 +161,6 @@
   fan.addEventListener("focusout", (e) => {
     if (e.relatedTarget && !fan.contains(e.relatedTarget) && e.relatedTarget !== opener) closeFan(false);
   });
-
-  // Shown by the comments script's toast (see comments.js), the page's one.
-  const toast = (message, error = false) => document.dispatchEvent(
-    new CustomEvent("aa:toast", { detail: { message, error } }),
-  );
 
   // --- Full screen ------------------------------------------------------------
   const root = document.documentElement;
@@ -218,8 +211,7 @@
     if (!command) return;
     e.preventDefault();
     closeFan();
-    if (command === "start-comment") commentMode(true);
-    else if (command === "toggle-comments") commentsToggle.click();
+    if (command === "toggle-comments") commentsToggle.click();
     else if (document.body.classList.contains("full")) exitFull();
     else enterFull();
   });
@@ -330,7 +322,7 @@
     floatButton.setPointerCapture(e.pointerId);
     // A mouse over the content's frame would move inside the frame instead.
     document.body.classList.add("float-pressed");
-    // Held still: comment mode on or off, the button's second action.
+    // Held still: comments open or close, the button's second action.
     if (!commentsToggle || document.querySelector(".stage[data-history]") || (fan.classList.contains("viewer-fan") && e.pointerType !== "touch")) return;
     const held = drag;
     held.timer = setTimeout(() => {
@@ -339,12 +331,11 @@
       draggedAt = performance.now(); // its click does not open the menu
       closeTip();
       closeFan(false);
-      commentMode();
+      commentsToggle.click();
       // The press's own click, on letting go, does not land on what this
       // opened; see swallowUntil.
       swallowUntil = Infinity; // until released; releaseSoon sets the end
       if (navigator.vibrate) navigator.vibrate(12);
-      toast(document.body.classList.contains("commenting") ? "Commenting on" : "Commenting off");
     }, LONG_MS);
   });
   // After a long press, the click its release makes is dropped: while the
@@ -390,7 +381,10 @@
       : { at: performance.now(), x: e.clientX, y: e.clientY };
     drag = null;
     document.body.classList.remove("float-pressed");
-    if (!moved) return;
+    if (!moved) {
+      applyPlace(); // a long press opened or closed the sheet under it
+      return;
+    }
     draggedAt = performance.now();
     floatButton.classList.remove("dragging");
     const box = floatButton.getBoundingClientRect();

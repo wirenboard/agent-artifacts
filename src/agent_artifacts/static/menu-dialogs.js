@@ -1,6 +1,6 @@
 // The two dialogs of the ≡ menu (viewer.js sends aa:dialog), on the viewer
-// and the project page. Share: the page's link to copy, the file to
-// download. Settings: the name comments are signed with, the theme, the
+// and the project page, and those of the account's rows: Share, Move and
+// Delete. Share: the page's link to copy, the file to download. Settings: the name comments are signed with, the theme, the
 // text size, the pins' size, whether whose they are shows by shape too and
 // the colour of the notification dot.
 // Each setting applies at once and is kept in this browser; theme.js
@@ -9,7 +9,9 @@
 (() => {
   const $ = (id) => document.getElementById(id);
   const root = document.documentElement;
-  const dialogs = { share: $("share-dialog"), settings: $("settings-dialog") };
+  const dialogs = {
+    share: $("share-dialog"), settings: $("settings-dialog"), move: $("move-dialog"), delete: $("delete-dialog"),
+  };
   if (!dialogs.share) return;
 
   const read = (key) => {
@@ -96,17 +98,29 @@
   // The toast sits under the dialog's scrim, so the dialog says it itself.
   const link = $("share-link");
   const note = $("share-note");
-  document.addEventListener("aa:share-link", (e) => {
-    const { url, from } = e.detail || {};
-    if (typeof url !== "string") return;
-    link.value = url;
+  // The account has one dialog for all its rows: a row of the person's own
+  // folder says so and leads to its access in Google Drive.
+  function share({ shareLink, shareAccess }, from) {
+    link.value = shareLink;
+    const own = $("share-own");
+    if (own) {
+      const access = $("share-access");
+      own.hidden = shareAccess === undefined;
+      access.hidden = !shareAccess;
+      access.href = shareAccess || "";
+      const company = $("share-company");
+      if (company) company.hidden = !own.hidden;
+    }
     open("share", from);
+  }
+  document.addEventListener("aa:share-link", (e) => {
+    const { row, from } = e.detail || {};
+    if (typeof row?.shareLink === "string") share(row, from);
   });
   document.addEventListener("click", (e) => {
     const button = e.target.closest?.("[data-share-link]");
     if (!button) return;
-    link.value = button.dataset.shareLink;
-    open("share", button);
+    share(button.dataset, button);
   });
   link.addEventListener("focus", () => link.select());
   $("share-copy").addEventListener("click", () => {
@@ -149,7 +163,7 @@
   }
 
   // The name is kept only when it was changed here, so a person never asked
-  // is still asked when comment mode first comes on. Empty is No name, as
+  // is still asked when the first review is sent. Empty is No name, as
   // the name dialog's button. comments.js cleans it as the server wants.
   function saveName() {
     if (!nameInput) return;

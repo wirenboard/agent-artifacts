@@ -14,7 +14,6 @@ const fixture = JSON.parse(fs.readFileSync(process.env.FIXTURE_JSON));
       await page.goto(`${process.env.BASE_URL}/a/${fixture.ids[kind === 'compose' ? 'empty.html' : 'mixed.html']}`);
       await page.locator('#comments-toggle').click();
       if (kind === 'compose') {
-        await page.getByRole('button', { name: 'Add comment', exact: true }).click();
         await page.frameLocator('#frame').locator('body').click({ position: { x: 40, y: 20 } });
       } else {
         await page.locator('#sheet-body .it').first().click();

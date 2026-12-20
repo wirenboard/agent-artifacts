@@ -87,8 +87,29 @@ class WorkspaceDrive:
         self._folder_id, self._folder_kind, self._max_bytes = folder_id, folder_kind, max_bytes
         self._check_destination = check_destination
 
+    def still_allowed(self, subject: str) -> bool | None:
+        """Ask Google whether this person's grant still works; None when there is no answer or no grant."""
+        try:
+            refresh = self._grants.get(subject)
+            if refresh is None:
+                return None
+            refresh_access(self._workspace, refresh, timeout=_REFRESH_TIMEOUT)
+        except DriveGrantRequired:
+            try:  # left here, it would end the next session too, also one that was signed in without Drive
+                self._grants.forget(subject, refresh)
+            except DriveGrantStoreError:
+                pass
+            return False
+        except (DriveGrantStoreError, DriveTransientError):
+            return None
+        return True
+
     @contextmanager
-    def open(self, subject: str | None, *, control: DriveReadControl | None = None) -> Iterator[DriveStorage]:
+    def open(
+        self, subject: str | None, *, root: str | None = None, control: DriveReadControl | None = None
+    ) -> Iterator[DriveStorage]:
+        """Drive with this person's own grant, for what is under ``root``: the shared
+        folder by default, or the recorded folder of some person."""
         if self._check_destination is not None:
             self._check_destination()
         if subject is None:
@@ -106,11 +127,20 @@ class WorkspaceDrive:
         # The bearer is held for this operation only. This session never retries a
         # write after expiry, refreshes itself, or follows a redirect.
         with DriveAuthorizedSession(Credentials(access)) as session:
-            yield DriveStorage(
-                session,
-                self._folder_id,
-                folder_kind=self._folder_kind,
-                max_bytes=self._max_bytes,
-                project_layout=True,
-                account=subject,
-            )
+            yield self._storage(session, root, subject)
+
+    def beside(self, storage: DriveStorage, root: str | None) -> DriveStorage:
+        """The same person's Drive in the same session, for what is under another root."""
+        return self._storage(storage._session, root, storage._account)
+
+    def _storage(self, session, root: str | None, account: str | None) -> DriveStorage:  # noqa: ANN001
+        personal = root is not None and root != self._folder_id
+        return DriveStorage(
+            session,
+            root if personal else self._folder_id,
+            folder_kind="my-drive" if personal else self._folder_kind,
+            max_bytes=self._max_bytes,
+            project_layout=True,
+            personal=personal,
+            account=account,
+        )

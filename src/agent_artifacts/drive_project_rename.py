@@ -6,7 +6,7 @@ import secrets
 from dataclasses import astuple, dataclass
 from typing import TYPE_CHECKING
 
-from .drive_layout import UNFILED_NAME, _available_name, _key, _label, project_scope
+from .drive_layout import _available_name, _key, _label, folder_name_taken, project_scope, require_settled
 from .drive_rename import verify_name_change
 from .drive_storage import DriveStorage
 from .store import DriveConflict, Project
@@ -88,6 +88,7 @@ class DriveProjectRenames:
                 "SELECT 1 FROM drive_moves WHERE old_project=? OR new_project=?", (project_id, project_id)
             ).fetchone():
                 raise DriveConflict("a file move involving this project is unresolved")
+            require_settled(db, project_id)
             active = self._active(db, project_id)
             if active is not None:
                 if active.new_title != title:
@@ -103,18 +104,9 @@ class DriveProjectRenames:
             if preferred == _label(project.title):
                 return self._title(db, project_id, owner, title)
 
-            def occupied(key: str) -> bool:
-                return (
-                    key == _key(UNFILED_NAME)
-                    or db.execute(
-                        "SELECT 1 FROM drive_folders WHERE name_key=? AND folder_id!=?", (key, folder_id)
-                    ).fetchone()
-                    is not None
-                    or db.execute("SELECT 1 FROM drive_project_renames WHERE new_name_key=?", (key,)).fetchone()
-                    is not None
-                )
-
-            new_name = _available_name(preferred, project_id, occupied)
+            new_name = _available_name(
+                preferred, project_id, lambda key: folder_name_taken(db, root_id, key, besides=folder_id)
+            )
             if new_name == old_name:
                 return self._title(db, project_id, owner, title)
             operation = ProjectRename(

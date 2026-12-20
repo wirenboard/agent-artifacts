@@ -237,7 +237,7 @@ def test_pdf_head_ranges_and_unavailable_preserves_metadata(env):
         response = client.get(path)
         assert response.status_code == 503
         assert b"sensitive provider detail" not in response.content
-    assert store.purge_expired() == 0
+    assert store.clean_up() == 0
     assert store.get_drive(artifact_id) is not None
     assert store.comments(artifact_id, owner="agent")[1] == [comment]
 

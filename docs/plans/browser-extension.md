@@ -77,8 +77,8 @@ Each slice is a separate reviewed pull request.
      measures the page for Full page, and the package has optional access
      to all sites (`<all_urls>`), asked on the first Full page: Firefox gives
      `tabs.captureTab` only with it. Chrome has no Full page and no access
-     to all sites. Firefox needs 140 or later (the
-     data-collection declaration AMO requires).
+     to all sites. Firefox needs 142 or later (the
+     data-collection declaration AMO requires, which Firefox for Android has from 142).
    - A server without accounts is recognised by `GET /oauth/authorize` without
      parameters: `404` there, `400` on a server with accounts.
    - The Chrome ID is pinned with the manifest `key`, the Firefox one with

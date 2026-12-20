@@ -22,12 +22,15 @@ from pathlib import Path
 from typing import BinaryIO
 
 from . import accounts, kinds, trash
+from .archive import Archive
 from .credentials import NAME_RE as NAME_RE
 from .credentials import hash_key as hash_key
 from .credentials import new_key as _new_key
+from .drive_erase import EraseBlocked, in_drive
+from .drive_layout import ROOTS_SCHEMA as DRIVE_ROOTS_SCHEMA
 from .drive_layout import SCHEMA as DRIVE_LAYOUT_SCHEMA
-from .drive_layout import DriveLayout, display_name, project_scope
-from .drive_storage import DriveError, DriveRevision, DriveStorage
+from .drive_layout import DriveLayout, display_name, project_scope, require_own_root, require_settled
+from .drive_storage import DriveAccessError, DriveCapacityError, DriveError, DriveRevision, DriveStorage
 from .review_finish_queue import SCHEMA as REVIEW_FINISH_SCHEMA
 from .review_finish_queue import UNDO_SECONDS, draft_digest
 from .review_submissions import (
@@ -443,6 +446,41 @@ def _drop_drive_lifetimes(db: sqlite3.Connection) -> None:
     )
 
 
+def _migrate_to_v28(db: sqlite3.Connection) -> None:
+    from .drive_erase import SCHEMA
+
+    for statement in _statements(SCHEMA):
+        db.execute(statement)
+
+
+def _migrate_to_v29(db: sqlite3.Connection) -> None:
+    """More than one root in Drive. Foreign keys are off while migrating, so the
+    files' names keep pointing at the folders by ID."""
+    for statement in _statements(DRIVE_ROOTS_SCHEMA):
+        db.execute(statement)
+
+
+def _migrate_to_v30(db: sqlite3.Connection) -> None:
+    from .own_folder import SCHEMA
+
+    for statement in _statements(SCHEMA):
+        db.execute(statement)
+
+
+def _migrate_to_v31(db: sqlite3.Connection) -> None:
+    from .drive_project_moves import SCHEMA
+
+    for statement in _statements(SCHEMA):
+        db.execute(statement)
+
+
+def _migrate_to_v32(db: sqlite3.Connection) -> None:
+    from .archive import SCHEMA
+
+    for statement in _statements(SCHEMA):
+        db.execute(statement)
+
+
 # _MIGRATIONS[i] takes a database from version i (PRAGMA user_version) to
 # i + 1. Append only: each runs once, in one transaction with its version bump,
 # so a start cut short leaves a version the next start goes on from.
@@ -474,6 +512,11 @@ _MIGRATIONS: tuple[Callable[[sqlite3.Connection], None], ...] = (
     _migrate_to_v25,
     _migrate_to_v26,
     _migrate_to_v27,
+    _migrate_to_v28,
+    _migrate_to_v29,
+    _migrate_to_v30,
+    _migrate_to_v31,
+    _migrate_to_v32,
 )
 
 
@@ -530,6 +573,7 @@ class Artifact:
     section: str | None = None
     revision: str = field(default="", compare=False)
     order: int | None = None
+    archived_at: float | None = None  # its own, or its project's
     version_id: str | None = field(default=None, compare=False)
 
 
@@ -540,7 +584,8 @@ _ARTIFACT_SQL = (
     "(SELECT COUNT(*) FROM comments c WHERE c.artifact_id = a.id AND c.resolved_at IS NULL), "
     "COALESCE(a.replaced_at, a.created_at), "
     # Rows written by older code after a rollback have no title.
-    "COALESCE(a.title, a.name), a.project, a.section, a.revision, a.sort_order "
+    "COALESCE(a.title, a.name), a.project, a.section, a.revision, a.sort_order, "
+    "COALESCE(a.archived_at, (SELECT p.archived_at FROM projects p WHERE p.id = a.project)) "
     "FROM visible_artifacts a"
 )
 
@@ -706,7 +751,7 @@ class DriveAttemptObservation:
 
 
 class DriveRetentionBlocked(sqlite3.IntegrityError):
-    """Drive-backed metadata is retained until deletion policy is decided."""
+    """Nobody whose Google account could delete the file in Drive was named."""
 
 
 class DriveArtifactError(Exception):
@@ -744,18 +789,18 @@ class Project:
     owner: str
     title: str
     created_at: float
-    files: int
+    files: int  # without those archived one by one
     used_bytes: int
+    archived_files: int = 0
+    archived_at: float | None = None
 
 
 _PROJECT_SQL = (
-    "SELECT p.id, p.owner, p.title, p.created_at, COUNT(a.id), COALESCE(SUM(a.size), 0) "
+    "SELECT p.id, p.owner, p.title, p.created_at, COUNT(a.id) FILTER (WHERE a.archived_at IS NULL), "
+    "COALESCE(SUM(a.size) FILTER (WHERE a.archived_at IS NULL), 0), "
+    "COUNT(a.id) FILTER (WHERE a.archived_at IS NOT NULL), p.archived_at "
     "FROM visible_projects p LEFT JOIN visible_artifacts a ON a.project = p.id"
 )
-
-
-class DeletionPending(Exception):
-    """A project has a file still inside its independent Undo window."""
 
 
 class NameTaken(Exception):
@@ -821,8 +866,15 @@ class Store:
         finally:
             db.close()
         self.accounts = accounts.Accounts(self._conn, self.clock)
-        self.trash = trash.Trash(self._conn, self.clock, self.accounts.bound_account, DRAFT_TTL_SECONDS)
+        self.trash = trash.Trash(self._conn, self.clock, self.accounts.bound_account, self.storage.delete)
         self.drive_layout = DriveLayout(self._conn)
+        self.archive = Archive(
+            self._conn,
+            lambda: self.clock(),
+            lambda db: self.settings(db)["ttl_seconds"],
+            DRAFT_TTL_SECONDS,
+            MAX_PROJECTS,
+        )
 
     @contextmanager
     def _conn(self, *, write: bool = False) -> Iterator[sqlite3.Connection]:
@@ -1079,16 +1131,19 @@ class Store:
             raise NoSuchItem
         return row[0]
 
-    def list_for_account(self, agent: str) -> list[Artifact]:
-        """The live files of ``agent`` and of its peers, oldest first."""
-        found = [a for name in self.account_peers(agent) for a in self.list(name)]
+    def list_for_account(self, agent: str, *, archived: bool = False) -> list[Artifact]:
+        """The live files of ``agent`` and of its peers, oldest first; with
+        ``archived`` those put in the archive one by one instead."""
+        found = [a for name in self.account_peers(agent) for a in self.list(name, archived=archived)]
         return sorted(found, key=lambda a: (a.created_at, a.id))
 
-    def list(self, owner: str) -> list[Artifact]:
+    def list(self, owner: str, *, archived: bool = False) -> list[Artifact]:
+        """The files of an archived project are in neither list: it has them."""
+        chosen = "a.archived_at IS NOT NULL" if archived else "a.id IN (SELECT id FROM active_artifacts)"
         with self._conn() as db:
             rows = db.execute(
                 f"{_ARTIFACT_SQL} WHERE a.owner = ? AND (a.expires_at IS NULL OR a.expires_at > ?) "
-                "ORDER BY a.created_at",
+                f"AND {chosen} ORDER BY a.created_at",
                 (owner, self.clock()),
             ).fetchall()
         return [Artifact(*r) for r in rows]
@@ -1152,8 +1207,6 @@ class Store:
                 if artifact is None:
                     return None
                 self.storage.publish(staged, new_id)
-                if artifact.expires_at is not None and artifact.expires_at <= now:
-                    return None
         return artifact
 
     def has_pending_drive_move(self, artifact_id: str, *, owner: str) -> bool:
@@ -1369,8 +1422,19 @@ class Store:
             )
             if placed is None:
                 raise _DrivePreflightMissing
+            require_settled(db, placed[0])
+            if expected is None and placed[0] is not None and drive.project_layout:
+                [root] = db.execute("SELECT drive_root FROM projects WHERE id = ?", (placed[0],)).fetchone()
+                if root != (drive.folder_id if drive.personal else None):
+                    raise DriveConflict("the project has moved to another Drive folder")
             if old_artifact is not None:
-                managed = db.execute("SELECT preferred FROM drive_names WHERE artifact_id = ?", (new_id,)).fetchone()
+                managed = db.execute(
+                    "SELECT n.preferred, f.root_id FROM drive_names n "
+                    "JOIN drive_folders f ON f.folder_id = n.folder_id WHERE n.artifact_id = ?",
+                    (new_id,),
+                ).fetchone()
+                if managed and managed[1] != drive.folder_id:
+                    raise DriveConflict("the file has moved to another Drive folder")
                 if managed and (
                     placed[0] != old_artifact.project or display_name(title or old_artifact.title, name) != managed[0]
                 ):
@@ -1399,6 +1463,11 @@ class Store:
             def claim() -> None:
                 with self._conn(write=True) as db:
                     preflight(db)
+                    if (
+                        reserved
+                        and not db.execute("SELECT 1 FROM drive_names WHERE artifact_id = ?", (new_id,)).fetchone()
+                    ):
+                        raise DriveConflict("the folder was given up while the file was on its way")
                     try:
                         db.execute(
                             "INSERT INTO drive_attempts VALUES (?, ?, ?, ?, NULL, ?)",
@@ -1407,12 +1476,17 @@ class Store:
                     except sqlite3.IntegrityError:
                         raise DriveConflict("Drive file has an unresolved write") from None
 
-            if expected is not None:
-                revision = drive.replace(file_id, src, operation_id=operation_id, before_write=claim)
-            else:
-                revision = drive.create(
-                    provider_name, src, file_id=file_id, operation_id=operation_id, before_write=claim, **kwargs
-                )
+            try:
+                if expected is not None:
+                    revision = drive.replace(file_id, src, operation_id=operation_id, before_write=claim)
+                else:
+                    revision = drive.create(
+                        provider_name, src, file_id=file_id, operation_id=operation_id, before_write=claim, **kwargs
+                    )
+            except (DriveAccessError, DriveCapacityError):
+                with self._conn(write=True) as db:  # Google refused, so nothing was written
+                    db.execute("DELETE FROM drive_attempts WHERE operation_id = ?", (operation_id,))
+                raise
             if revision.file_id != file_id:
                 raise DriveArtifactError("Drive write returned a different file ID")
         except _DrivePreflightMissing:
@@ -1427,6 +1501,8 @@ class Store:
                 (revision.revision_id, operation_id),
             ).rowcount
             if updated != 1:
+                if not db.execute("SELECT 1 FROM artifacts WHERE id = ?", (new_id,)).fetchone() and expected:
+                    return None  # deleted while its new version was on the way
                 raise RuntimeError("Drive write attempt missing")
         with self._conn(write=True) as db:
             now = self.clock()
@@ -1522,7 +1598,9 @@ class Store:
             # replace always has an earlier created_at.
             db.execute(
                 "UPDATE artifacts SET name = ?, title = COALESCE(?, title), kind = ?, "
-                "size = ?, expires_at = ?, replaced_at = ?, project = ?, section = ?, "
+                # One that went to the archive during its upload has no lifetime there.
+                "size = ?, expires_at = CASE WHEN archived_at IS NULL THEN ? END, replaced_at = ?, "
+                "project = ?, section = ?, "
                 "added_at = ? WHERE id = ?",
                 (name, title, kind, size, expires, self.clock(), *placed, new_id),
             )
@@ -1668,37 +1746,42 @@ class Store:
             {"project": project, "section": section, "id": artifact_id},
         ).fetchone()
         if files >= MAX_PROJECT_FILES:
-            raise TooMany(f"a project holds at most {MAX_PROJECT_FILES} files")
+            raise TooMany(f"a project holds at most {MAX_PROJECT_FILES} files, those in the archive included")
         if section is not None and not same and sections >= MAX_SECTIONS:
             raise TooMany(f"a project holds at most {MAX_SECTIONS} sections")
         return project, section, added_at
 
     # Projects; their files go with them (ON DELETE CASCADE).
 
-    def add_project(self, owner: str, title: str) -> Project:
-        """Raises TooMany past MAX_PROJECTS."""
+    def add_project(self, owner: str, title: str, *, drive_root: str | None = None) -> Project:
+        """``drive_root``: a person's own folder, None for the shared one. Raises TooMany past MAX_PROJECTS,
+        DriveConflict when that folder is no longer theirs."""
         project = Project(secrets.token_urlsafe(16), owner, title, self.clock(), 0, 0)
         with self._conn(write=True) as db:
-            sql = "SELECT COUNT(*) FROM projects WHERE owner = ?"
+            sql = "SELECT COUNT(*) FROM projects WHERE owner = ? AND archived_at IS NULL"
             if db.execute(sql, (owner,)).fetchone()[0] >= MAX_PROJECTS:
                 raise TooMany(f"an agent has at most {MAX_PROJECTS} projects")
+            if drive_root is not None:
+                require_own_root(db, drive_root)
             db.execute(
-                "INSERT INTO projects (id, owner, title, created_at) VALUES (?, ?, ?, ?)",
-                (project.id, owner, title, project.created_at),
+                "INSERT INTO projects (id, owner, title, created_at, drive_root) VALUES (?, ?, ?, ?, ?)",
+                (project.id, owner, title, project.created_at, drive_root),
             )
         return project
 
-    def projects(self, owner: str) -> list[Project]:
+    def projects(self, owner: str, *, archived: bool = False) -> list[Project]:
         with self._conn() as db:
             rows = db.execute(
-                f"{_PROJECT_SQL} WHERE p.owner = ? GROUP BY p.id ORDER BY p.created_at, p.id",
-                (owner,),
+                f"{_PROJECT_SQL} WHERE p.owner = ? AND (p.archived_at IS NOT NULL) = ? "
+                "GROUP BY p.id ORDER BY p.created_at, p.id",
+                (owner, archived),
             ).fetchall()
         return [Project(*r) for r in rows]
 
-    def projects_for_account(self, agent: str) -> list[Project]:
-        """The projects of ``agent`` and of its peers, oldest first."""
-        found = [p for name in self.account_peers(agent) for p in self.projects(name)]
+    def projects_for_account(self, agent: str, *, archived: bool = False) -> list[Project]:
+        """The projects of ``agent`` and of its peers, oldest first; with
+        ``archived`` those in the archive instead."""
+        found = [p for name in self.account_peers(agent) for p in self.projects(name, archived=archived)]
         return sorted(found, key=lambda p: (p.created_at, p.id))
 
     def _project(self, db: sqlite3.Connection, project_id: str, owner: str | None) -> Project | None:
@@ -1754,7 +1837,7 @@ class Store:
             if project is None:
                 return None
             rows = db.execute(
-                f"{_ARTIFACT_SQL} WHERE a.project = ? ORDER BY a.added_at, a.id",  # noqa: S608
+                f"{_ARTIFACT_SQL} WHERE a.project = ? AND a.archived_at IS NULL ORDER BY a.added_at, a.id",  # noqa: S608
                 (project_id,),
             ).fetchall()
             saved = dict(
@@ -1809,7 +1892,7 @@ class Store:
                 "AND c2.resolved_at IS NULL))) "
                 "FROM visible_artifacts a LEFT JOIN comments c "
                 "ON c.artifact_id = a.id AND c.resolved_at IS NULL "
-                "WHERE a.project = :p AND (a.expires_at IS NULL OR a.expires_at > :now) "
+                "WHERE a.project = :p AND a.archived_at IS NULL AND (a.expires_at IS NULL OR a.expires_at > :now) "
                 "GROUP BY a.id",
                 args,
             ).fetchall()
@@ -1835,7 +1918,7 @@ class Store:
                 "COALESCE(SUM(c.agent = 'waiting' AND c.resolved_at IS NULL), 0), "
                 "COALESCE(SUM(c.resolved_at > :since), 0) "
                 "FROM visible_artifacts a LEFT JOIN comments c ON c.artifact_id = a.id "
-                "WHERE a.project = :p AND (a.expires_at IS NULL OR a.expires_at > :now) "
+                "WHERE a.project = :p AND a.archived_at IS NULL AND (a.expires_at IS NULL OR a.expires_at > :now) "
                 "GROUP BY a.id ORDER BY a.added_at, a.id",
                 args,
             ).fetchall()
@@ -1857,30 +1940,21 @@ class Store:
             )
             return self._project(db, project_id, owner)
 
-    def delete_project(self, project_id: str, *, owner: str) -> bool:
+    def delete_project(self, project_id: str, *, owner: str, erase_as: str | None = None) -> bool:
         """The project, its files and their comments: the rows in one
         transaction, then the files."""
-        with self._conn(write=True) as db:
-            if self._project(db, project_id, owner) is None:
-                return False
-            if db.execute(
-                "SELECT 1 FROM account_deletions d JOIN artifacts a ON a.id = d.artifact_id "
-                "WHERE a.project = ? AND d.deadline > ? LIMIT 1",
-                (project_id, self.clock()),
-            ).fetchone():
-                raise DeletionPending
-            if db.execute(
-                "SELECT 1 FROM drive_refs d JOIN artifacts a ON a.id = d.artifact_id WHERE a.project=? "
-                "UNION ALL SELECT 1 FROM drive_moves WHERE old_project=? OR new_project=? LIMIT 1",
-                (project_id,) * 3,
-            ).fetchone():
-                raise DriveRetentionBlocked
-            ids = [r[0] for r in db.execute("SELECT id FROM artifacts WHERE project = ?", (project_id,))]
-            gone = db.execute("DELETE FROM projects WHERE id = ? AND owner = ?", (project_id, owner)).rowcount > 0
-        if gone:
-            for artifact_id in ids:
-                self.storage.delete(artifact_id)
-        return gone
+        try:
+            with self._conn(write=True) as db:
+                if self._project(db, project_id, owner) is None:
+                    return False
+                if erase_as is None and in_drive(db, project=project_id):
+                    raise DriveRetentionBlocked
+                on_disk = trash.forget(db, "project", project_id, erase_as, self.clock())
+        except EraseBlocked as reason:
+            raise DriveConflict(str(reason)) from None
+        for artifact_id in on_disk:
+            self.storage.delete(artifact_id)
+        return True
 
     # Comments and drafts; they go with their artifact (ON DELETE CASCADE).
 
@@ -2538,29 +2612,30 @@ class Store:
             if have + numbers.count(n) > MAX_REPLIES:
                 raise TooManyReplies
 
-    def delete(self, artifact_id: str, *, owner: str) -> bool:
-        with self._conn(write=True) as db:
-            if db.execute(
-                "SELECT 1 FROM drive_refs d JOIN visible_artifacts a ON a.id = d.artifact_id "
-                "WHERE a.id = ? AND a.owner = ?",
-                (artifact_id, owner),
-            ).fetchone():
-                raise DriveRetentionBlocked
-            sql = (
-                "DELETE FROM artifacts WHERE id = ? AND owner = ? "
-                "AND id IN (SELECT id FROM visible_artifacts WHERE id = ?)"
-            )
-            gone = db.execute(sql, (artifact_id, owner, artifact_id)).rowcount > 0
-        if gone:
-            self.storage.delete(artifact_id)
-        return gone
+    def delete(self, artifact_id: str, *, owner: str, erase_as: str | None = None) -> bool:
+        """For good. A file in Drive is queued to be erased there with the
+        grant of ``erase_as``, the Google subject of the owner's account."""
+        try:
+            with self._conn(write=True) as db:
+                sql = "SELECT 1 FROM visible_artifacts WHERE id = ? AND owner = ?"
+                if db.execute(sql, (artifact_id, owner)).fetchone() is None:
+                    return False
+                if erase_as is None and in_drive(db, artifact=artifact_id):
+                    raise DriveRetentionBlocked
+                on_disk = trash.forget(db, "file", artifact_id, erase_as, self.clock())
+        except EraseBlocked as reason:
+            raise DriveConflict(str(reason)) from None
+        for disk_id in on_disk:
+            self.storage.delete(disk_id)
+        return True
 
-    def purge_expired(self) -> int:
-        """Removes expired artifacts and those whose file is lost; returns
+    def clean_up(self) -> int:
+        """Finishes old deletions and removes files that are lost; returns
         how many."""
+        self.archive.put_expired()  # before anything else looks at them
         with self._conn(write=True) as db:
             now = self.clock()
-            ids = trash.collect_expired(db, now)
+            ids = trash.collect_due(db, now)
             # Rows whose file is gone (a database restored without its files)
             # would be a 404 that counts toward the quota for good; they go
             # with their comments. Looked for under the write lock: an upload
@@ -2583,7 +2658,7 @@ class Store:
                 lost = []
             db.executemany("DELETE FROM artifacts WHERE id = ?", [(r[0],) for r in lost])
             db.execute(
-                "DELETE FROM drafts WHERE updated_at <= ? AND artifact_id IN (SELECT id FROM visible_artifacts)",
+                "DELETE FROM drafts WHERE updated_at <= ? AND artifact_id IN (SELECT id FROM active_artifacts)",
                 (now - DRAFT_TTL_SECONDS,),
             )
         # The owner and the name, not the id: that is the link.

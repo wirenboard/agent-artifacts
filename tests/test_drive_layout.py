@@ -28,6 +28,29 @@ class LayoutDrive:
         self.folder_posts = 0
         self.blob_posts = 0
         self.lose_folder_response = False
+        self.erased, self.trashed = [], []
+        self.own_root, self.shared = None, set()
+        self.direct = {}  # who was given access to an object itself
+        self.on_move = None
+
+    def people(self, file_id):
+        """Those who can open an object: directly, or through the folders around it."""
+        around = self.entries.get(file_id, {}).get("parents", [])
+        return {"owner"} | set(self.direct.get(file_id, ())) | (self.people(around[0]) if around else set())
+
+    def reparent(self, file_id, params, body):
+        entry = self.entries[file_id]
+        assert entry["parents"] == [params["removeParents"]] and params["addParents"] in self.entries
+        outcome = self.on_move() if self.on_move else None
+        if outcome in (403, 429):
+            return Response(status=outcome)
+        if outcome != "not made":
+            entry["parents"] = [params["addParents"]]
+            entry["name"] = body.get("name", entry["name"])
+            entry["appProperties"] = entry.get("appProperties", {}) | body.get("appProperties", {})
+        if outcome is not None:
+            raise requests.Timeout("response lost")
+        return Response(data={"id": file_id})
 
     def request(self, method, url, **kw):
         assert url.startswith("https://www.googleapis.com/")
@@ -56,11 +79,41 @@ class LayoutDrive:
             head = str(len(self.revisions[file_id]))
             self.entries[file_id]["headRevisionId"] = head
             return Response(data={"id": file_id, "headRevisionId": head})
+        if method == "DELETE":
+            assert kw["params"]["supportsAllDrives"] == "true"
+            self.erased.append(parts[-1])
+            return Response(status=204 if self.entries.pop(parts[-1], None) else 404)
+        if method == "PATCH" and kw["json"] == {"trashed": True}:
+            self.trashed.append(parts[-1])
+            self.entries[parts[-1]]["trashed"] = True
+            return Response(data={"id": parts[-1]})
+        if method == "PATCH" and "addParents" in kw["params"]:
+            return self.reparent(parts[-1], kw["params"], kw["json"])
+        if method == "PATCH" and "name" in kw["json"]:
+            entry = self.entries[parts[-1]]
+            entry["name"] = kw["json"]["name"]
+            entry["appProperties"] = entry.get("appProperties", {}) | kw["json"].get("appProperties", {})
+            return Response(data={"id": parts[-1]})
+        if method == "GET" and parts[-1] == "files":
+            parent = kw["params"]["q"].split("'")[1]
+            tagged = kw["params"]["q"].partition("value='")[2].partition("'")[0]
+            found = [
+                {"id": i, "permissionIds": sorted(self.people(i))}
+                for i, e in self.entries.items()
+                if e.get("parents") == [parent]
+                and (not tagged or tagged in e.get("appProperties", {}).values())
+                and not ("trashed = false" in kw["params"]["q"] and e.get("trashed"))
+            ]
+            return Response(data={"files": found[:2]})
         if method == "POST":
             self.folder_posts += 1
             assert parts[-1] == "files" and kw["params"]["supportsAllDrives"] == "true"
             meta = kw["json"]
-            assert meta["id"] not in self.entries and meta["parents"] == [self.root]
+            assert meta["id"] not in self.entries
+            if "parents" not in meta:  # Google puts it right into the person's My Drive
+                meta["parents"] = ["my-drive"]
+                self.own_root = meta["id"]
+            assert meta["parents"] in ([self.root], [self.own_root], ["my-drive"])
             assert meta["mimeType"] == FOLDER
             self.entries[meta["id"]] = meta
             if self.lose_folder_response:
@@ -95,7 +148,18 @@ class LayoutDrive:
             data={
                 **location,
                 "trashed": False,
-                "capabilities": {"canEdit": True, "canAddChildren": True, "canListChildren": True, "canDownload": True},
+                "capabilities": {
+                    "canEdit": True,
+                    "canAddChildren": True,
+                    "canListChildren": True,
+                    "canDownload": True,
+                    "canDelete": True,
+                    "canTrash": True,
+                    "canRename": True,
+                    "canMoveItemWithinDrive": True,
+                },
+                "ownedByMe": True,
+                "permissionIds": sorted(self.people(file_id)),
                 **self.entries[file_id],
             }
         )

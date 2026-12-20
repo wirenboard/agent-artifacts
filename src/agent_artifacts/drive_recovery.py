@@ -9,8 +9,16 @@ import sqlite3
 from contextlib import closing, suppress
 from pathlib import Path
 
-_SCHEMA_VERSIONS = (14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27)
-_LIST_VERSION = {"renames": 15, "project_renames": 16, "pending_review_closures": 17, "moves": 19}
+_SCHEMA_VERSIONS = (14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32)
+_LIST_VERSION = {
+    "renames": 15,
+    "project_renames": 16,
+    "pending_review_closures": 17,
+    "moves": 19,
+    "erasures": 28,
+    "own_folders": 30,
+    "project_moves": 31,
+}
 _MAX_ROWS = 100_000
 
 # Include hidden/expired Drive records, not just visible working links. Do not
@@ -20,7 +28,9 @@ _LISTS = {
     "versions": (
         "SELECT artifact_id,version_id,file_id,revision_id,size FROM drive_versions ORDER BY artifact_id,version_id"
     ),
+    "places": "SELECT n.artifact_id,f.root_id FROM drive_names n JOIN drive_folders f USING (folder_id) ORDER BY 1",
     "folders": "SELECT scope,root_id,folder_id,ready FROM drive_folders ORDER BY scope",
+    "own_folders": "SELECT root_id,ready FROM account_places ORDER BY root_id",
     "media_attempts": (
         "SELECT operation_id,artifact_id,file_id,previous_revision,returned_revision "
         "FROM drive_attempts ORDER BY operation_id"
@@ -51,6 +61,11 @@ _LISTS = {
         "SELECT artifact_id,operation_id,file_id,revision_id,doc_id,old_folder,new_folder,blob_sent,doc_sent "
         "FROM drive_moves ORDER BY artifact_id"
     ),
+    "project_moves": (
+        "SELECT project_id,operation_id,folder_id,old_root,new_root,sent FROM drive_project_moves ORDER BY project_id"
+    ),
+    "erasures": "SELECT sequence,kind,object_id,root_id,tries FROM drive_erasures ORDER BY sequence",
+    "deletions": "SELECT artifact_id,project_id,deadline FROM account_deletions ORDER BY deadline,id",
 }
 
 

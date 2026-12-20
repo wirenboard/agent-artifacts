@@ -1,1 +1,1 @@
-"""Share files from AI agents as short-lived links."""
+"""Share files from AI agents as links."""

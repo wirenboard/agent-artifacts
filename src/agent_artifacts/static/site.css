@@ -24,10 +24,13 @@
      sets data-dot on <html>; none is red). The same in both themes: it
      sits on a pin's white ring, as bright and saturated as the pins. */
   --dot-red: #de4f44; --dot-green: #23a136; --dot-yellow: #c9a100;
-  --dot: var(--dot-red); --viewport-height: 100vh; }
+  --dot: var(--dot-red);
+  /* The same hue under a small number: dark enough for its white digits;
+     yellow takes dark ones. */
+  --count: #d03f35; --count-text: var(--on-color); --viewport-height: 100vh; }
 @supports (height: 100dvh) { :root { --viewport-height: 100dvh; } }
-:root[data-dot="green"] { --dot: var(--dot-green); }
-:root[data-dot="yellow"] { --dot: var(--dot-yellow); }
+:root[data-dot="green"] { --dot: var(--dot-green); --count: #1b862c; }
+:root[data-dot="yellow"] { --dot: var(--dot-yellow); --count: var(--dot-yellow); --count-text: #1c1c1e; }
 /* The dark theme is a palette of its own, not an inversion: dark grey
    surfaces, raised ones lighter, light text, lighter hues. It follows the
    system unless the menu's Theme picked light or dark ([data-theme]). */
@@ -93,7 +96,7 @@ iframe { display: block; border: 0; width: 100%; height: 100%; background: #fff;
 :root[data-text-size="larger"] { --ts: 1.3; }
 /* A browser without zoom keeps every size as it is, the panel included. */
 @supports not (zoom: 1) { :root, :root[data-text-size] { --ts: 1; } }
-body > header, .sheet > *, .toast-box, .fan-item, .modal, .banner > *, .pj > * {
+body > header, .archive-bar, .sheet > *, .toast-box, .fan-item, .modal, .banner > *, .pj > * {
   zoom: var(--ts); }
 
 .stage { flex: 1; min-height: 0; display: flex; }
@@ -131,12 +134,8 @@ html:has(> body > .stage.zooms) { touch-action: pan-x pan-y; }
 .sbody > .handle { position: sticky; top: 0; z-index: 1; background: var(--bg);
   margin-left: -14px; margin-right: -14px; padding-left: 14px; padding-right: 14px;
   touch-action: none; cursor: grab; }
-.sbody > .ttl.handle { padding-bottom: 4px; }
 .sbody > .head { display: flex; align-items: center; gap: 4px; padding-bottom: 4px; }
 .sbody > .head .ttl { flex: 1; min-width: 0; margin: 0; }
-.handle:has(.add-comment.stop-adding), .handle:has(> .placement-actions) { flex-wrap: wrap; }
-.sbody > .head:has(> .add-comment.stop-adding) .ttl { flex-basis: 7em; }
-.placement-actions { display: flex; flex: 0 0 100%; justify-content: flex-end; padding: 2px 0; }
 .chev.fold { margin-right: -6px; }
 .nav .chev.fold { margin-left: 10px; }
 .sfoot { flex: none; padding: 6px 12px calc(8px + env(safe-area-inset-bottom)); }
@@ -145,12 +144,12 @@ html:has(> body > .stage.zooms) { touch-action: pan-x pan-y; }
 /* The strip: one line, and Finish review while there are drafts. */
 .strip { flex: none; display: flex; align-items: center; gap: 8px; min-height: 44px;
   padding: 4px 8px 4px 14px; cursor: pointer; touch-action: none; }
-.strip-hint { flex: none; color: var(--muted); font-size: 13px; }
 .sec { margin: 12px 0 2px; color: var(--muted); font-size: 13px; font-weight: 600;
   text-transform: uppercase; letter-spacing: 0.02em; }
 .strip-text { flex: 1; min-width: 0; font-size: 14px; white-space: nowrap;
   overflow: hidden; text-overflow: ellipsis; }
 .strip-text b { font-weight: 700; }
+.strip-text:has(.spot-hint) { white-space: normal; line-height: 1.3; }
 /* A list group that starts folded: its title line opens and folds it. */
 .sheet .sec-fold { display: flex; justify-content: flex-start; gap: 4px; width: 100%; height: auto;
   min-height: 44px; margin: 0; padding: 0; background: none; border: 0;
@@ -162,7 +161,7 @@ html:has(> body > .stage.zooms) { touch-action: pan-x pan-y; }
 .history-panel summary.sec-fold { display: list-item; align-content: center; }
 .history-versions { max-height: min(196px, calc(var(--viewport-height) * .2)); overflow: auto; padding: 2px; }
 .stage[data-history] #comments,
-body:has(.stage[data-history]) :is(.banner, .fan-item[data-act="comment"]) { display: none; }
+body:has(.stage[data-history]) .banner { display: none; }
 #viewer-history .history-list .it { align-items: center; margin-block: 4px; }
 #viewer-history .history-list .it[aria-disabled="true"] { background: var(--surface); cursor: wait; }
 #viewer-history .history-error { padding: 4px 0; }
@@ -188,7 +187,6 @@ body:has(.stage[data-history]) :is(.banner, .fan-item[data-act="comment"]) { dis
   color: var(--on-color); background: var(--pri); font-weight: 600; }
 .sheet .btn:disabled { opacity: 0.35; cursor: default; transform: none; }
 .sheet .btn.big { height: 36px; padding: 0 16px; }
-.sheet .head > .add-comment:not(.stop-adding) { padding-inline: 8px; }
 .sheet .btn:focus-visible, .modal .btn:focus-visible, .toast .btn:focus-visible, .account-page .btn:focus-visible,
 .sheet .send:focus-visible, .sheet .chev:focus-visible, .sheet .it:focus-visible,
 .sheet .sec-fold:focus-visible, .history-thread:focus-visible, .comment-markdown a:focus-visible {
@@ -298,7 +296,7 @@ body:has(.stage[data-history]) :is(.banner, .fan-item[data-act="comment"]) { dis
   background: none; border: 0; border-radius: 8px; font: inherit; font-size: 15px;
   cursor: pointer; transition: background 0.15s; }
 .seg .opt::before { content: ""; position: absolute; inset: -4px 0; }
-.seg .opt[aria-checked="true"] { background: var(--seg-on); font-weight: 600;
+.seg .opt:is([aria-checked="true"], [aria-pressed="true"]) { background: var(--seg-on); font-weight: 600;
   box-shadow: 0 1px 3px var(--shadow-1), 0 0 0 0.5px var(--hair); }
 .seg .opt:focus-visible { outline: 2px solid var(--blue); outline-offset: 1px; }
 .sfoot .towhom { margin: 0 0 10px; }
@@ -534,11 +532,6 @@ body.account-dashboard { height: auto; min-height: var(--viewport-height); }
 }
 @media (max-width: 899px) {
   .desk-viewer { display: none !important; }
-  .strip:has(.add-comment) { flex-wrap: wrap; justify-content: space-between; }
-  .strip:has(.add-comment) .strip-text { flex: auto; }
-}
-@media (pointer: coarse) {
-  .sheet .add-comment .fan-key { display: none; }
 }
 @media (min-width: 900px) {
   body.comments-folded .sheet { display: none; }
@@ -593,7 +586,7 @@ body.full .fan-item[data-when="normal"], body:not(.full) .fan-item[data-when="fu
 
 /* Full screen: no header; the floating ≡ in its place, translucent until
    its menu is open. Dragged anywhere, it snaps to the nearer side edge. */
-body.full > header { display: none !important; }
+body.full > :is(header, .archive-bar) { display: none !important; }
 .float-button { position: fixed; z-index: 45; width: 44px; min-width: 44px; height: 44px;
   padding: 0; color: var(--on-color); background: var(--glass); border: 0; border-radius: 12px;
   box-shadow: 0 2px 12px var(--shadow-2); -webkit-backdrop-filter: blur(12px);
@@ -603,30 +596,17 @@ body.full > header { display: none !important; }
 body.float-pressed iframe { pointer-events: none; }
 .float-button.dragging { transform: scale(1.08); background: var(--ink); }
 .float-button[aria-expanded="true"] { background: var(--ink); }
-/* In comment mode the floating button has a blue ring inside its edge and a
-   small blue bubble in its corner. */
-body.commenting .float-button { box-shadow: inset 0 0 0 2px var(--blue),
-  0 2px 12px var(--shadow-2); }
-.float-mode { display: none; position: absolute; top: 5px; right: 5px; line-height: 0; }
-/* A thin white edge keeps it apart from a grey or blue backdrop. */
-.float-button .float-mode svg { width: 12px; height: 12px; fill: var(--blue); stroke: var(--on-color);
-  stroke-width: 2; overflow: visible; }
-body.commenting .float-mode { display: block; }
 .float-button { -webkit-touch-callout: none; }
-/* The menu's Comment is pressed in comment mode, like the header's bubble. */
-.fan-item .when-open, body.comments-open .fan-item .when-folded,
-body.commenting .fan-item .when-off { display: none; }
+.fan-item .when-open, body.comments-open .fan-item .when-folded { display: none; }
 body.comments-open .fan-item .when-open { display: inline; }
 .fan-key { margin-left: 8px; font: inherit; color: var(--muted); }
 @media (min-width: 900px) { .viewer-float .float-hint { display: none; } }
-body.commenting .fan-item[data-act="comment"] .fan-sq { color: var(--on-color); background: var(--blue-fill);
-  box-shadow: inset 0 1.5px 3px var(--shadow-2); }
 .float-button > svg:last-child, .float-button[aria-expanded="true"] .menu-icon,
   .float-button[aria-expanded="true"] .float-hint { display: none; }
 .float-button[aria-expanded="true"] > svg:last-child { display: block; }
 /* The hint that a double tap leaves full screen: two corners of Exit full
-   screen, thin and faint, at the top left and bottom right (the comment
-   mode's bubble keeps the top right). */
+   screen, thin and faint, at the top left and bottom right (the number of
+   comments that need the person keeps the top right). */
 .float-hint { position: absolute; inset: 0; line-height: 0; pointer-events: none; }
 .float-button .float-hint svg { width: 44px; height: 44px; stroke-width: 1; opacity: 0.7; }
 /* The tip beside the floating ≡ on entering full screen: toast colours,
@@ -710,6 +690,7 @@ body.commenting .fan-item[data-act="comment"] .fan-sq { color: var(--on-color); 
 .account-page { overflow-wrap: anywhere; zoom: var(--ts); }
 .account-page .btn { min-width: 38px; font-size: 15px; }
 .account-page a { color: var(--blue); }
+.account-page a.btn { text-decoration: none; }
 .account-page ul { list-style: none; margin: 0; padding: 0; }
 /* Sections take the list's group titles; a column's first starts at its top. */
 .account-page h2.sec { margin: 24px 0 4px; }
@@ -790,6 +771,25 @@ body.commenting .fan-item[data-act="comment"] .fan-sq { color: var(--on-color); 
 .account-details > summary .pchev { transform: rotate(-90deg); transition: transform 0.15s; }
 .account-details[open] > summary .pchev { transform: none; }
 .account-details > summary:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; border-radius: 6px; }
+/* The archive, at the bottom of the lists. Restore is a button of the row, and
+   on a phone an entry of its menu, so that the date fits. */
+.account-archive { margin-top: 24px; }
+.account-archive > ul, .account-archive > .account-project:first-of-type { margin-top: 8px; }
+.account-restore-menu { display: none; }
+@media (max-width: 640px) {
+  .account-restore { display: none; }
+  .account-restore-menu { display: block; }
+}
+/* Where files are saved: the default place, the folders, adding one's own. */
+#account-place .seg { margin-top: 6px; }
+#account-place .opt { flex: 1 1 auto; padding: 0 4px; font-size: 14px; white-space: nowrap; }
+.account-page .account-folders { margin-top: 8px; }
+.account-folders a.btn { display: inline-flex; align-items: center; color: var(--fg); }
+.account-details > p { margin: 4px 0 10px; }
+.account-details > form + form { margin-top: 14px; }
+.account-details .field-note { margin: 4px 0 10px; }
+.account-details .account-form .linkrow input { margin: 0; max-width: none; }
+.account-details .account-form .linkrow { margin-top: 4px; }
 .account-setup { margin-top: 4px; }
 /* Set up the extension: numbered steps, not rows; the server in the Share dialog's link row. */
 .account-access .account-steps > li { display: list-item; min-height: 0; padding: 0; box-shadow: none; }
@@ -831,6 +831,12 @@ body.commenting .fan-item[data-act="comment"] .fan-sq { color: var(--on-color); 
 /* Only the enhanced view hides the original Share and Delete actions. */
 .account-menus .account-row > .account-row-actions { display: none; }
 .account-menus .account-work .account-row { flex-wrap: nowrap; }
+/* Without scripts a row shows its actions as buttons: they go under the name when it gets too little room. */
+:root:not([data-text-size]) .account-row:has(> .account-row-actions) > :is(h3, .pf) { flex-basis: 260px; }
+@media (max-width: 640px) {
+  :root:not([data-text-size]) .account-row:has(> .account-row-actions) > :is(h3, .pf) { flex-basis: 200px; }
+}
+:root:not([data-text-size]) .account-row-actions { flex-wrap: wrap; padding-block: 6px; }
 /* The round icon button of the sheet (‹ ›): muted, filled only when pressed,
    hovered or open, so a long list is not a column of grey squares. */
 .account-workspace .account-row-trigger { width: 32px; min-width: 32px; padding: 0; margin-inline-end: 3px;
@@ -844,7 +850,8 @@ body.commenting .fan-item[data-act="comment"] .fan-sq { color: var(--on-color); 
 .account-row-menu[open] { inset: auto 0 0; margin: 0; width: 100%; max-width: none;
   max-height: 80%; padding: 10px 12px calc(8px + env(safe-area-inset-bottom)); border-radius: 16px 16px 0 0; }
 .account-row-menu[open]::backdrop { background: var(--scrim); }
-.account-row-menu:popover-open { inset: auto; margin: 0; width: calc(164px * var(--ts)); max-height: calc(100% - 12px);
+.account-row-menu:popover-open { inset: auto; margin: 0; width: max-content; min-width: calc(164px * var(--ts));
+  max-width: calc(100% - 12px); max-height: calc(100% - 12px);
   padding: 4px; border: 1px solid var(--line); border-radius: 12px; }
 .account-menu-content { zoom: var(--ts); }
 .account-menu-content h2 { margin: 0; padding: 6px 8px; font-size: 16px; overflow-wrap: anywhere; }
@@ -864,7 +871,7 @@ body.commenting .fan-item[data-act="comment"] .fan-sq { color: var(--on-color); 
 /* Readable service text on phones, before the Text setting's scaling. Pin
    marks and file content are not text controls and retain their geometry. */
 @media (max-width: 640px) {
-  h1, .meta, button:not(.all-pill):not(.all-link), .pmeta, .strip-hint, .sec, .strip-text,
+  h1, .meta, button:not(.all-pill):not(.all-link), .pmeta, .sec, .strip-text,
   .sheet .btn, .modal .btn, .toast .btn, .cap, .empty, .st, .dec, .ref,
   .note, .nav .lbl, .msg .who, .msg .when, .field-note,
   .set-note, .set-label, .set-seg span, .toast-box, .banner, .join textarea {
@@ -884,16 +891,21 @@ body.commenting .fan-item[data-act="comment"] .fan-sq { color: var(--on-color); 
 .thread-acts { display: flex; gap: 8px; margin: 4px 0 2px 37px; }
 .sbody > .dec { margin: 0 0 4px 37px; }
 .sfoot .pill + .foot2 { margin-top: 10px; }
+/* Under the header of what is in the archive. */
+.archive-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  min-height: 44px; padding: 4px 12px; box-sizing: border-box; font-size: 14px;
+  background: var(--surface); border-bottom: 1px solid var(--line); }
+.archive-bar p { margin: 0; }
 /* The file was replaced: offered, not swapped under the finger. Just below
    the header; in full screen, near the top. */
 .banner { position: fixed; z-index: 30; top: calc(15px + 45px * var(--ts)); left: 50%;
   display: flex; align-items: center; gap: 12px; max-width: calc(100% - 24px); padding: 8px 8px 8px 14px;
   color: var(--on-color); background: var(--ink); border-radius: 14px; transform: translateX(-50%);
   box-shadow: 0 6px 20px var(--shadow-2); font-size: 14px; white-space: nowrap; }
-.banner .btn { position: relative; height: 32px; padding: 0 14px; color: var(--on-color); background: var(--blue-fill);
+:is(.banner, .archive-bar) .btn { position: relative; height: 32px; padding: 0 14px; color: var(--on-color); background: var(--blue-fill);
   border: 0; border-radius: 16px; font-weight: 600; }
-.banner .btn::before { content: ""; position: absolute; inset: -6px; }
-@media (max-width: 640px) { .banner { font-size: 15px; } }
+:is(.banner, .archive-bar) .btn::before { content: ""; position: absolute; inset: -6px; }
+@media (max-width: 640px) { .banner, .archive-bar { font-size: 15px; } }
 
 /* The viewer keeps one panel and one menu at desktop widths. */
 @media (min-width: 900px) {
@@ -914,15 +926,13 @@ body.commenting .fan-item[data-act="comment"] .fan-sq { color: var(--on-color); 
   .viewer-fan .fan-sq { width: 28px; height: 28px; background: none; box-shadow: none; }
 }
 
-/* On a phone, the strip already shows Need you. On desktop, move the dot
-   from the floating trigger to the Comment item when the menu opens. */
-@media (min-width: 900px) {
-  #comments-toggle.needs-attention::after,
-  #float-button.needs-attention[aria-expanded="false"]::after,
-  .fan-item[data-act="comments"].needs-attention .fan-sq::after {
-    content: ""; position: absolute; width: 9px; height: 9px; border-radius: 50%;
-    background: var(--dot); border: 2px solid var(--raised); top: -3px; right: -3px;
-    pointer-events: none;
-  }
-  .fan-item[data-act="comments"] .fan-sq { position: relative; }
-}
+/* How many comments need this person (`data-need`, comments.js), on what
+   opens comments: the header's bubble, the menu's item and the floating ≡.
+   Not on ≡ while comments are open or its menu is: the number is there. */
+.fan-item[data-act="comments"] .fan-sq { position: relative; }
+#comments-toggle[data-need]::after, #float-button[data-need]::after, .fan-sq[data-need]::after {
+  content: attr(data-need); position: absolute; top: -7px; right: -7px;
+  box-sizing: border-box; min-width: 18px; height: 18px; padding: 0 3px; color: var(--count-text); background: var(--count);
+  border: 2px solid var(--raised); border-radius: 9px; font: 700 11px/14px system-ui, sans-serif;
+  text-align: center; pointer-events: none; }
+body.comments-open :is(#float-button, .fan-sq)::after, #float-button[aria-expanded="true"]::after { display: none; }

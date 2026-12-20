@@ -27,6 +27,8 @@ import urllib3
 
 from .drive_storage import (
     _API,
+    DOC_MIME,
+    REPORT_MARKER,
     DriveAccessError,
     DriveProtocolError,
     DriveStorage,
@@ -38,8 +40,8 @@ from .store import ID_RE
 
 _DOCS = "https://docs.googleapis.com/v1/documents"
 _DOC_JSON_LIMIT = 4 * 1024 * 1024
-_MIME = "application/vnd.google-apps.document"
-_MARKER = "agentArtifactsReport"
+_MIME = DOC_MIME
+_MARKER = REPORT_MARKER
 _PREFIX = "[agent-artifacts-round:"
 _DOC_FIELDS = (
     "revisionId,tabs(tabProperties(tabId),childTabs(tabProperties(tabId)),"

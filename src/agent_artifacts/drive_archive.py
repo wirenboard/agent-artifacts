@@ -69,6 +69,7 @@ class ArchivePlan:
     versions: tuple[Version, ...]
     document_id: str | None
     metadata_sha256: str
+    root: str | None = None  # whose folder it is in, when that is not the shared one
 
 
 def plan_archive(
@@ -124,7 +125,9 @@ def plan_archive(
         ):
             raise ArchiveError("a confirmed closed native report is required for report export")
         document = _reference(reports[0]["doc_id"])
-    return ArchivePlan(expected, artifact, file_id, tuple(versions), document, before)
+    roots = [row["root_id"] for row in data["places"] if row["artifact_id"] == artifact]
+    root = roots[0] if roots and roots[0] != expected.folder_id else None
+    return ArchivePlan(expected, artifact, file_id, tuple(versions), document, before, root)
 
 
 @contextmanager
@@ -224,8 +227,8 @@ def _export_report(plan: ArchivePlan, drive: DriveStorage, output: Path) -> dict
 def export_archive(plan: ArchivePlan, drive: DriveStorage, output: Path) -> dict:
     """GET exact committed revisions only. No remote mutation or disk serving fallback."""
     if (
-        drive.folder_id != plan.destination.folder_id
-        or drive._folder_kind != plan.destination.folder_kind
+        drive.folder_id != (plan.root or plan.destination.folder_id)
+        or drive._folder_kind != ("my-drive" if plan.root else plan.destination.folder_kind)
         or not drive.project_layout
     ):
         raise ArchiveError("Drive transport does not match the pinned project layout")
@@ -422,7 +425,7 @@ def main(argv: list[str] | None = None) -> int:
                 folder_kind=expected.folder_kind,
                 max_bytes=config.max_file_bytes,
             )
-            with provider.open(args.subject) as drive:
+            with provider.open(args.subject, root=plan.root) as drive:
                 result = export_archive(plan, drive, args.output)
             print(
                 f"Private archive created: {len(result['versions'])} exact versions; "

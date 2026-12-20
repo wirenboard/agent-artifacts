@@ -128,7 +128,7 @@
   button.addEventListener("click", () => (drop.hidden ? open(button) : close()));
   document.addEventListener("aa:files", (e) => open(e.detail?.from || button));
   drop.querySelector(".drop-scrim").addEventListener("click", () => close());
-  // The header's other buttons (the menu, comment mode) close it first.
+  // The header's other buttons (the menu, comments) close it first.
   header.addEventListener("click", (e) => {
     if (!button.contains(e.target)) close(false);
   });

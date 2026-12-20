@@ -136,7 +136,11 @@ Keep the watcher active between turns, after review closes, and after the
 Workspace outcome has been written. It can still receive replies and work
 from a reopened review. Stop only when the user explicitly asks to stop,
 the work session is intentionally exited, or the watched artifact or project
-is gone. Treat a timeout or temporary interruption as a cue to recover the
+is gone. On `archived` stop the work on it, tell the person if something was
+unfinished, and leave the watcher running: it reports what waits there once the
+person brings the file or project back. `wait --once` ends with `archived` only when
+the file is put away during the wait; started again, it says on stderr that the file
+is in the archive and goes on until the return. Treat a timeout or temporary interruption as a cue to recover the
 watcher. A request to stop monitoring one artifact affects only that artifact
 when the project watcher still serves other work.
 
@@ -149,7 +153,7 @@ Refresh the affected artifact's API state on delivery. Use
   requested work was already taken or handled.
 - For `review_notes` or `review_closed`, verify the corresponding Workspace
   write.
-- For `accepted` or `gone`, confirm the current state from the service.
+- For `accepted`, `archived` or `gone`, confirm the current state from the service.
 
 A confirmed durable handoff also permits acknowledgment for the work it
 covers. Leave a project-wide event pending while any covered file still

@@ -4,7 +4,7 @@ const keys = require('../../src/agent_artifacts/static/review-keys.js');
 
 for (const key of ['c', 'C', '\u0441', '\u0421']) {
   test(`comment shortcuts work for ${key}`, () => {
-    assert.equal(keys.command({ key }), 'start-comment');
+    assert.equal(keys.command({ key }), 'toggle-comments');
     assert.equal(keys.command({ key, shiftKey: true }), 'toggle-comments');
   });
 }

@@ -57,8 +57,7 @@ async function publish(page) {
         const openThread = () => page.getByRole('button', { name: /\*\*New wireframes\*\*/ }).first().click();
         assert.equal((await page.goto(url)).status(), 200);
         await open();
-        await panel.getByRole('button', { name: 'Add comment', exact: true }).click();
-        // A draft starts at a spot on the page.
+        // With comments open a draft starts at a spot on the page.
         await page.frameLocator('#frame').getByText('Review sample', { exact: true }).click();
         const input = panel.getByRole('textbox', { name: 'Comment', exact: true });
         await input.fill(comment);
