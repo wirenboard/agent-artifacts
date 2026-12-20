@@ -142,7 +142,7 @@ class AccessKeys:
 
     def __init__(self) -> None:
         self._keys: dict[tuple[str, str], tuple[str, float]] = {}
-        self._refreshing: dict[tuple[str, str], asyncio.Future[str]] = {}
+        self._refreshing: dict[tuple[str, str], asyncio.Task[str]] = {}
         self._sign_outs: Counter[str] = Counter()
 
     async def get(self, subject: str, grant: str, deadline: float, fetch: Fetch, *, refused: str | None = None) -> str:
@@ -152,31 +152,35 @@ class AccessKeys:
             del self._keys[key]
         elif kept is not None:
             return kept[0]
-        pending = self._refreshing.get(key)
-        if pending is not None:
-            try:
-                return await asyncio.wait_for(asyncio.shield(pending), _remaining(deadline))
-            except TimeoutError:
-                raise DriveTransientError(_UNAVAILABLE) from None
-        sign_outs = self._sign_outs[subject]
-        pending = self._refreshing[key] = asyncio.get_running_loop().create_future()
+        refresh = self._refreshing.get(key)
+        if refresh is None:
+            refresh = self._refreshing[key] = asyncio.ensure_future(self._refresh(key, subject, fetch))
+            # read here, so a refresh every reader left is not reported as lost
+            refresh.add_done_callback(lambda done: done.cancelled() or done.exception())
         try:
-            access, lifetime = await fetch(min(_REFRESH_TIMEOUT, _remaining(deadline)))
-        except BaseException as exc:
-            del self._refreshing[key]
-            pending.set_exception(exc if isinstance(exc, Exception) else DriveTransientError(_UNAVAILABLE))
-            pending.exception()  # read here, so a refresh nobody waited for is not reported as lost
-            raise
-        del self._refreshing[key]
+            return await asyncio.wait_for(asyncio.shield(refresh), _remaining(deadline))
+        except TimeoutError:
+            raise DriveTransientError(_UNAVAILABLE) from None
+
+    async def _refresh(self, key: tuple[str, str], subject: str, fetch: Fetch) -> str:
+        sign_outs = self._sign_outs[subject]
+        try:
+            with anyio.fail_after(_REFRESH_TIMEOUT):
+                access, lifetime = await fetch(_REFRESH_TIMEOUT)
+        except TimeoutError:
+            raise DriveTransientError(_UNAVAILABLE) from None
+        finally:
+            if self._refreshing.get(key) is asyncio.current_task():
+                del self._refreshing[key]
         if lifetime > _EARLY_RENEWAL and self._sign_outs[subject] == sign_outs:
             self._keys[key] = (access, _now() + lifetime - _EARLY_RENEWAL)
-        pending.set_result(access)
         return access
 
     def forget(self, subject: str) -> None:
         self._sign_outs[subject] += 1
-        for key in [key for key in self._keys if key[0] == subject]:
-            del self._keys[key]
+        for kept in [self._keys, self._refreshing]:
+            for key in [key for key in kept if key[0] == subject]:
+                del kept[key]
 
 
 class _Bearer:
@@ -212,25 +216,26 @@ class _RenewingBearer(_Bearer):
         response = await _send(client, access, method, url, **kwargs)
         if response.status_code != 401 or method != "GET":
             return response
-        async with self._lock:
-            if self.access == access:
-                if self._failure is not None:
-                    await _close(response)
-                    raise self._failure
-                if self._renewed:
-                    return response
-                self._renewed = True
-                try:
-                    self.access = await self._renew(access)
-                except Exception as exc:
-                    self._failure = exc
-                    await _close(response)
-                    raise
-                except BaseException:
-                    self._renewed = False
-                    await _close(response)
-                    raise
-            access = self.access
+        try:
+            async with self._lock:
+                if self.access == access:
+                    if self._failure is not None:
+                        raise self._failure
+                    if self._renewed:
+                        return response
+                    self._renewed = True
+                    try:
+                        self.access = await self._renew(access)
+                    except Exception as exc:
+                        self._failure = exc
+                        raise
+                    except BaseException:
+                        self._renewed = False
+                        raise
+                access = self.access
+        except BaseException:
+            await _close(response)
+            raise
         await _close(response)
         return await _send(client, access, method, url, **kwargs)
 

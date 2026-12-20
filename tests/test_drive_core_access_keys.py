@@ -3,14 +3,16 @@
 import asyncio
 import time
 
+import httpx2
 import pytest
-from drive_core_fakes import FILE, ROOT, deadline, refresh_of, with_drive
+from drive_core_fakes import FILE, ROOT, Stream, deadline, refresh_of, with_drive
 
 import agent_artifacts.drive_core as drive_core
 from agent_artifacts.drive_core import AccessKeys, _RenewingBearer, google_client
 from agent_artifacts.drive_storage import DriveTransientError
 
 LIFETIME = 3600
+FILES_URL = f"https://www.googleapis.com/drive/v3/files/{ROOT}"
 
 
 @pytest.fixture
@@ -161,7 +163,37 @@ def test_a_waiting_read_gives_up_at_its_own_deadline():
     asyncio.run(main())
 
 
-def test_a_cancelled_refresh_fails_the_waiting_reads_instead_of_leaving_them_hanging():
+@pytest.mark.parametrize("leader_ends", ["by-its-deadline", "by-a-cancel"])
+def test_a_waiting_read_gets_the_key_when_the_first_reader_leaves(leader_ends):
+    async def main():
+        cache, started, fetched = AccessKeys(), asyncio.Event(), []
+
+        async def fetch(timeout):
+            fetched.append(timeout)
+            started.set()
+            await asyncio.sleep(0.5)
+            if timeout < 0.5:
+                raise DriveTransientError("Google authorization is temporarily unavailable")
+            return "shared-key", LIFETIME
+
+        leader = asyncio.create_task(
+            cache.get("subject", "grant", deadline(0.3 if leader_ends == "by-its-deadline" else 10), fetch)
+        )
+        await started.wait()
+        waiter = asyncio.create_task(cache.get("subject", "grant", deadline(10), fetch))
+        await asyncio.sleep(0.05)
+        if leader_ends == "by-a-cancel":
+            leader.cancel()
+        assert await asyncio.wait_for(waiter, 2) == "shared-key" and len(fetched) == 1
+        with pytest.raises((DriveTransientError, asyncio.CancelledError)):
+            await leader
+
+    asyncio.run(main())
+
+
+def test_a_refresh_that_never_ends_fails_its_readers_at_its_own_limit(monkeypatch):
+    monkeypatch.setattr(drive_core, "_REFRESH_TIMEOUT", 0.2)
+
     async def main():
         cache, started = AccessKeys(), asyncio.Event()
 
@@ -169,13 +201,35 @@ def test_a_cancelled_refresh_fails_the_waiting_reads_instead_of_leaving_them_han
             started.set()
             await asyncio.sleep(10)
 
+        leader = asyncio.create_task(cache.get("subject", "grant", deadline(5), fetch))
+        await started.wait()
+        waiter = asyncio.create_task(cache.get("subject", "grant", deadline(5), fetch))
+        begun = time.monotonic()
+        results = await asyncio.wait_for(asyncio.gather(leader, waiter, return_exceptions=True), 2)
+        assert all(isinstance(result, DriveTransientError) for result in results)
+        assert time.monotonic() - begun < 1
+
+    asyncio.run(main())
+
+
+def test_a_read_after_sign_out_does_not_join_a_refresh_started_before_it():
+    async def main():
+        cache, started, release, fetched = AccessKeys(), asyncio.Event(), asyncio.Event(), []
+
+        async def fetch(timeout):
+            fetched.append(timeout)
+            number = len(fetched)
+            if number == 1:
+                started.set()
+                await release.wait()
+            return f"key-{number}", LIFETIME
+
         leader = asyncio.create_task(cache.get("subject", "grant", deadline(), fetch))
         await started.wait()
-        waiter = asyncio.create_task(cache.get("subject", "grant", deadline(), fetch))
-        await asyncio.sleep(0.05)
-        leader.cancel()
-        with pytest.raises(DriveTransientError):
-            await asyncio.wait_for(waiter, 1)
+        cache.forget("subject")
+        assert await cache.get("subject", "grant", deadline(), fetch) == "key-2"
+        release.set()
+        assert await leader == "key-1"
 
     asyncio.run(main())
 
@@ -284,3 +338,72 @@ def test_parallel_reads_refused_together_take_one_new_key(async_google):
             return [response.status_code for response in responses]
 
     assert asyncio.run(parallel()) == [200, 200, 200] and renewals == ["refused-key"]
+
+
+def refusing_old_keys():
+    """Google answering 401 with a body to the key "old" and 200 to any other; bodies are kept to check closing."""
+    bodies = []
+
+    def handle(request):
+        refused = request.headers["Authorization"] == "Bearer old"
+        body = Stream([b"{}"])
+        bodies.append(body)
+        return httpx2.Response(401 if refused else 200, stream=body)
+
+    return httpx2.MockTransport(handle), bodies
+
+
+def test_a_read_cancelled_while_another_renews_the_key_closes_its_refused_response():
+    transport, bodies = refusing_old_keys()
+
+    async def main():
+        renewing, release = asyncio.Event(), asyncio.Event()
+
+        async def renew(access):
+            renewing.set()
+            await release.wait()
+            return "new"
+
+        async with google_client({}, transport=transport) as client:
+            bearer = _RenewingBearer("old", renew)
+            first = asyncio.create_task(bearer.send(client, "GET", FILES_URL))
+            await renewing.wait()
+            second = asyncio.create_task(bearer.send(client, "GET", FILES_URL))
+            while len(bodies) < 2:
+                await asyncio.sleep(0.01)
+            await asyncio.sleep(0.01)
+            second.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await second
+            assert bodies[1].closed
+            release.set()
+            await (await first).aclose()
+
+    asyncio.run(main())
+
+
+def test_a_cancelled_renewal_lets_the_next_refused_read_renew():
+    transport, bodies = refusing_old_keys()
+    renewals = []
+
+    async def main():
+        async def renew(access):
+            renewals.append(access)
+            if len(renewals) == 1:
+                await asyncio.sleep(10)
+            return "new"
+
+        async with google_client({}, transport=transport) as client:
+            bearer = _RenewingBearer("old", renew)
+            first = asyncio.create_task(bearer.send(client, "GET", FILES_URL))
+            while not renewals:
+                await asyncio.sleep(0.01)
+            first.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await first
+            response = await bearer.send(client, "GET", FILES_URL)
+            await response.aclose()
+            return response.status_code
+
+    assert asyncio.run(main()) == 200 and renewals == ["old", "old"]
+    assert bodies[0].closed
