@@ -401,6 +401,23 @@ class AsyncDrive:
     def forget(self, subject: str) -> None:
         self._keys.forget(subject)
 
+    async def still_allowed(self, subject: str) -> bool | None:
+        """Ask Google, past the kept keys, whether this person's grant still works; None without an answer or grant."""
+        try:
+            refresh = await anyio.to_thread.run_sync(self._grants.get, subject)
+            if refresh is None:
+                return None
+            await exchange(self._client, self._workspace, refresh, timeout=_REFRESH_TIMEOUT, account=subject)
+        except DriveGrantRequired:
+            try:  # left here, it would end the next session too, also one that was signed in without Drive
+                await anyio.to_thread.run_sync(self._grants.forget, subject, refresh)
+            except DriveGrantStoreError:
+                pass
+            return False
+        except (DriveGrantStoreError, DriveTransientError):
+            return None
+        return True
+
     @asynccontextmanager
     async def open(self, subject: str | None, *, deadline: float | None = None) -> AsyncIterator[DriveRequests]:
         """A read passes its ``deadline`` and reuses a kept key; a write gets a new key for this operation only."""

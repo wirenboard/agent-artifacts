@@ -94,6 +94,24 @@ def test_signing_out_drops_the_accounts_key(async_google, async_grants, now):
     assert refreshes(async_google, async_grants, read, signed_out) == [1, 1]
 
 
+def test_the_daily_grant_check_always_asks_google(async_google, async_grants, now):
+    async def check(drive):
+        assert await drive.still_allowed("author") is True
+
+    assert refreshes(async_google, async_grants, read, check, check, read) == [1, 1, 1, 0]
+
+
+def test_a_grant_google_no_longer_honours_is_forgotten(async_google, async_grants, now):
+    async_google.invalid.add("author")
+
+    async def check(drive):
+        assert await drive.still_allowed("author") is False
+        assert await drive.still_allowed("author") is None
+
+    with_drive(async_google, async_grants, check)
+    assert async_google.refreshes == ["author"] and async_grants.get("author") is None
+
+
 def test_concurrent_reads_of_one_account_share_one_refresh():
     async def main():
         cache, started, release, fetched = AccessKeys(), asyncio.Event(), asyncio.Event(), []
