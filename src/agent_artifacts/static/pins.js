@@ -44,6 +44,10 @@
   // while scrolling; dropped when the page's size or content changes.
   let found = new Map();
   let texts = new Map();
+  // On an HTML page replaced since the comment, the text of the element its
+  // pin went to, by key: the page's later states (another screen, a menu)
+  // look for that text, as on a page not replaced. Kept while the page is.
+  const settled = new Map();
   const forget = () => { found = new Map(); texts = new Map(); };
   // The pin buttons drawn, by key, kept across
   // layouts so a pin under the pointer stays the same node.
@@ -166,6 +170,8 @@
   // text and, once the file was replaced, for a cell or a link: another one
   // often says the same.
   const markdown = document.documentElement.hasAttribute("data-markdown");
+  // A page of the person's own HTML, not one the service made of a file.
+  const html = !markdown && !document.documentElement.hasAttribute("data-text");
   // A diagram is commented by its source, which its drawing replaces, also by a
   // click on the drawing or its controls.
   const sourceOf = (x) => clean((x.closest("div.diagram")?.querySelector("pre") || x).dataset?.mermaidSource, 200);
@@ -256,6 +262,37 @@
     return nearest(like.map(([x]) => x), near);
   }
 
+  // On an HTML page an element is the commented one when its whole text (the
+  // first 200 characters, as written when it is not shown) is the anchor's.
+  // A picture's text is its label (alt, aria-label, title): another label is
+  // another picture, also when it reads alike.
+  const PICTURE = "img,svg,canvas,video,picture,iframe,object";
+  const same = (x, want) => textOf(x) === want || clean(x.textContent, 200) === want;
+  // "Step 8: Rooms", "Экран 2б: Двери", "3. Plan": a numbered title, its
+  // number dropped. Steps get renumbered.
+  const NUMBERED = /^\p{L}{0,12}\s*\d+\p{L}?\s*[.:)]\s*/u;
+  const unnumbered = (t) => t.replace(NUMBERED, "").toLowerCase();
+  // The element of this tag (any, without one: the innermost) with the
+  // anchor's text; else one with the anchor's numbered title under another
+  // number (a title of 8 characters or more may go on). Of several, the
+  // nearest to `near`.
+  function byText(tag, want, near) {
+    const all = [...document.body.querySelectorAll(tag ? esc(tag) : "*")]
+      .filter((x) => x !== host && !x.parentElement?.closest("svg"));
+    const innermost = (list) => (tag ? list : list.filter((x) => !list.some((y) => y !== x && x.contains(y))));
+    let hits = innermost(all.filter((x) => same(x, want)));
+    if (hits.length) return nearest(hits, near);
+    const plain = unnumbered(want);
+    if (plain === want.toLowerCase() || !plain) return null;
+    // A short title as it was; a longer one may have got more words since.
+    const renumbered = (t) => {
+      const u = unnumbered(t);
+      return u !== t.toLowerCase() && (u === plain || (length(plain) >= 8 && u.startsWith(plain)));
+    };
+    hits = innermost(all.filter((x) => renumbered(textOf(x)) || renumbered(clean(x.textContent, 200))));
+    return nearest(hits, near);
+  }
+
   // Where a selector of an earlier release leads in today's markup and, when it
   // reads as one made before 0.9.4, its number today: less than 1 for front
   // matter. Then the document was right in <body>, front matter was shown as
@@ -280,7 +317,7 @@
   // visible text starts with the anchor's text, the innermost such. `replaced`:
   // the file was replaced after the comment. On a Markdown page an anchor that
   // starts with a specification ID goes by the ID; see below for a replaced
-  // file.
+  // file. On an HTML page the element must have the anchor's text, see below.
   function lookup(anchor, replaced) {
     const at = (selector) => {
       try {
@@ -315,6 +352,21 @@
         el = begins(el.localName, want, el) || (SPEC_ID.test(textOf(el)) ? null : el);
       }
     }
+    // An HTML page: another screen of an app or a closed menu can put another
+    // element where the selector leads, or take the commented one away.
+    // In a replaced file an element there that reads otherwise may be the
+    // commented one changed as asked, not a picture: another label is
+    // another picture. Gone in a replaced file, it may be anywhere with its
+    // text: see below.
+    if (html && want) {
+      if (el) {
+        if (same(el, want) || (replaced && !el.matches(PICTURE))) return el;
+        return byText(tagOf(anchor.selector) || el.localName, want, el)
+          || (!el.matches(PICTURE) && alike(textOf(el), want) ? el : null);
+      }
+      el = byText(tagOf(anchor.selector), want, null);
+      if (el || !replaced) return el;
+    }
     if (!el && want) {
       const raw = (x) => x.dataset?.mermaidSource || x.textContent || x.getAttribute("alt") || "";
       const starts = (x) => x !== host && raw(x).replace(/\s+/g, " ").includes(want) && shows(x, want);
@@ -326,7 +378,13 @@
   // The page's own markup can break a lookup (a form's field named innerText
   // takes the property's place): that pin is not found, the others are drawn.
   function find(pin) {
-    try { return lookup(pin.anchor, pin.replaced); } catch { return null; }
+    try {
+      const text = settled.get(pin.key);
+      if (text) return lookup({ ...pin.anchor, text }, false);
+      const el = lookup(pin.anchor, pin.replaced);
+      if (html && pin.replaced && el && textOf(el)) settled.set(pin.key, textOf(el));
+      return el;
+    } catch { return null; }
   }
   const visible = (el) => Boolean(el && el.getClientRects().length);
 
@@ -403,7 +461,10 @@
         missing.push(p.key);
         const el = found.get(p.key);
         // Its element is here but not shown, or it was on another #screen.
-        const elsewhere = isHash(p.anchor.hash) && hashNow() !== p.anchor.hash;
+        // An HTML page not replaced since has it in another of its states (a
+        // screen drawn by its script, a menu made when it opens).
+        const elsewhere = (isHash(p.anchor.hash) && hashNow() !== p.anchor.hash)
+          || (html && Boolean(p.anchor.text) && (!p.replaced || settled.has(p.key)));
         if ((el && el.isConnected) || elsewhere) hidden.push(p.key);
         continue;
       }

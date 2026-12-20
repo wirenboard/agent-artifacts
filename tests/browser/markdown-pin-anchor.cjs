@@ -97,9 +97,15 @@ const openShadow = '<script>Element.prototype.attachShadow = ((o) => function (x
     const pinOn = async (name, anchor, replaced = true) => {
       await load(name);
       await send({ type: 'pins', pins: [{ key: 'c1', label: '1', anchor, replaced }] });
-      await page.waitForFunction(() => window.messages.some((m) => m.type === 'placed'));
-      const placed = await page.evaluate(() => window.messages.filter((m) => m.type === 'placed').pop());
-      if (placed.missing.includes('c1')) return 'missing';
+      // Drawn or reported missing: a "placed" from before the pins came says neither.
+      const placed = await frame().waitForFunction(() => {
+        const host = [...document.documentElement.children].find((x) => x.shadowRoot);
+        return host.shadowRoot.querySelector('[data-key="c1"]') ? 'drawn' : null;
+      }, null, { timeout: 3000 }).then(() => 'drawn', () => 'missing');
+      if (placed === 'missing') {
+        assert.ok(await page.evaluate(() => window.messages.some((m) => m.type === 'placed' && m.missing.includes('c1'))));
+        return 'missing';
+      }
       return frame().evaluate(() => {
         const host = [...document.documentElement.children].find((x) => x.shadowRoot);
         const pin = host.shadowRoot.querySelector('[data-key="c1"]');

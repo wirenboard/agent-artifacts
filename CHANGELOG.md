@@ -9,6 +9,14 @@
 - A pin made before an item got its ID stays on it, also when the item was
   edited further on, and a pin no longer goes to another item that has an ID of
   its own.
+- A pin on an HTML page stays on what was commented while the page changes
+  itself. Another screen drawn in the same place, a menu that closes or a second
+  menu that opens no longer moves it to another element: there it shows as on
+  another screen, and it comes back with the screen or the menu. A pin made
+  before the file was replaced does the same once the page has loaded.
+- A pin on a picture of an HTML page (a screenshot, a drawing) goes by the
+  picture's label: after steps are renumbered it finds "Step 8: Rooms" as
+  "Step 10: Rooms", and it is not drawn on another picture that took its place.
 
 ## [0.14.0] - 2026-12-17
 

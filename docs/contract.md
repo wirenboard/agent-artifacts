@@ -1489,7 +1489,7 @@ talk only through `postMessage`:
 
 A pin is placed by its selector; if that matches nothing, by the first
 element whose visible text starts with the anchor's `text`; if neither, it is
-not drawn. On a rendered Markdown page, whose markup changes with the service,
+not drawn. An HTML file checks the text too, see below. On a rendered Markdown page, whose markup changes with the service,
 a selector starts with `main` or an id (or is `body`, around the document).
 Another one was made by an earlier
 release and is read in the markup of that release, where front matter was text
@@ -1516,8 +1516,28 @@ on; of several, the nearest); without one, the selector's element keeps the pin
 unless it starts with an ID of its own: then another item took the place and
 the pin is not drawn.
 
+On an HTML file the page's script can change the page: draw another screen in
+the same place, make a menu when it opens and remove it when it closes. So an
+element the selector leads to is the commented one only when its whole text (its
+first 200 characters) is the anchor's `text`. Otherwise, and when the selector
+matches nothing, the element of the selector's tag with that text takes its
+place (of several, the one nearest to the selector's element); else one whose
+text reads alike (the same start or half of the words: a counter or a label the
+script changes), the selector's element itself. A picture (`img`, `svg`,
+`canvas`, `video`) is known by its label (alt, aria-label, title): another
+label is another picture, however alike. A numbered title ("Step 8: Rooms",
+"3. Plan") also matches under another number: as it was, or, at 8 characters or
+more without the number, followed by more words. Without a match the pin is not
+drawn; on a file not replaced since the comment its element is then in another
+state of the page, and is reported as not shown. When the file was replaced
+after the comment, the selector's element other than a picture keeps the pin, as
+the text may be what the comment asked to change, and the text it has then is
+the one the pin follows while the page stays open. Text files keep the rules
+above them.
+
 When the element is on the page but not shown (another screen of
-an app, a closed tab), the script reports it in `hidden` beside `missing`
+an app, a closed tab, a closed menu of an HTML file), the script reports it in
+`hidden` beside `missing`
 and the item says "on another screen"; otherwise it says "spot not found" and
 shows the anchor's text. The text match of an element that is not shown uses
 its plain text, so a match by text alone can be less sure there.
