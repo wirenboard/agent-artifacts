@@ -193,5 +193,40 @@ const spots = (() => {
     } catch { return null; }
   }
 
-  return { take, samePicture, find };
+  // Where the anchor's point is in its spot, as fractions of the square.
+  function pointIn(anchor) {
+    const was = parse(anchor.pic);
+    if (!was) return { x: 0.5, y: 0.5 };
+    const { side, left, top } = square(was.w, was.h, anchor.x, anchor.y);
+    return { x: (anchor.x * was.w - left) / side, y: (anchor.y * was.h - top) / side };
+  }
+  // The spot drawn on a canvas `size` pixels wide (in CSS pixels; sharp on
+  // a dense screen), with a ring at the point, for the comment's card. From
+  // its bytes: the viewer's policy takes no data: images.
+  function draw(anchor, size) {
+    const scale = Math.min(3, window.devicePixelRatio || 1);
+    const c = canvas(size * scale, size * scale);
+    c.style.width = `${size}px`;
+    c.style.height = `${size}px`;
+    const m = /^data:(image\/(?:webp|jpeg|png));base64,([A-Za-z0-9+/]+=*)$/.exec(anchor.spot || "");
+    if (!m) return c;
+    const bytes = Uint8Array.from(atob(m[2]), (ch) => ch.charCodeAt(0));
+    createImageBitmap(new Blob([bytes], { type: m[1] })).then((shot) => {
+      const g = c.getContext("2d");
+      g.drawImage(shot, 0, 0, c.width, c.height);
+      const at = pointIn(anchor);
+      const x = at.x * c.width;
+      const y = at.y * c.height;
+      // The pins' blue (--blue-fill) inside a white ring: seen on any picture.
+      g.lineWidth = 3 * scale;
+      g.strokeStyle = "#fff";
+      g.beginPath(); g.arc(x, y, 9 * scale, 0, 2 * Math.PI); g.stroke();
+      g.lineWidth = 1.5 * scale;
+      g.strokeStyle = "#0a64d8";
+      g.beginPath(); g.arc(x, y, 9 * scale, 0, 2 * Math.PI); g.stroke();
+    }, () => {});
+    return c;
+  }
+
+  return { take, samePicture, find, draw };
 })();

@@ -58,7 +58,11 @@ const doc = (src) => `<!doctype html><html><head><meta charset="utf-8"><title>Sc
     await page.setContent('<iframe id="f" style="width:680px;height:1400px;border:0"></iframe>');
     await page.evaluate(() => {
       window.messages = [];
-      addEventListener('message', (e) => window.messages.push(e.data));
+      addEventListener('message', (e) => {
+        window.messages.push(e.data);
+        // Sent only when it changes: the last one stands.
+        if (e.data.type === 'placed') window.placed = e.data;
+      });
     });
     const load = async (src) => {
       await page.evaluate(async (html) => {
@@ -66,7 +70,7 @@ const doc = (src) => `<!doctype html><html><head><meta charset="utf-8"><title>Sc
         await new Promise((done) => { f.onload = done; f.srcdoc = html; });
       }, doc(src).replace('<head>', `<head>${openShadow}`));
       await page.waitForFunction(() => window.messages.some((m) => m.type === 'ready'));
-      await page.evaluate(() => { window.messages = []; });
+      await page.evaluate(() => { window.messages = []; window.placed = { unsure: [] }; });
     };
     const send = (m) => page.evaluate((m) => document.getElementById('f').contentWindow.postMessage(m, '*'), m);
     const frame = () => page.frames()[1];
@@ -104,11 +108,14 @@ const doc = (src) => `<!doctype html><html><head><meta charset="utf-8"><title>Sc
     await load(shots.lower);
     now = await pinAt(anchor);
     assert.ok(Math.hypot(now.x - 420, now.y - 750) < 12, `moved picture: ${JSON.stringify(now)}`);
+    assert.deepEqual(await page.evaluate(() => window.placed.unsure), []);
     // The socket gone: the pin stays at its point, the same fractions of the
     // taller picture, not on something else that looks a little alike.
     await load(shots.gone);
     now = await pinAt(anchor);
     assert.ok(Math.hypot(now.x - 420, now.y - 675) < 4, `spot gone: ${JSON.stringify(now)}`);
+    // The viewer hears it is drawn there unsure; moved or the same, it is not.
+    assert.deepEqual(await page.evaluate(() => window.placed.unsure), ['c1']);
 
     // A drawing of the page itself (<svg>) gets its spot too.
     await page.evaluate(async (html) => {

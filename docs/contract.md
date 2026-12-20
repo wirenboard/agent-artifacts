@@ -1552,7 +1552,11 @@ picture's pixels and at the scale of its new size, by normalized correlation of
 grey levels at about 24 pixels a spot. A match of 0.8 or more that stands out
 from the next best away from it by 0.05 moves the pin there, to where its point
 was in the spot; otherwise, and with a plain spot (an empty field), the pin
-keeps its point. The same picture keeps it too.
+keeps its point. The same picture keeps it too. A pin kept at its point on a
+changed picture is reported in `unsure` beside `missing` and `hidden`, and its
+comment says "picture changed: the spot may have moved". A comment with a
+`spot` shows it, with a ring at the point, when the file was replaced since the
+comment or its pin is not shown: "Under the pin then".
 
 When the element is on the page but not shown (another screen of
 an app, a closed tab, a closed menu of an HTML file), the script reports it in

@@ -399,13 +399,16 @@
     if (!pin.replaced || !anchor.spot || !anchor.pic || !el.matches("img,svg")) return anchor;
     const was = moved.get(key);
     if (was && was.el === el && was.src === srcOf(el)) return was.at || anchor;
-    const entry = { el, src: srcOf(el), at: null };
+    const entry = { el, src: srcOf(el), at: null, unsure: false };
     moved.set(key, entry);
-    spots.samePicture(el, anchor.pic)
-      .then((same) => (same === false ? spots.find(el, anchor) : null))
-      .then((at) => {
-        if (at && moved.get(key) === entry) { entry.at = at; schedule(true); }
-      });
+    spots.samePicture(el, anchor.pic).then(async (same) => {
+      if (same !== false) return;
+      const at = await spots.find(el, anchor);
+      if (moved.get(key) !== entry) return;
+      // Not found in the changed picture: the viewer says so.
+      if (at) entry.at = at; else entry.unsure = true;
+      schedule(true);
+    });
     return anchor;
   }
 
@@ -503,10 +506,12 @@
     pinMarks.fitHistory(drawn.values(), { left: 0, top: 0, right: innerWidth, bottom: innerHeight }, spots);
     outline(draftBox, fresh);
     outline(hoverBox, picking && hovered);
-    const report = JSON.stringify([missing, hidden]);
+    // Drawn at their old point on a picture that changed, their spot not found.
+    const unsure = [...shown].filter((key) => moved.get(key)?.unsure);
+    const report = JSON.stringify([missing, hidden, unsure]);
     if (report !== reported) {
       reported = report;
-      tell({ type: "placed", missing, hidden });
+      tell({ type: "placed", missing, hidden, unsure });
     }
   }
 

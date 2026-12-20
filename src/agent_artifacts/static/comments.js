@@ -1069,10 +1069,22 @@
     const notes = [];
     const history = pinMarks.historyText(c.pin_history);
     if (history) notes.push(history);
+    // Its spot not found in a picture that changed: one note says both.
+    else if (page.unsure?.has(it.key)) notes.push("picture changed: the spot may have moved");
     // With the agent, the replaced file is its answer, not news.
     else if (c.before_replace && !c.agent) notes.push("written before the file was replaced");
     if (lost(it)) notes.push(page.off ? `on ${where(it)}` : `${lostText(it)} · ${where(it)}`);
     if (notes.length) bd.append(el("span", `st${lostClass(it)}`, notes.join(" · ")));
+    // On a picture: what was under the pin then, when the file has changed
+    // since or the pin is not drawn on what is shown (spots.js).
+    if (c.anchor?.spot && typeof spots !== "undefined" && (c.before_replace || lost(it))) {
+      const then = el("span", "spot-then");
+      const picture = spots.draw(c.anchor, 96);
+      picture.setAttribute("role", "img");
+      picture.setAttribute("aria-label", "What was under the pin when the comment was written");
+      then.append(picture, el("span", "", "Under the pin then"));
+      bd.append(then);
+    }
     if (c.approved_by) bd.append(el("span", "ref", `✓ Approved by ${c.approved_by}`));
     else if (c.rejected_by) bd.append(el("span", "ref", `✕ Rejected by ${c.rejected_by}`));
     else if (model.proposalCanApprove(c)) bd.append(el("span", "ref", "Awaiting approval"));

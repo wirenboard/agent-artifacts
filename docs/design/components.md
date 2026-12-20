@@ -335,7 +335,7 @@ last).
 | Part | Look |
 | --- | --- |
 | Navigation | "‹ All" (computer only), "N of M · where" (13 muted, tap: the list at middle height), ‹ ›, fold (phone) |
-| Comment | pin, author 14/600 + time 13 muted, text 16; notes ("written before the file was replaced", where the spot is); "✓ Approved by X", "✕ Rejected by X" or "Awaiting approval · not sent to the agent" (13 muted) |
+| Comment | pin, author 14/600 + time 13 muted, text 16; notes ("written before the file was replaced", "picture changed: the spot may have moved", where the spot is; they wrap here, unlike a row's status); on a picture, when the file was replaced since or the pin is not shown, the spot as it was: 96 px square, radius 8, `--hair` edge, a white-and-`--blue-fill` ring at the point, "Under the pin then" beside it (13 muted); "✓ Approved by X", "✕ Rejected by X" or "Awaiting approval · not sent to the agent" (13 muted) |
 | Replies | avatar 28 (agent: white star on `--purple-fill`; person: initial on `--orange`, `--blue-fill` when mine), "Agent", "You" or the name |
 | Decision | one line under the thread: "✕ Rejected" / "✓ Accepted" (600, `--blue`; Rejected muted), "goes with your review" or "closes with your review", **Undo** at the right |
 | Unsent reply | `--tint`, ↩ avatar, "Your reply", Edit / Delete |

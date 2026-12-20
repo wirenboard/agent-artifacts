@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- A comment on a picture shows what was under its pin when it was written, once
+  the file has been replaced or the pin is not on what is shown, and says when
+  the picture changed and its spot was not found in it.
+
 - A pin on an image, a screenshot or a drawing of a page keeps a small picture
   of what is under it. When the file is replaced with a new picture, a pin made
   before goes to where that spot is now, for example lower under a new header;

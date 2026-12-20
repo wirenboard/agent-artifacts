@@ -220,6 +220,12 @@ body:has(.stage[data-history]) .banner { display: none; }
   background: none; border: 0; font: inherit; cursor: pointer; }
 .dec .undo::before { content: ""; position: absolute; inset: -14px -10px; }
 .ref { display: block; margin-top: 3px; color: var(--muted); font-size: 13px; }
+/* In a comment's view its notes wrap; a row of the list keeps one line. */
+.msg .bd .st { white-space: normal; }
+/* Under a comment on a picture: what was under the pin then (spots.js). */
+.spot-then { display: flex; align-items: flex-end; gap: 8px; margin-top: 6px; color: var(--muted);
+  font-size: 13px; }
+.spot-then canvas { flex: none; border-radius: 8px; box-shadow: 0 0 0 0.5px var(--hair); }
 .st b { font-weight: 600; }
 .st b.fin { color: var(--green); } .st b.ask { color: var(--red); } .st b.work { color: var(--purple); }
 .st b.mine { color: var(--blue); }

@@ -27,7 +27,9 @@ const commentsPins = ({
   const TONES = { own: " own", other: "", agent: " ag" };
   // The script in a page's frame: `ready` once it said so, `off` once it
   // clearly is not coming; `missing`: keys of pins it did not find.
-  const page = { ready: false, off: false, missing: new Set(), hidden: new Set(), picking: false };
+  // `unsure`: keys of pins drawn at their old point on a picture that changed,
+  // their spot not found in it (spots.js).
+  const page = { ready: false, off: false, missing: new Set(), hidden: new Set(), unsure: new Set(), picking: false };
 
   // The frame gets a draft's place in the list ("d0", "d1"…) as its key,
   // never its id: the page's own scripts can read what the frame gets.
@@ -88,9 +90,13 @@ const commentsPins = ({
     if (!p.replaced || !a.spot || !a.pic || typeof spots === "undefined") return a;
     if (moved.has(p.key)) return moved.get(p.key) || a;
     moved.set(p.key, null);
-    spots.samePicture(image, a.pic)
-      .then((same) => (same === false ? spots.find(image, a) : null))
-      .then((found) => { if (found) { moved.set(p.key, found); drawPins(); } });
+    spots.samePicture(image, a.pic).then(async (same) => {
+      if (same !== false) return;
+      const found = await spots.find(image, a);
+      if (found) { moved.set(p.key, found); drawPins(); return; }
+      page.unsure.add(p.key);
+      onChange(true);
+    });
     return a;
   }
 
@@ -320,10 +326,13 @@ const commentsPins = ({
       const missing = new Set(m.missing.map(fromFrame));
       const hidden = new Set((Array.isArray(m.hidden) && m.hidden.length <= 500 ? m.hidden : [])
         .filter(isKey).map(fromFrame));
-      const same = missing.size === page.missing.size && [...missing].every((k) => page.missing.has(k))
-        && hidden.size === page.hidden.size && [...hidden].every((k) => page.hidden.has(k));
+      const unsure = new Set((Array.isArray(m.unsure) && m.unsure.length <= 500 ? m.unsure : [])
+        .filter(isKey).map(fromFrame));
+      const alike = (a, b) => a.size === b.size && [...a].every((k) => b.has(k));
+      const same = alike(missing, page.missing) && alike(hidden, page.hidden) && alike(unsure, page.unsure);
       page.missing = missing;
       page.hidden = hidden;
+      page.unsure = unsure;
       if (!same) onChange(true);
     } else if (m.type === "pin" && isKey(m.key)) {
       onPin(fromFrame(m.key));
@@ -415,6 +424,7 @@ const commentsPins = ({
       page.picking = false;
       page.missing = new Set();
       page.hidden = new Set();
+      page.unsure = new Set();
       onChange(false);
       tell({ type: "hello" });
       waitForScript(2000);
