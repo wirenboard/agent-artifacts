@@ -176,8 +176,9 @@ The key is not in the skill folder, so replacing the folder keeps it. Run
    version is a date, not a unique revision. For a same-day or instructions-only
    update, verify the installed `SKILL.md` against the fetched copy even if the
    CLI version did not change. Then delete `agent-artifacts.old` and the
-   temporary clone. Some harnesses load a changed skill only after a restart;
-   say so if yours does.
+   temporary clone. Stop the watchers that still run the old copy and start them
+   again. Some harnesses load a changed skill only after a restart; say so if
+   yours does.
 
 ## Deploy
 

@@ -9,12 +9,12 @@ Sizes below are before Text scaling.
 
 | Icon | Name | Source | Size | Where |
 | --- | --- | --- | --- | --- |
-| ![bubble](icons/bubble.svg) | `bubble` | icons.html | 19 header, 20 menu, 12 filled blue on the floating ≡ | comment mode: header button, menu Comment (full screen), comment-mode mark on the floating ≡ |
+| ![bubble](icons/bubble.svg) | `bubble` | icons.html | 19 header, 20 menu | comments: header button, Show comments in the menu |
 | ![history](icons/history.svg) | `history` | icons.html | 19 header, 20 in menu | version history in the viewer, left of Comments on desktop and Full screen on a phone |
 | ![expand](icons/expand.svg) | `expand` | icons.html | 19 | header Full screen |
 | ![shrink](icons/shrink.svg) | `shrink` | icons.html | 20 | menu Exit full screen |
 | ![menu](icons/menu.svg) | `menu` | icons.html | 19 header, 22 floating | ≡ in the header and the floating ≡ |
-| ![account row actions](icons/account-dots.svg) | `dots` | icons.html | 18, filled `currentColor` | Share and Delete for one file or project in Your account |
+| ![account row actions](icons/account-dots.svg) | `dots` | icons.html | 18, filled `currentColor` | the actions for one file or project in Your account |
 | ![corners](icons/corners.svg) | `corners` | icons.html | 44 (the whole button), stroke 1, 70% | floating ≡ at rest: two corners of Exit full screen, the hint that a double tap leaves full screen |
 | ![close](icons/close.svg) | `close` | icons.html, extension/series-tab.js | 22; 18 in the series tab | floating ≡ while its menu is open; Remove frame N in the extension's series tab |
 | ![files](icons/files.svg) | `files` | icons.html | 20 | menu Project files (dots drawn with stroke 3); a project's square in Your account |

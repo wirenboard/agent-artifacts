@@ -17,7 +17,7 @@ const historyPins = ({ panel, discussion, content, pinType, saved, signal, focus
     frame: content.querySelector("iframe"), signal, followFragment: !signal,
     pins: () => pins.map(pin => ({ ...pin, lit: selected === pin.key })),
     picking: () => false, hold: () => false, desktop: matchMedia("not all"),
-    onSpot: noop, onEscape: noop, onStartComment: noop, onBlank: noop,
+    onSpot: noop, onEscape: noop, onToggle: noop, onBlank: noop,
     onPin(key) {
       if (!rows.has(key)) return;
       selected = key;

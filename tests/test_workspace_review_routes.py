@@ -13,6 +13,7 @@ from urllib.parse import urlsplit
 import pytest
 import requests
 from starlette.testclient import TestClient
+from test_archive import without_archive
 from test_drive_layout import LayoutDrive
 from test_drive_web import upload
 from test_report_compaction_dispatch import AtomicDocs
@@ -459,6 +460,11 @@ def test_upgrade_from_v12_keeps_existing_exact_project_version(tmp_path):
     )
     before = old.get_drive_version(old_artifact.id, old_artifact.version_id)
     with old._conn(write=True) as db:
+        without_archive(db)
+        db.execute("DROP TABLE account_places")
+        db.execute("ALTER TABLE projects DROP COLUMN drive_root")
+        db.execute("DROP TABLE drive_project_moves")
+        db.execute("DROP TABLE drive_erasures")
         db.execute("DROP TABLE project_section_order")
         db.execute("ALTER TABLE artifacts DROP COLUMN sort_order")
         for name in (
@@ -485,7 +491,7 @@ def test_upgrade_from_v12_keeps_existing_exact_project_version(tmp_path):
     new = Store(tmp_path, max_total_bytes=1000)
     assert new.get_drive_version(old_artifact.id, old_artifact.version_id) == before
     with new._conn() as db:
-        assert db.execute("PRAGMA user_version").fetchone() == (27,)
+        assert db.execute("PRAGMA user_version").fetchone() == (32,)
         assert db.execute("SELECT count(*) FROM review_documents").fetchone() == (0,)
         assert db.execute("SELECT count(*) FROM drive_destination").fetchone() == (0,)
 

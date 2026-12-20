@@ -142,6 +142,11 @@ def test_prepared_backup_inventory_excludes_payloads_and_keeps_unconfirmed_write
         db.execute(
             "INSERT INTO drive_attempts VALUES ('media-write', ?, 'backup-file', 'old', 'new', 10)", (first["id"],)
         )
+        db.execute(  # as releases before 0.14.0 left it for the minute of Undo
+            "INSERT INTO account_deletions (id, account_id, artifact_id, title, files, marked_at, deadline) "
+            "SELECT 'd', id, ?, 'Private draft', 1, 10, 70 FROM human_accounts LIMIT 1",
+            (first["id"],),
+        )
     backup = tmp_path / "metadata-copy.sqlite"
     with store._conn() as source, closing(sqlite3.connect(backup)) as copy:
         source.backup(copy)
@@ -155,6 +160,7 @@ def test_prepared_backup_inventory_excludes_payloads_and_keeps_unconfirmed_write
     assert data["destination"]["folder_id"] == ROOT and not data["remote_bytes_verified"]
     assert len(data["versions"]) == 2 and len(data["reports"]) == 1
     assert data["media_attempts"][0]["returned_revision"] == "new"
+    assert data["deletions"] == [{"artifact_id": first["id"], "project_id": None, "deadline": 70}]
     assert data["report_attempts"] == [
         {"artifact_id": first["id"], "operation_key": "round1", "kind": "round", "sent": 1}
     ]

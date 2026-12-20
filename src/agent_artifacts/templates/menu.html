@@ -13,10 +13,10 @@
 {%- endmacro %}
 
 {#- Shown beside the floating ≡ on entering full screen, three times at most
-    (viewer.js). `comments`: the long press turns comment mode on or off. #}
+    (viewer.js). `comments`: the long press opens and closes comments. #}
 {% macro float_tip(comments=True) %}
 <div id="float-tip" class="float-tip" role="status" hidden>
-  <p class="float-tip-text">{% if comments %}<span>Hold — comment mode</span>{% endif %}<span>Double-tap — exit full screen</span></p>
+  <p class="float-tip-text">{% if comments %}<span>Hold — comments</span>{% endif %}<span>Double-tap — exit full screen</span></p>
   <div class="float-tip-buttons"><button type="button" id="float-tip-hide" class="btn">Hide</button><button type="button" id="float-tip-ok" class="btn pri">OK</button></div>
 </div>
 {%- endmacro %}
@@ -33,8 +33,11 @@
   </div>
 {%- endmacro %}
 
-{#- `download`: the file's download address; the project page has none. #}
-{% macro share_dialog(url, download=None, company_only=False) %}
+{#- `download`: the file's download address; the project page has none.
+    `access`: for the owner of a file or project in their own folder, where they
+    set who may open it, empty while there is nothing in Drive; the account
+    fills it in for each row (`rows`). #}
+{% macro share_dialog(url, download=None, company_only=False, access=None, rows=False) %}
 <div id="share-dialog" class="scrim mid" hidden>
   <div class="modal" role="dialog" aria-modal="true" aria-labelledby="share-title" tabindex="-1">
     <h2 id="share-title">Share</h2>
@@ -42,7 +45,9 @@
       <input id="share-link" type="text" readonly value="{{ url }}" aria-label="Link">
       <button type="button" id="share-copy" class="btn pri">Copy link</button>
     </div>
-    {% if company_only %}<p class="set-note">Only people who can sign in can open this link.</p>{% endif %}
+    {% if company_only %}<p id="share-company" class="set-note">Only people who can sign in can open this link.</p>{% endif %}
+    {% if rows or access is not none %}<p id="share-own" class="set-note"{% if rows %} hidden{% endif %}>This is in your folder. You set who can open it in Google Drive.</p>
+    <a id="share-access" class="btn row" href="{{ access or '' }}" target="_blank" rel="noopener"{% if not access %} hidden{% endif %}><span>Manage access in Google Drive</span></a>{% endif %}
     <p id="share-note" class="set-note" role="status"></p>
     {%- if download %}
     <a id="share-download" class="btn row" href="{{ download }}">{{ icon.download() }}<span>Download file</span></a>
@@ -55,8 +60,8 @@
 </div>
 {%- endmacro %}
 
-{% macro dialogs(url, download=None, workspace_author=None) %}
-{{ share_dialog(url, download) }}
+{% macro dialogs(url, download=None, workspace_author=None, access=None) %}
+{{ share_dialog(url, download, access=access) }}
 <div id="settings-dialog" class="scrim mid" hidden>
   <form id="settings-form" class="modal settings" role="dialog" aria-modal="true" aria-labelledby="settings-title" tabindex="-1" novalidate>
     <h2 id="settings-title">Settings</h2>

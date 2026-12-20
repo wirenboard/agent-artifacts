@@ -86,9 +86,8 @@ const commentsModel = (state, { pending = new Set(), seen = {}, now = Date.now }
     return { tone, fill, label, badge, pend };
   }
 
-  // The person's new drafts, then the published comments. Drafts stay in
-  // sight with comment mode off, so the page can be used (another screen of
-  // an app, say) without them disappearing.
+  // The person's new drafts, then the published comments. Drafts stay
+  // in the list while the page is on another screen of an app, say.
   function items() {
     const list = [];
     commentDrafts().forEach((d) => list.push({

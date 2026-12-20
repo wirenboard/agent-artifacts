@@ -94,7 +94,7 @@ def manifest(browser: str, version: str, firefox_id: str, chrome_key: str) -> di
         data["browser_specific_settings"] = {
             "gecko": {
                 "id": firefox_id,
-                "strict_min_version": "140.0",
+                "strict_min_version": "142.0",
                 # What goes to the person's server: screenshots, titles and addresses of the captured
                 # pages, and the key that server issued.
                 "data_collection_permissions": {

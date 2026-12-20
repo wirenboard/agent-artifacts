@@ -147,6 +147,29 @@ def test_pending_review_notified_once_and_recovered_without_comments(tmp_path, k
     assert b"Sensitive" not in (tmp_path / "watches.sqlite3").read_bytes()
 
 
+def test_the_archive_is_noticed_once_across_restarts(tmp_path):
+    class Archived(Client):
+        archived = True
+
+        def send(self, method, path):
+            rows = json.loads(super().send(method, path))
+            return json.dumps(
+                {"comments": rows, "review_closure": None} | ({"archived": True} if self.archived else {})
+            )
+
+    service = Archived()
+    for _ in range(2):
+        state = journal(tmp_path)
+        state.poll(service)
+        assert [p["event"] for p in state.pending()] == [{"event": "archived"}]
+        state.close()
+    state = journal(tmp_path)
+    service.archived = False
+    state.poll(service)
+    assert [p["event"]["event"] for p in state.pending()] == ["archived", "waiting"]
+    state.close()
+
+
 def test_failed_poll_does_not_advance_and_scope_isolation(tmp_path):
     state = journal(tmp_path)
     state.poll(Client())

@@ -27,8 +27,8 @@ globalThis.Server = {
     return send();
   },
 
-  // For the chosen agent: the projects it may publish into, the one it used last, its file limit and how
-  // long a file outside projects is kept. Without the limits a file can still be published. An answer for
+  // For the chosen agent: the projects it may publish into, the one it used last, where the account keeps
+  // other files, its file limit and how long a file outside projects is kept. Without the limits a file can still be published. An answer for
   // an agent no longer chosen, a failure too, is dropped. After a failure no projects are left: the ones
   // before are named as another agent sees them. While S.loading the form cannot be published.
   async loadAgent(S) {
@@ -38,13 +38,14 @@ globalThis.Server = {
       const res = await Server.call(S, path, { headers: { "X-Artifacts-Agent": agent } });
       return res.ok ? res.json() : none;
     };
-    const found = { projects: [], project: "", limit: 0, ttl: undefined };
+    const found = { projects: [], places: undefined, project: "", limit: 0, ttl: undefined };
     let failed;
     try {
-      const [projects, { limits }] = await Promise.all([read("/api/v1/projects", []), read("/api/v1/me", {}).catch(() => ({}))]);
+      const [projects, { limits, places }] = await Promise.all([read("/api/v1/projects", []), read("/api/v1/me", {}).catch(() => ({}))]);
       const last = (await (globalThis.browser ?? chrome).storage.local.get("last")).last ?? {};
-      Object.assign(found, { projects, project: projects.some(p => p.id === last[agent]) ? last[agent] : "",
+      Object.assign(found, { projects, places: places?.own_folder_url ? places : undefined,
         limit: limits?.max_file_bytes ?? 0, ttl: limits?.ttl_seconds });
+      found.project = projects.some(p => p.id === last[agent]) ? last[agent] : found.places ? "@" + found.places.default : "";
     } catch (e) { failed = e; }
     if (S.agent !== agent) return;
     Object.assign(S, found, { loading: false });
@@ -52,12 +53,27 @@ globalThis.Server = {
   },
 
   // Agents of one account share their projects: the one that owns a project is named when it is not
-  // the chosen agent, and a file published there is its file, in its space.
-  projectName: p => p.agent ? `${p.title} · ${p.agent}` : p.title,
+  // the chosen agent, and a file published there is its file, in its space. A person with a folder of
+  // their own chooses it or the shared one in the same list: "@own", "@shared", and "@ask" until then.
+  projectName: (S, p) => [p.title, p.agent, S.places && p.place === "own" && "my folder"].filter(Boolean).join(" · "),
+  choices(S) {
+    const projects = S.projects.map(p => [p.id, Server.projectName(S, p)]);
+    if (!S.places) return [...projects, ["", "No project"]];
+    const none = [["@own", "No project · my folder"], ["@shared", "No project · shared folder"]];
+    if (S.places.default === "shared") none.reverse();
+    return [...(S.project === "@ask" ? [["@ask", "Choose a project or a folder"]] : []), ...none, ...projects];
+  },
+  note(S) {
+    if (S.project === "@ask") return "Your account asks each time where to save a file.";
+    if (S.project && S.project[0] !== "@") return "";
+    const own = S.project === "@own" ? " You set who can open it in Google Drive." : "";
+    return `Without a project the file is kept ${Server.kept(S.ttl)}.${own}`;
+  },
   owner: S => S.projects.find(p => p.id === S.project)?.agent ?? S.agent,
   published(S) {
     const project = S.projects.find(p => p.id === S.project);
-    return `${Server.owner(S)} · ${project ? project.title : "No project, kept " + Server.kept(S.ttl)}`;
+    const none = { "@own": "No project · my folder", "@shared": "No project · shared folder" }[S.project] ?? "No project";
+    return `${Server.owner(S)} · ${project ? project.title : none + ", kept " + Server.kept(S.ttl)}`;
   },
   // The server's lifetime of a file outside projects, in whole hours, never more than it is; null is none.
   kept(seconds) {
@@ -73,11 +89,16 @@ globalThis.Server = {
     form.append("file", file, name);
     form.append("name", name);
     form.append("title", title);
-    if (S.project) form.append("project", S.project);
+    if (S.project[0] === "@") form.append("place", S.project.slice(1));
+    else if (S.project) form.append("project", S.project);
     const headers = { "X-Artifacts-Agent": S.agent, "Idempotency-Key": key };
     const res = await Server.call(S, "/api/v1/artifacts", { method: "POST", body: form, headers });
     if (res.ok) return (await res.json()).url;
     const { error, agent } = await res.json().catch(() => ({}));
+    if (["place_required", "no_own_folder"].includes(error)) { // set anew in the account: show that, and choose no project instead
+      await Server.loadAgent(S).catch(() => {});
+      S.project = S.places ? "@ask" : "";
+    }
     throw Object.assign(new Error("refused"), { status: res.status, code: error, agent });
   },
 
@@ -94,7 +115,9 @@ globalThis.Server = {
     if (code === "quota_exceeded") return [false, `${could}The space of ${agent ?? Server.owner(S)} is full: delete some of its files and try again.`];
     if (code === "storage_full") return [false, could + "The server is out of space. Ask its administrator."];
     if (status === 403) return [false, could + "This agent cannot publish now. Choose another agent."];
-    if (status === 404) return [false, could + "The project is no longer available. Choose another project."];
+    if (code === "no_own_folder") return [false, could + "Your own folder is no longer used. Without a project the file now goes to the shared folder."];
+    if (code === "place_required") return [false, could + "Choose where to save it."];
+    if (status === 404 || code === "archived") return [false, could + "The project is no longer available. Choose another project."];
     return [false, could + "Try again."];
   },
 };

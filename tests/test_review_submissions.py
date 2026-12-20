@@ -7,6 +7,7 @@ from urllib.parse import urlsplit
 
 import pytest
 from starlette.testclient import TestClient
+from test_archive import without_archive
 from test_drive_web import upload
 from test_report_compaction_readback import model_document, table
 from test_watch_adapters import recover
@@ -159,7 +160,7 @@ def test_source_keeps_reviewed_versions_at_closure_and_later_discussion_stays_op
     with store._conn() as current, closing(sqlite3.connect(backup)) as copy:
         current.backup(copy)
     state = inventory(backup)
-    assert state["metadata_schema"] == 27
+    assert state["metadata_schema"] == 32
     assert state["pending_review_closures"] == [
         {"artifact_id": first["id"], "version_id": version(second), "request_id": "b" * 22}
     ]
@@ -231,6 +232,11 @@ def test_evidence_is_bound_to_the_closed_thread_even_when_late_replies_share_its
     # Opening a v17 copy must not reconstruct the closed reply set using
     # today's replies. Its known version references still exist.
     with store._conn(write=True) as db:
+        without_archive(db)
+        db.execute("DROP TABLE account_places")
+        db.execute("ALTER TABLE projects DROP COLUMN drive_root")
+        db.execute("DROP TABLE drive_project_moves")
+        db.execute("DROP TABLE drive_erasures")
         db.execute("DROP TABLE project_section_order")
         db.execute("ALTER TABLE artifacts DROP COLUMN sort_order")
         db.execute("DROP TABLE account_keys")

@@ -145,7 +145,7 @@ def test_a_page_read_ends_with_one_summary_line(env, google, caplog):  # noqa: F
     caplog.clear()
     with caplog.at_level(logging.INFO, logger=LOGGER):
         assert client.get(f"/a/{item['id']}").status_code == 200
-    assert drive_lines(caplog) == ["drive request route=/a/{id:artifact_id} status=200 calls=5 ms=1250 sum_ms=1250"]
+    assert drive_lines(caplog) == ["drive request route=/a/{id:artifact_id} status=200 calls=8 ms=2000 sum_ms=2000"]
 
 
 def test_calls_at_the_same_time_count_once_in_the_time_waited(monkeypatch, caplog):
@@ -206,7 +206,7 @@ def test_server_timing_only_on_responses_that_called_google(env, google):  # noq
     client, item = published(env)
     google["delay"] = 0.25
     timing = client.get(f"/a/{item['id']}").headers["server-timing"]
-    assert timing == "drive;dur=1250"  # five calls of 250 ms
+    assert timing == "drive;dur=2000"  # eight calls of 250 ms
     _, _, _, _, _, _, _, _, disk = env
     assert "server-timing" not in client.get(f"/a/{disk['id']}").headers
     assert "server-timing" not in client.get("/health").headers
@@ -259,3 +259,12 @@ def test_reserving_a_file_id_is_logged_as_another_call(monkeypatch):
     monkeypatch.setattr(storage, "_request", lambda *a, **kw: kinds.append(kw.get("kind")) or request(*a, **kw))
     storage.generate_file_id()
     assert kinds == ["other"]
+
+
+@pytest.mark.parametrize("retried", [True, False])
+def test_a_repeated_call_is_logged_even_when_it_succeeds(caplog, monkeypatch, retried):
+    monkeypatch.setattr(drive_calls, "clock", lambda: 0.0)
+    with caplog.at_level(logging.INFO, logger=LOGGER), drive_calls.Call("file") as call:
+        call.status, call.retried = 200, retried
+    lines = [record.getMessage() for record in caplog.records if record.name == LOGGER]
+    assert lines == (["drive call kind=file ms=0 status=200 reason=- retry=yes file=- account=-"] if retried else [])

@@ -18,7 +18,7 @@ artifacts_cli.py invites                 # open invites, with their ids
 artifacts_cli.py cancel-invite <id>      # cancel one
 artifacts_cli.py quota petrov 1000       # petrov's own quota in MB
 artifacts_cli.py quota petrov null       # back to the common quota
-artifacts_cli.py remove petrov           # revoke the key, delete the files
+artifacts_cli.py remove petrov           # revoke the key, delete the files; not with files in Google Drive
 ```
 
 You give MB, hours and days; answers come in bytes and seconds, as the

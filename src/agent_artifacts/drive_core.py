@@ -71,7 +71,7 @@ def google_client(
 
 
 def _remaining(deadline: float) -> float:
-    remaining = deadline - time.monotonic()
+    remaining = deadline - _now()
     if remaining <= 0:
         raise DriveTransientError("Drive read stopped or timed out")
     return remaining
@@ -142,7 +142,7 @@ class AccessKeys:
 
     def __init__(self) -> None:
         self._keys: dict[tuple[str, str], tuple[str, float]] = {}
-        self._refreshing: dict[tuple[str, str], asyncio.Future[str]] = {}
+        self._refreshing: dict[tuple[str, str], asyncio.Task[str]] = {}
         self._sign_outs: Counter[str] = Counter()
 
     async def get(self, subject: str, grant: str, deadline: float, fetch: Fetch, *, refused: str | None = None) -> str:
@@ -152,31 +152,35 @@ class AccessKeys:
             del self._keys[key]
         elif kept is not None:
             return kept[0]
-        pending = self._refreshing.get(key)
-        if pending is not None:
-            try:
-                return await asyncio.wait_for(asyncio.shield(pending), _remaining(deadline))
-            except TimeoutError:
-                raise DriveTransientError(_UNAVAILABLE) from None
-        sign_outs = self._sign_outs[subject]
-        pending = self._refreshing[key] = asyncio.get_running_loop().create_future()
+        refresh = self._refreshing.get(key)
+        if refresh is None:
+            refresh = self._refreshing[key] = asyncio.ensure_future(self._refresh(key, subject, fetch))
+            # read here, so a refresh every reader left is not reported as lost
+            refresh.add_done_callback(lambda done: done.cancelled() or done.exception())
         try:
-            access, lifetime = await fetch(min(_REFRESH_TIMEOUT, _remaining(deadline)))
-        except BaseException as exc:
-            del self._refreshing[key]
-            pending.set_exception(exc if isinstance(exc, Exception) else DriveTransientError(_UNAVAILABLE))
-            pending.exception()  # read here, so a refresh nobody waited for is not reported as lost
-            raise
-        del self._refreshing[key]
+            return await asyncio.wait_for(asyncio.shield(refresh), _remaining(deadline))
+        except TimeoutError:
+            raise DriveTransientError(_UNAVAILABLE) from None
+
+    async def _refresh(self, key: tuple[str, str], subject: str, fetch: Fetch) -> str:
+        sign_outs = self._sign_outs[subject]
+        try:
+            with anyio.fail_after(_REFRESH_TIMEOUT):
+                access, lifetime = await fetch(_REFRESH_TIMEOUT)
+        except TimeoutError:
+            raise DriveTransientError(_UNAVAILABLE) from None
+        finally:
+            if self._refreshing.get(key) is asyncio.current_task():
+                del self._refreshing[key]
         if lifetime > _EARLY_RENEWAL and self._sign_outs[subject] == sign_outs:
             self._keys[key] = (access, _now() + lifetime - _EARLY_RENEWAL)
-        pending.set_result(access)
         return access
 
     def forget(self, subject: str) -> None:
         self._sign_outs[subject] += 1
-        for key in [key for key in self._keys if key[0] == subject]:
-            del self._keys[key]
+        for kept in [self._keys, self._refreshing]:
+            for key in [key for key in kept if key[0] == subject]:
+                del kept[key]
 
 
 class _Bearer:
@@ -186,16 +190,16 @@ class _Bearer:
         self.access = access
 
     async def send(self, client: httpx2.AsyncClient, method: str, url: str, **kwargs) -> httpx2.Response:
-        return await _send(client, self.access, method, url, **kwargs)
+        return await self._send(client, self.access, method, url, **kwargs)
 
-
-async def _send(
-    client: httpx2.AsyncClient, access: str, method: str, url: str, *, headers: dict | None = None, **kwargs
-) -> httpx2.Response:
-    request = client.build_request(
-        method, url, headers={**(headers or {}), "Authorization": f"Bearer {access}"}, **kwargs
-    )
-    return await client.send(request, stream=True, follow_redirects=False)
+    @staticmethod
+    async def _send(
+        client: httpx2.AsyncClient, access: str, method: str, url: str, *, headers: dict | None = None, **kwargs
+    ) -> httpx2.Response:
+        request = client.build_request(
+            method, url, headers={**(headers or {}), "Authorization": f"Bearer {access}"}, **kwargs
+        )
+        return await client.send(request, stream=True, follow_redirects=False)
 
 
 class _RenewingBearer(_Bearer):
@@ -209,34 +213,35 @@ class _RenewingBearer(_Bearer):
 
     async def send(self, client: httpx2.AsyncClient, method: str, url: str, **kwargs) -> httpx2.Response:
         access = self.access
-        response = await _send(client, access, method, url, **kwargs)
+        response = await self._send(client, access, method, url, **kwargs)
         if response.status_code != 401 or method != "GET":
             return response
-        async with self._lock:
-            if self.access == access:
-                if self._failure is not None:
-                    await _close(response)
-                    raise self._failure
-                if self._renewed:
-                    return response
-                self._renewed = True
-                try:
-                    self.access = await self._renew(access)
-                except Exception as exc:
-                    self._failure = exc
-                    await _close(response)
-                    raise
-                except BaseException:
-                    self._renewed = False
-                    await _close(response)
-                    raise
-            access = self.access
+        try:
+            async with self._lock:
+                if self.access == access:
+                    if self._failure is not None:
+                        raise self._failure
+                    if self._renewed:
+                        return response
+                    self._renewed = True
+                    try:
+                        self.access = await self._renew(access)
+                    except Exception as exc:
+                        self._failure = exc
+                        raise
+                    except BaseException:
+                        self._renewed = False
+                        raise
+                access = self.access
+        except BaseException:
+            await _close(response)
+            raise
         await _close(response)
-        return await _send(client, access, method, url, **kwargs)
+        return await self._send(client, access, method, url, **kwargs)
 
 
 class DriveRequests:
-    """Logged Drive requests; a ``deadline`` marks a read, and only GETs are repeated once on a passing failure."""
+    """Logged Drive requests; a ``deadline`` marks a read; GETs are repeated once on a passing failure."""
 
     def __init__(
         self,
@@ -253,27 +258,21 @@ class DriveRequests:
     async def _request(self, method: str, url: str, *, kind: str, **kwargs) -> httpx2.Response:
         deadline = self._deadline
         ref = url.removeprefix(_API + "/").split("/", 1)[0] if url.startswith(_API + "/") else None
-        started = time.monotonic()
-        retried = False
-        while True:
+        started = _now()
+        for retried in (False, True):
             try:
                 with drive_calls.Call(kind, ref, self._account) as call:
                     call.retried = retried
                     return await self._send(call, method, url, **kwargs)
             except (DriveTransientError, DriveCapacityError):
                 pause = None if retried or method != "GET" else _retry_pause(call)
-                if pause is None or (deadline is None and pause > _UNBOUNDED_PAUSE_SECONDS):
+                if deadline is None:
+                    budget = _RETRY_BUDGET_SECONDS - (_now() - started)
+                    if pause is None or pause > _UNBOUNDED_PAUSE_SECONDS or pause >= budget:
+                        raise
+                elif pause is None or pause >= deadline - _now():
                     raise
-                budget = (
-                    deadline - time.monotonic()
-                    if deadline is not None
-                    else _RETRY_BUDGET_SECONDS - (time.monotonic() - started)
-                )
-                if pause >= budget:
-                    raise
-            if pause:
-                await anyio.sleep(pause)
-            retried = True
+            await anyio.sleep(pause)
 
     async def _send(self, call: drive_calls.Call, method: str, url: str, **kwargs) -> httpx2.Response:
         deadline = self._deadline
@@ -282,18 +281,18 @@ class DriveRequests:
         else:
             limit = _MEDIA_TIMEOUT if call.kind == "media" else _METADATA_TIMEOUT
             timeout = min(limit, _still_reading(call, deadline))
+        failed = "Drive transport failed" + ("" if deadline is not None else "; write outcome may be unknown")
         try:
             response = await self._bearer.send(self._client, method, url, timeout=timeout, **kwargs)
         except httpx2.TimeoutException:
             call.reason = "timeout"
-            raise DriveTransientError("Drive transport failed; write outcome may be unknown") from None
+            raise DriveTransientError(failed) from None
         except (httpx2.NetworkError, httpx2.RemoteProtocolError):
             call.reason = "connection"
-            raise DriveTransientError("Drive transport failed; write outcome may be unknown") from None
+            raise DriveTransientError(failed) from None
         except httpx2.HTTPError:
-            raise DriveTransientError("Drive transport failed; write outcome may be unknown") from None
+            raise DriveTransientError(failed) from None
         call.status = response.status_code
-        call.retry_after = _retry_after(response)
         if deadline is not None:
             try:
                 _still_reading(call, deadline)
@@ -305,6 +304,7 @@ class DriveRequests:
         status = response.status_code
         reasons: list[str] = []
         try:
+            call.retry_after = _retry_after(response)
             if status == 403:
                 try:
                     errors = (await _json(response)).get("error", {}).get("errors", [])
@@ -330,26 +330,15 @@ class DriveRequests:
         raise DriveProtocolError(f"Drive request rejected (HTTP {status})")
 
     async def metadata(self, file_id: str, *, kind: str = "file") -> dict:
-        response = await self._request(
-            "GET",
-            f"{_API}/{_segment(file_id)}",
-            kind=kind,
-            params={"supportsAllDrives": "true", "fields": _FIELDS},
-            headers={"Accept-Encoding": "identity"},
+        return await self._get_json(
+            f"{_API}/{_segment(file_id)}", kind, {"supportsAllDrives": "true", "fields": _FIELDS}
         )
-        try:
-            return await _json(response)
-        finally:
-            await _close(response)
 
     async def revision(self, revision: DriveRevision) -> dict:
-        response = await self._request(
-            "GET",
-            _revision_url(revision),
-            kind="revision",
-            params={"fields": "id"},
-            headers={"Accept-Encoding": "identity"},
-        )
+        return await self._get_json(_revision_url(revision), "revision", {"fields": "id"})
+
+    async def _get_json(self, url: str, kind: str, params: dict[str, str]) -> dict:
+        response = await self._request("GET", url, kind=kind, params=params, headers={"Accept-Encoding": "identity"})
         try:
             return await _json(response)
         finally:
@@ -392,8 +381,7 @@ class DriveRequests:
             total += len(chunk)
             if total > self._max_bytes:
                 raise DriveCapacityError("revision exceeds Drive transfer limit")
-            if chunk:
-                yield chunk
+            yield chunk
 
 
 class AsyncDrive:
@@ -412,6 +400,23 @@ class AsyncDrive:
 
     def forget(self, subject: str) -> None:
         self._keys.forget(subject)
+
+    async def still_allowed(self, subject: str) -> bool | None:
+        """Ask Google, past the kept keys, whether this person's grant still works; None without an answer or grant."""
+        try:
+            refresh = await anyio.to_thread.run_sync(self._grants.get, subject)
+            if refresh is None:
+                return None
+            await exchange(self._client, self._workspace, refresh, timeout=_REFRESH_TIMEOUT, account=subject)
+        except DriveGrantRequired:
+            try:  # left here, it would end the next session too, also one that was signed in without Drive
+                await anyio.to_thread.run_sync(self._grants.forget, subject, refresh)
+            except DriveGrantStoreError:
+                pass
+            return False
+        except (DriveGrantStoreError, DriveTransientError):
+            return None
+        return True
 
     @asynccontextmanager
     async def open(self, subject: str | None, *, deadline: float | None = None) -> AsyncIterator[DriveRequests]:
@@ -467,7 +472,7 @@ async def _json(response: httpx2.Response) -> dict:
 
 def _retry_after(response: httpx2.Response) -> float | None:
     value = response.headers.get("Retry-After")
-    return float(value) if isinstance(value, str) and value.isdigit() else None
+    return float(value) if value is not None and value.isascii() and value.isdigit() else None
 
 
 def _retry_pause(call: drive_calls.Call) -> float | None:
