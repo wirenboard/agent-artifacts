@@ -381,8 +381,7 @@ class DriveRequests:
             total += len(chunk)
             if total > self._max_bytes:
                 raise DriveCapacityError("revision exceeds Drive transfer limit")
-            if chunk:
-                yield chunk
+            yield chunk
 
 
 class AsyncDrive:

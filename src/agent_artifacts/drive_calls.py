@@ -1,4 +1,4 @@
-"""Google call log: failed and slow calls, per-request totals; files and accounts only as HMAC tags."""
+"""Google call log: failed, slow and repeated calls, per-request totals; files and accounts only as HMAC tags."""
 
 from __future__ import annotations
 

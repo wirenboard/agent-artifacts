@@ -232,3 +232,48 @@ def test_a_read_past_its_deadline_on_the_cores_clock_never_reaches_google(async_
     with pytest.raises(DriveTransientError):
         run(async_google, root_metadata)
     assert async_google.requests == []
+
+
+def test_an_answer_that_arrives_after_the_deadline_is_closed_unread(async_google, caplog):
+    body = Stream([b"{}"])
+    async_google.wait = 0.4
+    async_google.fail(httpx2.Response(200, stream=body))
+    with caplog.at_level(logging.INFO, logger="agent_artifacts.drive_calls"), pytest.raises(DriveTransientError):
+        run(async_google, root_metadata, 0.3)
+    assert body.closed and len(async_google.requests) == 1
+    assert " status=200 reason=stopped " in caplog.records[0].getMessage()
+
+
+def test_a_transport_failure_of_another_kind_is_a_passing_error_not_repeated(async_google):
+    async_google.fail(httpx2.UnsupportedProtocol("odd"))
+    with pytest.raises(DriveTransientError):
+        run(async_google, root_metadata)
+    assert len(async_google.requests) == 1
+
+
+@pytest.mark.parametrize(
+    "body",
+    [b'{"id": "' + b"x" * (64 * 1024) + b'"}', b"[]", b"not json", b"\xff\xfe"],
+    ids=["over-the-limit", "not-an-object", "not-json", "not-utf8"],
+)
+def test_metadata_google_cannot_have_meant_is_a_protocol_error(async_google, body):
+    async_google.fail(httpx2.Response(200, content=body))
+    with pytest.raises(DriveProtocolError):
+        run(async_google, root_metadata)
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        b'{"error": "denied"}',
+        b'{"error": {"errors": "denied"}}',
+        b'{"error": {"errors": [7, {"reason": 7}]}}',
+        b"<html>",
+    ],
+    ids=["error-text", "errors-text", "odd-entries", "not-json"],
+)
+def test_a_403_with_a_body_google_cannot_have_meant_is_access_denied(async_google, body):
+    async_google.fail(httpx2.Response(403, content=body))
+    with pytest.raises(DriveAccessError):
+        run(async_google, root_metadata)
+    assert len(async_google.requests) == 1

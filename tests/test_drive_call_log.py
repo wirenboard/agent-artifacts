@@ -259,3 +259,12 @@ def test_reserving_a_file_id_is_logged_as_another_call(monkeypatch):
     monkeypatch.setattr(storage, "_request", lambda *a, **kw: kinds.append(kw.get("kind")) or request(*a, **kw))
     storage.generate_file_id()
     assert kinds == ["other"]
+
+
+@pytest.mark.parametrize("retried", [True, False])
+def test_a_repeated_call_is_logged_even_when_it_succeeds(caplog, monkeypatch, retried):
+    monkeypatch.setattr(drive_calls, "clock", lambda: 0.0)
+    with caplog.at_level(logging.INFO, logger=LOGGER), drive_calls.Call("file") as call:
+        call.status, call.retried = 200, retried
+    lines = [record.getMessage() for record in caplog.records if record.name == LOGGER]
+    assert lines == (["drive call kind=file ms=0 status=200 reason=- retry=yes file=- account=-"] if retried else [])

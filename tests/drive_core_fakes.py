@@ -24,18 +24,21 @@ def refresh_of(who):
 
 
 class Stream(httpx2.AsyncByteStream):
-    """A body that may stop after its chunks and wait until the reader goes away."""
+    """A body that may break or stop after its chunks, and may take a while to close."""
 
-    def __init__(self, chunks, *, hang=False):
-        self.chunks, self.hang, self.closed = chunks, hang, False
+    def __init__(self, chunks, *, hang=False, broken=False, closing=0.0):
+        self.chunks, self.hang, self.broken, self.closing, self.closed = chunks, hang, broken, closing, False
 
     async def __aiter__(self):
         for chunk in self.chunks:
             yield chunk
+        if self.broken:
+            raise httpx2.ReadError("reset mid-body")
         if self.hang:
             await anyio.sleep_forever()
 
     async def aclose(self):
+        await anyio.sleep(self.closing)
         self.closed = True
 
 
