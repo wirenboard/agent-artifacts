@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.15.0] - 2026-12-21
+
 - A comment on a picture shows what was under its pin when it was written, once
   the file has been replaced or the pin is not on what is shown, and says when
   the picture changed and its spot was not found in it.
