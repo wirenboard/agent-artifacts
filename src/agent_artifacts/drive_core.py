@@ -330,26 +330,15 @@ class DriveRequests:
         raise DriveProtocolError(f"Drive request rejected (HTTP {status})")
 
     async def metadata(self, file_id: str, *, kind: str = "file") -> dict:
-        response = await self._request(
-            "GET",
-            f"{_API}/{_segment(file_id)}",
-            kind=kind,
-            params={"supportsAllDrives": "true", "fields": _FIELDS},
-            headers={"Accept-Encoding": "identity"},
+        return await self._get_json(
+            f"{_API}/{_segment(file_id)}", kind, {"supportsAllDrives": "true", "fields": _FIELDS}
         )
-        try:
-            return await _json(response)
-        finally:
-            await _close(response)
 
     async def revision(self, revision: DriveRevision) -> dict:
-        response = await self._request(
-            "GET",
-            _revision_url(revision),
-            kind="revision",
-            params={"fields": "id"},
-            headers={"Accept-Encoding": "identity"},
-        )
+        return await self._get_json(_revision_url(revision), "revision", {"fields": "id"})
+
+    async def _get_json(self, url: str, kind: str, params: dict[str, str]) -> dict:
+        response = await self._request("GET", url, kind=kind, params=params, headers={"Accept-Encoding": "identity"})
         try:
             return await _json(response)
         finally:
