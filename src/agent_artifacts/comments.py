@@ -10,6 +10,8 @@ key in X-Author-Key; only its SHA-256 is stored.
 
 from __future__ import annotations
 
+import base64
+import binascii
 import functools
 import hashlib
 import json
@@ -56,6 +58,10 @@ MAX_SELECTOR, MAX_ANCHOR_TEXT = 512, 200
 # An element anchor may also say which screen of the page it is on: its
 # name, and the page's #hash when the pin was placed.
 MAX_SCREEN, MAX_HASH = 80, 200
+# A pin's spot on a picture, see static/spots.js: a comment's body is 16 KB.
+MAX_SPOT = 6000
+_SPOT_RE = re.compile(r"data:image/(?P<kind>webp|jpeg|png);base64,(?P<data>[A-Za-z0-9+/]+=*)")
+_PIC_RE = re.compile(r"\d{1,5}x\d{1,5}:[0-9a-f]{16}")
 MAX_WIDTH = 100_000  # pixels; any real window is far below
 # Refused in every field: control characters other than tab and line breaks;
 # bidi controls and Unicode line separators, which can disguise a text; lone
@@ -702,7 +708,7 @@ def _anchor(v: object, pin: str | None) -> str | None:
         "point": {"type", "x", "y"},
         "element": {"type", "selector", "text", "x", "y", "width"},
     }
-    optional = {"point": set(), "element": {"screen", "hash"}}
+    optional = {"point": {"spot", "pic"}, "element": {"screen", "hash", "spot", "pic"}}
     if not isinstance(v, dict) or v.get("type") != pin or not fields[pin] <= set(v) <= fields[pin] | optional[pin]:
         raise ApiError(400, "bad_request", f"anchor must be null or {sorted(fields[pin])} of type {pin!r}")
     anchor: dict = {
@@ -731,4 +737,30 @@ def _anchor(v: object, pin: str | None) -> str | None:
                 raise ApiError(400, "bad_request", "anchor.hash must be # and printable ASCII")
             if h:
                 anchor["hash"] = h
+    if "spot" in v:
+        anchor["spot"] = _spot(v["spot"])
+    if "pic" in v:
+        if not isinstance(v["pic"], str) or not _PIC_RE.fullmatch(v["pic"]):
+            raise ApiError(400, "bad_request", "anchor.pic must be WxH:16 hex digits")
+        anchor["pic"] = v["pic"]
     return json.dumps(anchor)
+
+
+def _spot(v: object) -> str:
+    """A picture of a pin's spot (static/spots.js): a data URL of a WebP, JPEG
+    or PNG image of at most MAX_SPOT characters, its bytes those of that type."""
+    m = _SPOT_RE.fullmatch(v) if isinstance(v, str) and len(v) <= MAX_SPOT else None
+    if m is None:
+        raise ApiError(400, "bad_request", f"anchor.spot must be an image data: URL of at most {MAX_SPOT} characters")
+    try:
+        data = base64.b64decode(m["data"], validate=True)
+    except binascii.Error:
+        raise ApiError(400, "bad_request", "anchor.spot must be base64") from None
+    kind = m["kind"]
+    if not (
+        (kind == "webp" and data[:4] == b"RIFF" and data[8:12] == b"WEBP")
+        or (kind == "jpeg" and data[:3] == b"\xff\xd8\xff")
+        or (kind == "png" and data[:8] == b"\x89PNG\r\n\x1a\n")
+    ):
+        raise ApiError(400, "bad_request", "anchor.spot is not the image it says")
+    return v

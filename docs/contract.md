@@ -1335,6 +1335,16 @@ the file was replaced while it was open.
   sets the page's hash to it first (replacing the history entry, so Back
   leaves the viewer), so a page that routes screens by hash opens that screen,
   and shows the pin once it is drawn. Its item reads "on “screen”" while it is elsewhere.
+  A pin on an image, or on a picture of a page (`img`, `svg`), may also carry
+  `spot` and `pic` (static/spots.js): `spot` a small picture of what is under
+  the point, a data URL of a WebP, JPEG or PNG of at most 6000 characters (a
+  square around the point, a quarter of the picture's shorter side from 48 to
+  400 of its pixels, inside the picture at its edges, drawn at most 160 pixels
+  wide), and `pic` the picture's print, `W×H:` its size in its own pixels and
+  16 hex digits of its pixels at 32×32 in 16 greys (`781x1803:0123456789abcdef`).
+  The server checks that the bytes are of the type the URL says. On a page the
+  page's script made them, as it makes the rest of the anchor: the spot is
+  what the page showed, and may be forged by the page.
 - `created_at` of a comment is when it was published. `resolved` is true once a person accepted it or the agent resolved it.
 - `before_replace` is true when the file was replaced after the comment, or
   the draft it came from, was written, so it may be about the old version.
@@ -1534,6 +1544,15 @@ after the comment, the selector's element other than a picture keeps the pin, as
 the text may be what the comment asked to change, and the text it has then is
 the one the pin follows while the page stays open. Text files keep the rules
 above them.
+
+A pin on a picture (an image file, or an `img` or `svg` of a page) whose
+anchor has `spot` and `pic`, made before the file was replaced, looks for its
+spot in the picture once the picture's print differs: at the old scale of the
+picture's pixels and at the scale of its new size, by normalized correlation of
+grey levels at about 24 pixels a spot. A match of 0.8 or more that stands out
+from the next best away from it by 0.05 moves the pin there, to where its point
+was in the spot; otherwise, and with a plain spot (an empty field), the pin
+keeps its point. The same picture keeps it too.
 
 When the element is on the page but not shown (another screen of
 an app, a closed tab, a closed menu of an HTML file), the script reports it in
@@ -1806,7 +1825,8 @@ teaches:
   and when it goes to the archive (`expires_at`);
 - on "look at the comments": the person finishes their review in the viewer
   first, since drafts are invisible to the agent. Read the comments with
-  `artifacts_cli.py comments ID`; those with `"agent": "waiting"` are the
+  `artifacts_cli.py comments ID` (with `--spots DIR` the pictures of pins on
+  pictures are saved there to look at); those with `"agent": "waiting"` are the
   work, and so are those `working` without a reply from the agent after the
   person's last word (an earlier session may have ended after `take`); the
   others (and the chats) are context. `take ID` first, so the

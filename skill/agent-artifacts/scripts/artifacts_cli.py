@@ -101,8 +101,10 @@ USAGE = """usage: artifacts_cli.py <command> [args]
                             This is what "remove it" means
   restore ID                bring a file back from the archive
   delete ID                 delete a file for good; only when asked to delete
-  comments ID               the comments on a file, oldest first; says on
-                            stderr when some wait for the agent (take them)
+  comments ID [--spots DIR]  the comments on a file, oldest first; says on
+                            stderr when some wait for the agent (take them);
+                            --spots saves the picture under each pin on an
+                            image or a picture of a page as DIR/ID-N.webp
   review-notes-source ID      read the next ordinary round awaiting notes
   review-notes-evidence ID SUBMISSION N read one captured thread from an ordinary round
   review-notes-update ID JSON_FILE update the living Doc; does not reply to threads
@@ -1028,6 +1030,62 @@ def _watch_hint(c: Client, answer: str) -> str:
     return answer
 
 
+SPOT_RE = re.compile(r"data:image/(webp|jpeg|png);base64,([A-Za-z0-9+/]+=*)")
+PIC_RE = re.compile(r"(\d{1,5})x(\d{1,5}):[0-9a-f]{16}")
+
+
+def _spot_point(anchor: dict) -> dict | None:
+    """Where the pin's point is in its spot picture, as fractions: the spot is
+    a square around the point, a quarter of the picture's shorter side (48 to
+    400 of its pixels), moved inside the picture at its edges (static/spots.js)."""
+    m = PIC_RE.fullmatch(str(anchor.get("pic", "")))
+    try:
+        x, y = float(anchor["x"]), float(anchor["y"])
+    except (KeyError, TypeError, ValueError):
+        return None
+    if not m:
+        return None
+    w, h = int(m[1]), int(m[2])
+    side = min(round(min(400, max(48, min(w, h) / 4))), w, h)
+    if side <= 0:
+        return None
+    left = round(min(w - side, max(0, x * w - side / 2)))
+    top = round(min(h - side, max(0, y * h - side / 2)))
+    return {"x": round((x * w - left) / side, 3), "y": round((y * h - top) / side, 3)}
+
+
+def _spots(answer: str, artifact_id: str, folder: Path | None) -> str:
+    """The comments with each pin's spot picture saved in ``folder`` as
+    ID-N.webp (or .jpg, .png) and its path in ``anchor.spot``, with
+    ``anchor.spot_point`` where the point is in it; without a folder, a note
+    in place of the picture's bytes."""
+    try:
+        data = json.loads(answer)
+    except ValueError:
+        return answer
+    rows = data.get("comments") if isinstance(data, dict) else data
+    if not isinstance(rows, list):
+        return answer
+    changed = False
+    for row in rows:
+        anchor = row.get("anchor") if isinstance(row, dict) else None
+        if not isinstance(anchor, dict) or not isinstance(anchor.get("spot"), str):
+            continue
+        changed = True
+        m = SPOT_RE.fullmatch(anchor["spot"])
+        if folder is None or m is None:
+            anchor["spot"] = "a picture of the spot: comments ID --spots DIR saves it"
+            continue
+        folder.mkdir(parents=True, exist_ok=True)
+        path = folder / f"{artifact_id}-{int(row.get('n', 0))}.{'jpg' if m[1] == 'jpeg' else m[1]}"
+        path.write_bytes(base64.b64decode(m[2]))
+        anchor["spot"] = str(path)
+        point = _spot_point(anchor)
+        if point:
+            anchor["spot_point"] = point
+    return json.dumps(data, ensure_ascii=False) if changed else answer
+
+
 def _take_hint(answer: str, ref: str) -> None:
     """After comments: name the threads waiting for the agent."""
     try:
@@ -1262,10 +1320,11 @@ def run(argv: list[str], *, emit: Callable[[dict], None] = event_line) -> str | 
             c.call("DELETE", f"{api}/{_id(args[0])}")
             return "deleted"
         case "comments":
-            need(1, "ID")
+            folder, args = _option(args, "--spots")
+            need(1, "ID [--spots DIR]")
             answer = c.call("GET", f"{api}/{_id(args[0])}/comments")
             _take_hint(answer, args[0])
-            return answer
+            return _spots(answer, _id(args[0]), Path(folder) if folder else None)
         case "review-source" | "review-notes-source":
             need(1, "ID")
             base = "notes/" if cmd == "review-notes-source" else ""

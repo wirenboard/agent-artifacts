@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+- A pin on an image, a screenshot or a drawing of a page keeps a small picture
+  of what is under it. When the file is replaced with a new picture, a pin made
+  before goes to where that spot is now, for example lower under a new header;
+  when the spot is not there any more, the pin stays at its point. The agent
+  gets the picture with `comments ID --spots DIR` and sees what the comment was
+  on; without `--spots` the comments say it is there instead of its bytes.
+
 - A pin on a Markdown item that starts with a WB.CAD specification ID, such as
   `[Q-FLOW-002]`, follows that ID after the file is replaced: it stays on its
   item when the item moves or its words change, and shows as not found when the

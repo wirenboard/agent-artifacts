@@ -1,5 +1,6 @@
 """Comments: drafts by author key, finishing a review, the owner's calls."""
 
+import base64
 import io
 import sqlite3
 import time
@@ -17,6 +18,11 @@ PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 32
 # Author keys: 22 URL-safe base64 characters, as the viewer makes them.
 KEY, OTHER = "k" * 22, "m" * 22
 ELEMENT = {"type": "element", "selector": "main > p", "text": "Hi", "x": 0.5, "y": 1, "width": 1280}
+# A WebP's header is enough for the server, which checks the type, not the picture.
+SPOT = {
+    "spot": "data:image/webp;base64," + base64.b64encode(b"RIFF\x10\x00\x00\x00WEBPVP8 " + b"\x00" * 8).decode(),
+    "pic": "390x844:0123456789abcdef",
+}
 POINT = {"type": "point", "x": 0.25, "y": 0.75}
 
 
@@ -408,6 +414,17 @@ def test_public_list_leaves_resolved_comments_out(env):
         ("a.html", b"<p>", ELEMENT | {"hash": "#" + "x" * 200}, False),
         ("a.html", b"<p>", ELEMENT | {"screen": "two\nlines"}, False),
         ("a.png", PNG, {"type": "point", "x": 0, "y": 0, "screen": "x"}, False),
+        # A picture's spot and print (static/spots.js), on an image and on a page.
+        ("a.png", PNG, {"type": "point", "x": 0, "y": 0} | SPOT, True),
+        ("a.html", b"<p>", ELEMENT | SPOT, True),
+        ("a.html", b"<p>", ELEMENT | {"pic": "781x1803:0123456789abcdef"}, True),
+        ("a.html", b"<p>", ELEMENT | {"pic": "781x1803:0123"}, False),
+        ("a.html", b"<p>", ELEMENT | {"pic": 5}, False),
+        ("a.html", b"<p>", ELEMENT | {"spot": "data:image/webp;base64," + "A" * 6000}, False),
+        ("a.html", b"<p>", ELEMENT | {"spot": "data:image/svg+xml;base64,PHN2Zy8+"}, False),
+        ("a.html", b"<p>", ELEMENT | {"spot": "data:image/webp;base64," + base64.b64encode(PNG).decode()}, False),
+        ("a.html", b"<p>", ELEMENT | {"spot": "data:image/png;base64,%%%"}, False),
+        ("a.html", b"<p>", ELEMENT | {"spot": "data:image/png;base64,iVBOR"}, False),
     ],
 )
 def test_draft_anchor_follows_the_file_type(env, filename, data, anchor, ok):

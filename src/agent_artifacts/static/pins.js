@@ -388,13 +388,35 @@
   }
   const visible = (el) => Boolean(el && el.getClientRects().length);
 
-  function located(pin) {
+  // A pin on a picture that the file's replacement changed (a new
+  // screenshot) goes to where its spot is now (spots.js), once found; until
+  // then and without it, to its old point. By key: the picture, its source and
+  // the point found.
+  const moved = new Map();
+  const srcOf = (el) => (el instanceof HTMLImageElement ? el.currentSrc || el.src : "");
+  function pointOf(pin, el) {
     const { anchor, key } = pin;
+    if (!pin.replaced || !anchor.spot || !anchor.pic || !el.matches("img,svg")) return anchor;
+    const was = moved.get(key);
+    if (was && was.el === el && was.src === srcOf(el)) return was.at || anchor;
+    const entry = { el, src: srcOf(el), at: null };
+    moved.set(key, entry);
+    spots.samePicture(el, anchor.pic)
+      .then((same) => (same === false ? spots.find(el, anchor) : null))
+      .then((at) => {
+        if (at && moved.get(key) === entry) { entry.at = at; schedule(true); }
+      });
+    return anchor;
+  }
+
+  function located(pin) {
+    const { key } = pin;
     if (!found.has(key)) found.set(key, find(pin));
     const el = found.get(key);
     if (!el || !el.isConnected || !visible(el)) return null;
     const r = el.getBoundingClientRect();
-    return { el, r, x: r.left + anchor.x * r.width, y: r.top + anchor.y * r.height };
+    const at = pointOf(pin, el);
+    return { el, r, x: r.left + at.x * r.width, y: r.top + at.y * r.height };
   }
 
   function outline(box, el) {
@@ -637,7 +659,13 @@
     if (screen) anchor.screen = screen;
     // Kept only whole: a cut one would never match the page's again.
     if (isHash(hashNow())) anchor.hash = hashNow();
-    tell({ type: "anchor", anchor });
+    // On a picture, what is under the point too (spots.js).
+    const taken = el.matches("img,svg") && !keyboard ? spots.take(el, anchor.x, anchor.y) : Promise.resolve({});
+    taken.then((more) => {
+      if (more.pic) anchor.pic = more.pic;
+      if (more.spot) anchor.spot = more.spot;
+      tell({ type: "anchor", anchor });
+    });
     schedule();
   }, true);
   window.addEventListener("pointermove", (e) => {

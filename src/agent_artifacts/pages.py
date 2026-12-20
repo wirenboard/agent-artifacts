@@ -61,6 +61,7 @@ _env.globals["static"] = {
         "links.js",
         "zoom.js",
         "review-keys.js",
+        "spots.js",
         "comments-pins.js",
         "marked.umd.js",
         "comment-markdown.js",
@@ -123,8 +124,8 @@ _YAML_JS = Markup((STATIC_DIR / "js-yaml.umd.min.js").read_text(encoding="utf-8"
 # Which links open another page of the service, see static/links.js.
 _LINKS_JS = (STATIC_DIR / "links.js").read_text(encoding="utf-8")
 # The script that draws pins inside a sandboxed page, see static/pins.js,
-# after the badge marks, the links, the zoom and the pin styles it shares with the
-# viewer. One block around all, so their names are local to it and cannot
+# after the badge marks, the links, the zoom, the spots of pictures and the pin
+# styles it shares with the viewer. One block around all, so their names are local to it and cannot
 # clash with the page's own. The styles go in as a JS string; "<" escaped, so
 # no "</script>" can end the block early.
 _PIN_CSS = json.dumps((STATIC_DIR / "pin.css").read_text(encoding="utf-8")).replace("<", "\\u003c")
@@ -134,6 +135,7 @@ _PINS = Markup(  # noqa: S704
     + _LINKS_JS
     + (STATIC_DIR / "zoom.js").read_text(encoding="utf-8")
     + (STATIC_DIR / "review-keys.js").read_text(encoding="utf-8")
+    + (STATIC_DIR / "spots.js").read_text(encoding="utf-8")
     + f"const pinCss = {_PIN_CSS};\n"
     + (STATIC_DIR / "pins.js").read_text(encoding="utf-8")
     + "}</script>"
