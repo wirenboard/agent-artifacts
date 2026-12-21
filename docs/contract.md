@@ -1341,14 +1341,14 @@ the file was replaced while it was open.
   (a square around the point, a quarter of the picture's shorter side from 48
   to 400 of its pixels, inside the picture at its edges, drawn at most 160
   pixels wide); `box` where that square is, `[left, top, side]` in the
-  picture's pixels (whole numbers up to 99999, the side not 0; spots of 0.15.0
-  have none, and their square is worked out as above); and `pic` the picture's
+  picture's pixels (whole numbers up to 99999, the side not 0; a spot without
+  one is not looked for and has no `spot_point`); and `pic` the picture's
   print, `W×H:` its size in its own pixels and 16 hex digits of its pixels at
   32×32 in 16 greys (`781x1803:0123456789abcdef`). An `svg` is drawn 800
   pixels on its longer side, in the shape it is shown, so the zoom and another
-  width in the same shape do not change its print (one of 0.15.0, at the size
-  it was shown, is compared at that size). `box` comes only with `spot` and
-  `pic`, inside the picture.
+  width in the same shape do not change its print (one shown in another shape
+  since is compared at the size of its print). `box` comes only with `spot`
+  and `pic`, inside the picture.
   The server checks that the bytes are of the type the URL says. On a page the
   page's script made them, as it makes the rest of the anchor: the spot is
   what the page showed, and may be forged by the page.
@@ -1555,17 +1555,18 @@ the one the pin follows while the page stays open (for that anchor: a draft's
 key is its place in the list). Text files keep the rules above them.
 
 A pin on a picture (an image file, or an `img` or `svg` of a page) whose
-anchor has `spot` and `pic`, made before the file was replaced, looks for its
+anchor has `spot`, `box` and `pic`, made before the file was replaced, looks for its
 spot in the picture once the picture's print differs: at the old scale of the
 picture's pixels and at the scale of its new size, by normalized correlation of
 grey levels at about 24 pixels a spot. A match of 0.8 or more that stands out
 from the next best away from it by 0.05 moves the pin there, to where its point
 was in the spot; otherwise, and with a plain spot (an empty field), the pin
-keeps its point. The same picture keeps it too. Another version of an image
+keeps its point, as does one without `box`. The same picture keeps it too. Another version of an image
 file shown in place looks again. A pin kept at its point on a
 changed picture is reported in `unsure` beside `missing` and `hidden`, and its
 comment says "picture changed: the spot may have moved". A comment with a
-`spot` shows it, with a ring at the point, when the file was replaced since the
+`spot` shows it, with a ring at the point (the middle of a spot without
+`box`), when the file was replaced since the
 comment or its pin is not shown: "Under the pin then".
 
 When the element is on the page but not shown (another screen of

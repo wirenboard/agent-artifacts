@@ -8,6 +8,7 @@ const assert = require('node:assert/strict');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 const { chromium } = require('playwright-core');
+const drawScreen = require('./pin-screen.cjs');
 
 const repo = path.resolve(__dirname, '..', '..');
 const pins = execFileSync('uv', ['run', '--quiet', '--locked', 'python', '-c',
@@ -15,31 +16,6 @@ const pins = execFileSync('uv', ['run', '--quiet', '--locked', 'python', '-c',
 const openShadow = '<script>Element.prototype.attachShadow = ((o) => function (x) {' +
   ' return o.call(this, { ...x, mode: "open" }); })(Element.prototype.attachShadow);</scr' + 'ipt>';
 
-// A screen of an app, drawn: rooms, labels, and a socket near the middle;
-// `shift` pushes it all down under a new header, `socket` keeps the socket.
-function drawScreen({ shift, socket }) {
-  const c = document.createElement('canvas');
-  c.width = 600;
-  c.height = 1200 + shift;
-  const g = c.getContext('2d');
-  g.fillStyle = '#fff';
-  g.fillRect(0, 0, c.width, c.height);
-  if (shift) { g.fillStyle = '#234'; g.fillRect(0, 0, 600, shift); }
-  g.translate(0, shift);
-  g.font = '28px sans-serif';
-  const rooms = [['Hall', 20, 40, 260, 300], ['Kitchen', 300, 40, 280, 300], ['Bedroom', 20, 380, 560, 420], ['Bath', 20, 840, 270, 320]];
-  for (const [name, x, y, w, h] of rooms) {
-    g.strokeStyle = '#333'; g.lineWidth = 6; g.strokeRect(x, y, w, h);
-    g.fillStyle = '#555'; g.fillText(name, x + 16, y + 40);
-  }
-  for (let i = 0; i < 12; i++) { g.fillStyle = `hsl(${i * 30},60%,60%)`; g.fillRect(40 + (i % 6) * 90, 200 + Math.floor(i / 6) * 60, 30, 30); }
-  if (socket) {
-    g.fillStyle = '#c33'; g.beginPath(); g.arc(420, 600, 26, 0, 7); g.fill();
-    g.fillStyle = '#fff'; g.fillRect(410, 590, 6, 20); g.fillRect(424, 590, 6, 20);
-    g.fillStyle = '#c33'; g.fillText('Socket 7', 370, 660);
-  }
-  return c.toDataURL('image/png');
-}
 const doc = (src) => `<!doctype html><html><head><meta charset="utf-8"><title>Screens</title>
 <style>img{display:block;width:300px}</style></head><body><h1>Screens</h1>
 <section id="plan"><h2>Plan</h2><img alt="Plan screen" src="${src}"></section>${pins}</body></html>`;
@@ -120,6 +96,10 @@ const doc = (src) => `<!doctype html><html><head><meta charset="utf-8"><title>Sc
     const hall = { ...plain, x: 0.1, y: 0.05 };
     now = await pinAt(hall, 'd0');
     assert.ok(Math.hypot(now.x - 60, now.y - 65) < 4, `another draft as d0: ${JSON.stringify(now)}`);
+    // A spot without its square (0.15.0) is not looked for: at its point, unsure.
+    now = await pinAt({ ...plain, spot, pic }, 'c9');
+    assert.ok(Math.hypot(now.x - 420, now.y - 675) < 4, `without box: ${JSON.stringify(now)}`);
+    assert.deepEqual(await page.evaluate(() => window.placed.unsure), ['c9']);
     // The socket gone: the pin stays at its point, the same fractions of the
     // taller picture, not on something else that looks a little alike.
     await load(shots.gone);
@@ -151,6 +131,15 @@ const doc = (src) => `<!doctype html><html><head><meta charset="utf-8"><title>Sc
     await frame().evaluate(() => { document.querySelector('svg').setAttribute('width', 600); document.querySelector('svg').setAttribute('height', 450); });
     await page.evaluate(() => { window.placed = { unsure: [] }; });
     await send({ type: 'pins', pins: [{ key: 'c2', label: '2', anchor: drawing, replaced: true }] });
+    await page.waitForTimeout(1500);
+    assert.deepEqual(await page.evaluate(() => window.placed.unsure), []);
+    // In another shape (stretched to the frame's width) too: compared at the
+    // size of its print.
+    await frame().evaluate(() => {
+      const svg = document.querySelector('svg');
+      for (const [k, v] of [['width', '100%'], ['height', 300], ['preserveAspectRatio', 'none']]) svg.setAttribute(k, v);
+    });
+    await send({ type: 'pins', pins: [{ key: 'c3', label: '3', anchor: drawing, replaced: true }] });
     await page.waitForTimeout(1500);
     assert.deepEqual(await page.evaluate(() => window.placed.unsure), []);
 

@@ -1077,7 +1077,7 @@
     if (notes.length) bd.append(el("span", `st${lostClass(it)}`, notes.join(" · ")));
     // On a picture: what was under the pin then, when the file has changed
     // since or the pin is not drawn on what is shown (spots.js).
-    if (c.anchor?.spot && typeof spots !== "undefined" && (c.before_replace || lost(it))) {
+    if (c.anchor?.spot && (c.before_replace || lost(it))) {
       const then = el("span", "spot-then");
       const picture = spots.draw(c.anchor, 96);
       picture.setAttribute("role", "img");

@@ -263,6 +263,7 @@ def test_comments_save_the_spots_of_pictures(server, tmp_path):
         "y": 0.02,
         "width": 390,
         "spot": "data:image/webp;base64," + base64.b64encode(webp).decode(),
+        "box": [300, 0, 200],
         "pic": "800x1600:0123456789abcdef",
     }
     store.add_draft(art_id, "h", author="p", text="this", anchor=json.dumps(anchor))
@@ -289,9 +290,10 @@ def test_comments_save_a_jpeg_spot_and_use_its_box(server, tmp_path):
     jpeg = "data:image/jpeg;base64," + base64.b64encode(b"\xff\xd8\xff" + b"\x00" * 8).decode()
     base = {"type": "element", "selector": "img", "text": "shot", "x": 0.5, "y": 0.5, "width": 390}
     # Where its square was, not where it would be worked out today (300, 300).
-    boxed = base | {"spot": jpeg, "box": [350, 250, 200], "pic": "800x800:0123456789abcdef"}
+    pic = "800x800:0123456789abcdef"
+    boxed = base | {"spot": jpeg, "box": [350, 250, 200], "pic": pic}
     store.add_draft(art_id, "h", author="p", text="boxed", anchor=json.dumps(boxed))
-    store.add_draft(art_id, "h", author="p", text="no print", anchor=json.dumps(base | {"spot": jpeg}))
+    store.add_draft(art_id, "h", author="p", text="no box", anchor=json.dumps(base | {"spot": jpeg, "pic": pic}))
     store.publish(art_id, "h", author="p", text=None)
     code, out, _ = cli(home, "comments", art_id, "--spots", str(tmp_path / "spots"), env=env)
     first, second = (row["anchor"] for row in json.loads(out))

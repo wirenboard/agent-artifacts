@@ -400,25 +400,14 @@
 
   // A pin on a picture that the file's replacement changed (a new
   // screenshot) goes to where its spot is now (spots.js), once found; until
-  // then and without it, to its old point. By key: the picture, its source,
-  // what the anchor was (see `settled`) and the point found.
-  const moved = new Map();
+  // then and without it, to its old point. Looked for again in another
+  // picture, source or anchor (see `settled`).
+  const moved = spots.follower(() => schedule(true));
   const srcOf = (el) => (el instanceof HTMLImageElement ? el.currentSrc || el.src : "");
   function pointOf(pin, el) {
     const { anchor, key } = pin;
-    if (!pin.replaced || !anchor.spot || !anchor.pic || !el.matches("img,svg")) { moved.delete(key); return anchor; }
-    const was = moved.get(key);
-    const of = `${srcOf(el)}\n${anchorOf(anchor)}\n${anchor.pic}`;
-    if (was && was.el === el && was.of === of) return was.at || anchor;
-    const entry = { el, of, at: null, unsure: false };
-    moved.set(key, entry);
-    spots.follow(el, anchor).then((at) => {
-      if (moved.get(key) !== entry || !at) return;
-      // Not found in the changed picture: the viewer says so.
-      if (at === "unsure") entry.unsure = true; else entry.at = at;
-      schedule(true);
-    });
-    return anchor;
+    if (!pin.replaced || !anchor.spot || !anchor.pic || !el.matches("img,svg")) { moved.drop(key); return anchor; }
+    return moved.place(key, el, anchor, `${srcOf(el)}\n${anchorOf(anchor)}\n${anchor.pic}`);
   }
 
   function located(pin) {
@@ -516,7 +505,7 @@
     outline(draftBox, fresh);
     outline(hoverBox, picking && hovered);
     // Drawn at their old point on a picture that changed, their spot not found.
-    const unsure = [...shown].filter((key) => moved.get(key)?.unsure);
+    const unsure = [...shown].filter(moved.unsure);
     const report = JSON.stringify([missing, hidden, unsure]);
     if (report !== reported) {
       reported = report;

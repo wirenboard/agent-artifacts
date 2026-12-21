@@ -45,7 +45,7 @@ from typing import NoReturn
 
 # The date of the last change to this script or the skill; bump it with
 # every such change. `version` prints it.
-VERSION = "2026-12-17"
+VERSION = "2026-12-21"
 
 USAGE = """usage: artifacts_cli.py <command> [args]
 
@@ -1037,27 +1037,17 @@ PIC_RE = re.compile(r"(\d{1,5})x(\d{1,5}):[0-9a-f]{16}")
 
 def _spot_point(anchor: dict) -> dict | None:
     """Where the pin's point is in its spot picture, as fractions: the spot is
-    the square ``anchor.box`` (left, top, side in the picture's pixels). A spot
-    of 0.15.0 has none: its square is around the point, a quarter of the
-    picture's shorter side (48 to 400 of its pixels), moved inside the picture
-    at its edges (static/spots.js)."""
+    the square ``anchor.box`` (left, top, side in the picture's pixels)."""
     m = PIC_RE.fullmatch(str(anchor.get("pic", "")))
+    box = anchor.get("box")
+    if not m or not (isinstance(box, list) and len(box) == 3 and all(type(n) is int for n in box) and box[2] > 0):
+        return None
     try:
         x, y = float(anchor["x"]), float(anchor["y"])
     except (KeyError, TypeError, ValueError):
         return None
-    if not m:
-        return None
     w, h = int(m[1]), int(m[2])
-    box = anchor.get("box")
-    if isinstance(box, list) and len(box) == 3 and all(type(n) is int for n in box) and box[2] > 0:
-        left, top, side = box
-    else:
-        side = min(round(min(400, max(48, min(w, h) / 4))), w, h)
-        if side <= 0:
-            return None
-        left = round(min(w - side, max(0, x * w - side / 2)))
-        top = round(min(h - side, max(0, y * h - side / 2)))
+    left, top, side = box
     return {"x": round((x * w - left) / side, 3), "y": round((y * h - top) / side, 3)}
 
 

@@ -514,6 +514,8 @@ def test_exact_history_opens_recorded_comments_and_preserves_live_viewer(env):
     assert "Recorded on old revision" in exact.text and "Later outside the capture" not in exact.text
     assert f'src="{old}/raw"' in exact.text and f'href="{old}/download"' in exact.text
     assert '"selector": "#spot"' in exact.text and "history-view.js" in exact.text
+    # Its pins need spots.js first (comments-pins.js calls it).
+    assert -1 < exact.text.find("/static/spots.js?") < exact.text.find("/static/comments-pins.js?")
     assert "/static/comments.js?" not in exact.text and 'id="comments"' not in exact.text
     assert b"Old copy" in client.get(old + "/raw").content
     recent = client.get(urlsplit(second["version_url"]).path)

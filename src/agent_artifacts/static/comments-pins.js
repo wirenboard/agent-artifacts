@@ -83,31 +83,20 @@ const commentsPins = ({
 
   // A pin made before the image was replaced goes to where its spot is in
   // the new one (spots.js), once found; until then and without it, to its
-  // old point. By key: the image's source it was looked for in and the
-  // point found. Another version shown in place looks again.
-  const moved = new Map();
-  const srcNow = () => image.src;
+  // old point. Another version shown in place looks again.
+  const moved = spots.follower(() => drawPins());
   function pointOf(p) {
     const a = p.anchor;
+    const follows = Boolean(p.replaced && a.spot && a.pic);
+    if (!follows) moved.drop(p.key);
+    const at = follows ? moved.place(p.key, image, a, `${image.src} ${a.x} ${a.y} ${a.pic}`) : a;
     // The sheet is told after the pins are drawn, not while.
-    const changed = () => queueMicrotask(() => onChange(true));
-    if (!p.replaced || !a.spot || !a.pic || typeof spots === "undefined") {
-      if (page.unsure.delete(p.key)) changed();
-      return a;
+    const unsure = moved.unsure(p.key);
+    if (unsure !== page.unsure.has(p.key)) {
+      page.unsure[unsure ? "add" : "delete"](p.key);
+      queueMicrotask(() => onChange(true));
     }
-    const was = moved.get(p.key);
-    const of = `${srcNow()} ${a.x} ${a.y} ${a.pic}`;
-    if (was && was.of === of) return was.at || a;
-    const entry = { of, at: null };
-    moved.set(p.key, entry);
-    if (page.unsure.delete(p.key)) changed();
-    spots.follow(image, a).then((at) => {
-      if (moved.get(p.key) !== entry || !at) return;
-      if (at === "unsure") { page.unsure.add(p.key); onChange(true); return; }
-      entry.at = at;
-      drawPins();
-    });
-    return a;
+    return at;
   }
 
   // The layer covers exactly the displayed image. A pin too close to the
@@ -197,10 +186,8 @@ const commentsPins = ({
       // What is under the point too (spots.js); the draft opens at once and
       // gets it when it is ready.
       onSpot(anchor);
-      if (typeof spots !== "undefined") {
-        // A spot only with the rest of it.
-        spots.take(image, anchor.x, anchor.y).then((more) => { if (more.spot) Object.assign(anchor, more); });
-      }
+      // A spot only with the rest of it.
+      spots.take(image, anchor.x, anchor.y).then((more) => { if (more.spot) Object.assign(anchor, more); });
     });
     // While not picking, a plain tap on the image or the space around it,
     // away from the pins, is a tap on an empty spot (the sheet checks
@@ -330,7 +317,7 @@ const commentsPins = ({
     } else if (m.type === "anchor" && page.picking && isAnchor(m.anchor)) {
       const { selector, text, x, y, width, screen, hash, spot, box, pic } = m.anchor;
       const anchor = { type: "element", selector, text, x, y, width };
-      if (spot && pic) Object.assign(anchor, box ? { spot, box, pic } : { spot, pic });
+      if (spot && box && pic) Object.assign(anchor, { spot, box, pic });
       // Single-line, as the server wants: names come from the page.
       const one = (s) => s.replace(/[\t\n\r]+/g, " ").trim();
       if (screen && one(screen)) anchor.screen = one(screen);

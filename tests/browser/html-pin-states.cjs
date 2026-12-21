@@ -118,6 +118,9 @@ const openShadow = '<script>Element.prototype.attachShadow = ((o) => function (x
     // element under its tip (the button's bottom edge: pin.css draws it above
     // the point), an image's label.
     const where = async (anchors, replaced = false) => {
+      // As the viewer starts: the next report comes even if unchanged.
+      await page.evaluate(() => { window.placed = null; });
+      await send({ type: 'hello' });
       await send({ type: 'pins', pins: Object.entries(anchors).map(([key, anchor], i) => ({ key, label: String(i + 1), anchor, replaced })) });
       await page.waitForFunction(() => window.placed);
       await page.waitForTimeout(300);

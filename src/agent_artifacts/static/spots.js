@@ -21,13 +21,11 @@ const spots = (() => {
     const top = Math.round(Math.min(h - side, Math.max(0, y * h - side / 2)));
     return { side, left, top };
   }
-  // The anchor's square: its `box`, else (spots of 0.15.0) as worked out then.
-  function squareOf(anchor, was) {
+  // The anchor's square, its `box`; null without one.
+  function squareOf(anchor) {
     const b = anchor.box;
-    if (Array.isArray(b) && b.length === 3 && b.every(Number.isInteger) && b[2] > 0) {
-      return { left: b[0], top: b[1], side: b[2] };
-    }
-    return square(was.w, was.h, anchor.x, anchor.y);
+    const ok = Array.isArray(b) && b.length === 3 && b.every(Number.isInteger) && b[2] > 0;
+    return ok ? { left: b[0], top: b[1], side: b[2] } : null;
   }
 
   const canvas = (w, h) => {
@@ -51,8 +49,8 @@ const spots = (() => {
   // longer side, its shape as shown: the window's width and the zoom do not
   // make it another picture.
   const SVG_SIDE = 800;
-  // `size`: another size to draw an <svg> at (the print of 0.15.0 was at its
-  // size on the screen).
+  // `size`: another size to draw an <svg> at, the size of a print made when
+  // it was shown in another shape.
   async function source(el, size) {
     if (el instanceof HTMLImageElement) {
       if (!el.complete) await new Promise((done) => { el.addEventListener("load", done, { once: true }); el.addEventListener("error", done, { once: true }); });
@@ -138,33 +136,16 @@ const spots = (() => {
     } catch { return {}; }
   }
 
-  // Whether `el` is still the picture the anchor was taken on: true, false, or
-  // null when that cannot be told.
-  async function samePicture(el, pic) {
-    const s = await source(el);
-    const now = s && printOf(s);
-    if (!now) return null;
-    if (now === pic) return true;
-    // An <svg> pinned in 0.15.0: its print was at the size it was shown.
-    const was = parse(pic);
-    if (el instanceof SVGSVGElement && was && (was.w !== s.w || was.h !== s.h)) {
-      const then = await source(el, was);
-      if (then && printOf(then) === pic) return true;
-    }
-    return false;
-  }
-
-  // Where the anchor's spot is in `el` now, as fractions; null when it is not
-  // found for sure. The square is looked for at the old scale of the picture's
+  // Where the anchor's spot is in the picture `s` now, as fractions; null
+  // when it is not found for sure. The square is looked for at the old scale of the picture's
   // pixels and at the scale of its new size, made about 24 pixels wide;
   // the best match (normalized correlation) must be close and stand out.
-  async function find(el, anchor) {
+  async function find(s, anchor) {
     try {
       const was = parse(anchor.pic);
-      const s = await source(el);
-      if (!was || !s) return null;
+      const old = squareOf(anchor);
+      if (!was || !old) return null;
       const shot = await bitmapOf(anchor.spot);
-      const old = squareOf(anchor, was);
       const T = 24;
       const t = canvas(T, T);
       t.getContext("2d").drawImage(shot, 0, 0, T, T);
@@ -233,15 +214,50 @@ const spots = (() => {
   // spot is found, "unsure" when the picture changed and the spot is not
   // found, null when it is the same picture or that cannot be told.
   async function follow(el, anchor) {
-    if ((await samePicture(el, anchor.pic)) !== false) return null;
-    return (await find(el, anchor)) || "unsure";
+    const s = await source(el);
+    const now = s && printOf(s);
+    if (!now || now === anchor.pic) return null;
+    // An <svg> shown in another shape since: compared at its print's size.
+    const was = parse(anchor.pic);
+    if (el instanceof SVGSVGElement && was && (was.w !== s.w || was.h !== s.h)) {
+      const then = await source(el, was);
+      if (then && printOf(then) === anchor.pic) return null;
+    }
+    return (await find(s, anchor)) || "unsure";
+  }
+
+  // Pins made on another picture, for one set of pins: the viewer's and an
+  // older version shown in place each have their own, as their keys overlap.
+  // place() gives where to draw a pin in `el` now: its old point until its
+  // spot is found there; another `el` or `of` (what was looked for: the
+  // picture's source, the anchor) looks again. `then()` once the spot is
+  // found or not found in a changed picture, and then unsure(key) says which.
+  function follower(then) {
+    const looked = new Map();
+    return {
+      place(key, el, anchor, of) {
+        const was = looked.get(key);
+        if (was && was.el === el && was.of === of) return was.at || anchor;
+        const entry = { el, of, at: null, unsure: false };
+        looked.set(key, entry);
+        follow(el, anchor).then((at) => {
+          if (looked.get(key) !== entry || !at) return;
+          if (at === "unsure") entry.unsure = true; else entry.at = at;
+          then();
+        });
+        return anchor;
+      },
+      unsure: (key) => Boolean(looked.get(key)?.unsure),
+      drop: (key) => looked.delete(key),
+    };
   }
 
   // Where the anchor's point is in its spot, as fractions of the square.
   function pointIn(anchor) {
     const was = parse(anchor.pic);
-    if (!was) return { x: 0.5, y: 0.5 };
-    const { side, left, top } = squareOf(anchor, was);
+    const sq = squareOf(anchor);
+    if (!was || !sq) return { x: 0.5, y: 0.5 };
+    const { side, left, top } = sq;
     return { x: (anchor.x * was.w - left) / side, y: (anchor.y * was.h - top) / side };
   }
   // The spot drawn on a canvas `size` pixels wide (in CSS pixels; sharp on
@@ -258,15 +274,12 @@ const spots = (() => {
       const x = at.x * c.width;
       const y = at.y * c.height;
       // The pins' blue (--blue-fill) inside a white ring: seen on any picture.
-      g.lineWidth = 3 * scale;
-      g.strokeStyle = "#fff";
-      g.beginPath(); g.arc(x, y, 9 * scale, 0, 2 * Math.PI); g.stroke();
-      g.lineWidth = 1.5 * scale;
-      g.strokeStyle = "#0a64d8";
-      g.beginPath(); g.arc(x, y, 9 * scale, 0, 2 * Math.PI); g.stroke();
+      g.beginPath(); g.arc(x, y, 9 * scale, 0, 2 * Math.PI);
+      g.lineWidth = 3 * scale; g.strokeStyle = "#fff"; g.stroke();
+      g.lineWidth = 1.5 * scale; g.strokeStyle = "#0a64d8"; g.stroke();
     }, () => {});
     return c;
   }
 
-  return { take, follow, draw, square, squareOf, pointIn };
+  return { take, follower, draw, square, squareOf, pointIn };
 })();

@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+## [0.15.2] - 2026-12-21
+
+- A spot of 0.15.0, kept without its square (`box`), is no longer looked for
+  in a changed picture: the pin stays at its point with the note that the
+  picture changed, the card rings the middle of the spot, and `comments
+  --spots` gives no `spot_point` for it.
+
 ## [0.15.1] - 2026-12-21
 
 - Two drafts on a replaced page no longer swap places: once one is sent or
