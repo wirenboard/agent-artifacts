@@ -44,6 +44,13 @@
   // while scrolling; dropped when the page's size or content changes.
   let found = new Map();
   let texts = new Map();
+  // On an HTML page replaced since the comment, the text of the element its
+  // pin went to, by key: the page's later states (another screen, a menu)
+  // look for that text, as on a page not replaced. Kept while the page is,
+  // with what the anchor was: a draft's key is its place in the list, and
+  // another draft gets it once one is sent or deleted.
+  const settled = new Map();
+  const anchorOf = (a) => `${a.selector}\n${a.text}\n${a.x} ${a.y}`;
   const forget = () => { found = new Map(); texts = new Map(); };
   // The pin buttons drawn, by key, kept across
   // layouts so a pin under the pointer stays the same node.
@@ -166,23 +173,133 @@
   // text and, once the file was replaced, for a cell or a link: another one
   // often says the same.
   const markdown = document.documentElement.hasAttribute("data-markdown");
+  // A page of the person's own HTML, not one the service made of a file.
+  const html = !markdown && !document.documentElement.hasAttribute("data-text");
   // A diagram is commented by its source, which its drawing replaces, also by a
   // click on the drawing or its controls.
   const sourceOf = (x) => clean((x.closest("div.diagram")?.querySelector("pre") || x).dataset?.mermaidSource, 200);
-  const shows = (x, want) => textOf(x).startsWith(want) || sourceOf(x).startsWith(want);
+  // A WB.CAD specification ID ([R-…], [AC-…], [D-…], [Q-…]), which the page
+  // draws as a label, the same pattern as markdown.html. An item that starts
+  // with one keeps it while its words change. An item may get one later: its
+  // text after the label counts too.
+  const SPEC_ID = /^\[(?:R|AC|D|Q)-[A-Z0-9]+(?:-[A-Z0-9]+)*\]/;
+  const plainOf = (x) => {
+    const t = textOf(x);
+    return SPEC_ID.test(t) ? clean(clean(x.innerText, 400).replace(SPEC_ID, ""), 200) : "";
+  };
+  const shows = (x, want) => textOf(x).startsWith(want) || sourceOf(x).startsWith(want)
+    || (markdown && plainOf(x).startsWith(want));
   // The element the selector leads to may not be shown (in a closed <details>):
   // its text as written counts too.
   const bare = (t) => t.replace(/\s+/g, "");
   const says = (x, want) => (want ? shows(x, want) || bare(x.textContent).startsWith(bare(want)) : !textOf(x));
-  // The only element of this tag whose whole text is `want`. A diagram's labels
-  // are not the document's.
-  function single(tag, want) {
+  // Of several elements, the one nearest in the page to `near`; the first
+  // without it.
+  function nearest(list, near) {
+    if (list.length < 2 || !near) return list[0] || null;
+    const all = [...document.body.querySelectorAll("*")];
+    const at = all.indexOf(near);
+    const off = (x) => Math.abs(all.indexOf(x) - at);
+    return list.reduce((a, b) => (off(b) < off(a) ? b : a));
+  }
+  // The only element of this tag whose whole text is `want`, its text after a
+  // specification ID too. A diagram's labels are not the document's.
+  function ofTag(tag) {
     if (!texts.has(tag)) {
       texts.set(tag, [...document.querySelectorAll(esc(tag))].filter((x) => !x.parentElement?.closest("svg"))
-        .map((x) => [x, textOf(x), sourceOf(x)]));
+        .map((x) => [x, textOf(x), sourceOf(x), plainOf(x)]));
     }
-    const same = texts.get(tag).filter(([, text, source]) => text === want || source === want);
+    return texts.get(tag);
+  }
+  function single(tag, want) {
+    const same = ofTag(tag).filter(([, text, source, plain]) => text === want || source === want || plain === want);
     return same.length === 1 ? same[0][0] : null;
+  }
+
+  // The element that starts with the specification ID `id`: the block with its
+  // label first (of the selector's tag when it has one), or the label itself
+  // when that was what the comment was on. Of several, the nearest to `near`.
+  const BLOCKS = "li,p,td,th,h1,h2,h3,h4,h5,h6,dt,dd,blockquote";
+  function withId(id, want, tag, near) {
+    const labels = [...document.querySelectorAll("span.spec-id")].filter((x) => x.textContent === id);
+    const hits = new Set();
+    for (const label of labels) {
+      if (want === id) { hits.add(label); continue; }
+      let block = label.parentElement?.closest(BLOCKS);
+      const up = tag && block && block.parentElement?.closest(esc(tag));
+      if (up && textOf(up).startsWith(id)) block = up;
+      if (block && textOf(block).startsWith(id)) hits.add(block);
+    }
+    return nearest([...hits], near);
+  }
+  // The tag of a selector's last step: "li" for "ul:nth-of-type(2) > li:nth-of-type(3)".
+  const tagOf = (selector) => (/(?:^|[\s>+~])([a-z][a-z0-9]*)[^\s>+~]*$/.exec(selector || "") || [])[1] || "";
+
+  // Texts compared without a leading specification ID and case: how many
+  // characters they start with in common.
+  const bareId = (t) => t.replace(SPEC_ID, "").trim().toLowerCase();
+  function shared(a, b) {
+    let i = 0;
+    while (i < a.length && a[i] === b[i]) i++;
+    return i;
+  }
+  // Whether an element's text today could be an edit of `want`: the same start
+  // or at least half of the shorter one's words. (A text that differs only in
+  // its numbers is `sameShape`.)
+  const words = (s) => new Set(s.match(/[\p{L}\p{N}]{3,}/gu) || []);
+  function alike(text, want) {
+    const a = bareId(text);
+    const b = bareId(want);
+    if (shared(a, b) >= Math.min(16, a.length, b.length)) return true;
+    const x = words(a);
+    const y = words(b);
+    const common = [...x].filter((w) => y.has(w)).length;
+    return common > 0 && common * 2 >= Math.min(x.size, y.size);
+  }
+  // An element of this tag whose text starts as `want` does for 24 characters
+  // or more, its ID aside: the commented item, edited further on. Of several,
+  // the nearest to `near`.
+  function begins(tag, want, near) {
+    const b = bareId(want);
+    if (b.length < 24) return null;
+    const like = ofTag(tag).filter(([x, text]) => x !== near && shared(bareId(text), b) >= 24);
+    return nearest(like.map(([x]) => x), near);
+  }
+
+  // On an HTML page an element is the commented one when its whole text (the
+  // first 200 characters, as written when it is not shown) is the anchor's.
+  // A picture's text is its label (alt, aria-label, title): another label is
+  // another picture, also when it reads alike.
+  const PICTURE = "img,svg,canvas,video,picture,iframe,object";
+  const same = (x, want) => textOf(x) === want || clean(x.textContent, 200) === want;
+  // A value the page's script keeps changing ("1 234" to "1 250", a clock, a
+  // date in numbers): the same text but its numbers, without words ("Order
+  // #123" is another order than "Order #456").
+  const shape = (t) => t.replace(/\d+(?:[.,:/\s-]\d+)*/g, "0");
+  const sameShape = (text, want) => /\d/.test(want) && !/\p{L}{2,}/u.test(want) && shape(text) === shape(want);
+  // "Step 8: Rooms", "Экран 2б: Двери", "3. Plan": a numbered title, its
+  // number dropped. Steps get renumbered.
+  const NUMBERED = /^\p{L}{0,12}\s*\d+\p{L}?\s*[.:)]\s*/u;
+  const unnumbered = (t) => t.replace(NUMBERED, "").toLowerCase();
+  // The element of this tag (any, without one: the innermost) with the
+  // anchor's text; else one with the anchor's numbered title under another
+  // number (a title of 8 characters or more may go on). Of several, the
+  // nearest to `near`.
+  function byText(tag, want, near) {
+    const all = [...document.body.querySelectorAll(tag ? esc(tag) : "*")]
+      .filter((x) => x !== host && !x.parentElement?.closest("svg"));
+    const innermost = (list) => (tag ? list : list.filter((x) => !list.some((y) => y !== x && x.contains(y))));
+    let hits = innermost(all.filter((x) => same(x, want)));
+    if (hits.length) return nearest(hits, near);
+    const plain = unnumbered(want);
+    if (plain === want.toLowerCase() || !plain) return null;
+    // A short title as it was; a longer one may have got more words since.
+    const renumbered = (t) => {
+      const u = unnumbered(t);
+      return u !== t.toLowerCase() && (u === plain || (length(plain) >= 8 && u.startsWith(plain)));
+    };
+    hits = innermost(all.filter((x) => renumbered(textOf(x)) || renumbered(clean(x.textContent, 200))));
+    return nearest(hits, near);
   }
 
   // Where a selector of an earlier release leads in today's markup and, when it
@@ -207,7 +324,9 @@
 
   // The selector first; if it matches nothing, the first element whose
   // visible text starts with the anchor's text, the innermost such. `replaced`:
-  // the file was replaced after the comment.
+  // the file was replaced after the comment. On a Markdown page an anchor that
+  // starts with a specification ID goes by the ID; see below for a replaced
+  // file. On an HTML page the element must have the anchor's text, see below.
   function lookup(anchor, replaced) {
     const at = (selector) => {
       try {
@@ -227,9 +346,35 @@
       // A later release counted diagrams alone: this one may be another now.
       else if (!right(el) && !now?.closest("div.diagram")) el = el || now;
     }
+    // An item with a specification ID is found by it: the item with the ID
+    // gone, the pin is not drawn.
+    const id = markdown && want ? SPEC_ID.exec(want) : null;
+    if (id && !right(el)) return withId(id[0], want, tagOf(anchor.selector), el);
     if (markdown && want && el && !right(el) && !(replaced && el.matches("td,th,a"))) {
       // The controls of a diagram all have its source: its drawing stands for them.
       el = single(el.localName, want) || (el.closest("div.diagram") && single("pre", want)) || el;
+      // In a replaced file an element at the old place that reads otherwise may
+      // be the commented one rewritten as asked: it keeps the pin. Not when an
+      // element starts as the comment's did, and not when it has its own
+      // specification ID: another item took the place.
+      if (replaced && !right(el) && !el.closest("div.diagram") && !alike(textOf(el), want)) {
+        el = begins(el.localName, want, el) || (SPEC_ID.test(textOf(el)) ? null : el);
+      }
+    }
+    // An HTML page: another screen of an app or a closed menu can put another
+    // element where the selector leads, or take the commented one away.
+    // In a replaced file an element there that reads otherwise may be the
+    // commented one changed as asked, not a picture: another label is
+    // another picture. Gone in a replaced file, it may be anywhere with its
+    // text: see below.
+    if (html && want) {
+      if (el) {
+        if (same(el, want) || (replaced && !el.matches(PICTURE))) return el;
+        return byText(tagOf(anchor.selector) || el.localName, want, el)
+          || (!el.matches(PICTURE) && (alike(textOf(el), want) || sameShape(textOf(el), want)) ? el : null);
+      }
+      el = byText(tagOf(anchor.selector), want, null);
+      if (el || !replaced) return el;
     }
     if (!el && want) {
       const raw = (x) => x.dataset?.mermaidSource || x.textContent || x.getAttribute("alt") || "";
@@ -242,17 +387,37 @@
   // The page's own markup can break a lookup (a form's field named innerText
   // takes the property's place): that pin is not found, the others are drawn.
   function find(pin) {
-    try { return lookup(pin.anchor, pin.replaced); } catch { return null; }
+    try {
+      const was = settled.get(pin.key);
+      if (was && was.of === anchorOf(pin.anchor)) return lookup({ ...pin.anchor, text: was.text }, false);
+      const el = lookup(pin.anchor, pin.replaced);
+      if (html && pin.replaced && el && textOf(el)) settled.set(pin.key, { of: anchorOf(pin.anchor), text: textOf(el) });
+      else settled.delete(pin.key);
+      return el;
+    } catch { return null; }
   }
   const visible = (el) => Boolean(el && el.getClientRects().length);
 
-  function located(pin) {
+  // A pin on a picture that the file's replacement changed (a new
+  // screenshot) goes to where its spot is now (spots.js), once found; until
+  // then and without it, to its old point. Looked for again in another
+  // picture, source or anchor (see `settled`).
+  const moved = spots.follower(() => schedule(true));
+  const srcOf = (el) => (el instanceof HTMLImageElement ? el.currentSrc || el.src : "");
+  function pointOf(pin, el) {
     const { anchor, key } = pin;
+    if (!pin.replaced || !anchor.spot || !anchor.pic || !el.matches("img,svg")) { moved.drop(key); return anchor; }
+    return moved.place(key, el, anchor, `${srcOf(el)}\n${anchorOf(anchor)}\n${anchor.pic}`);
+  }
+
+  function located(pin) {
+    const { key } = pin;
     if (!found.has(key)) found.set(key, find(pin));
     const el = found.get(key);
     if (!el || !el.isConnected || !visible(el)) return null;
     const r = el.getBoundingClientRect();
-    return { el, r, x: r.left + anchor.x * r.width, y: r.top + anchor.y * r.height };
+    const at = pointOf(pin, el);
+    return { el, r, x: r.left + at.x * r.width, y: r.top + at.y * r.height };
   }
 
   function outline(box, el) {
@@ -311,7 +476,7 @@
     const missing = [];
     // Of the missing, those whose element is there but not shown.
     const hidden = [];
-    const spots = new Map();
+    const historyBoxes = new Map();
     let fresh = null;
     for (const p of pins) {
       const at = located(p);
@@ -319,7 +484,10 @@
         missing.push(p.key);
         const el = found.get(p.key);
         // Its element is here but not shown, or it was on another #screen.
-        const elsewhere = isHash(p.anchor.hash) && hashNow() !== p.anchor.hash;
+        // An HTML page not replaced since has it in another of its states (a
+        // screen drawn by its script, a menu made when it opens).
+        const elsewhere = (isHash(p.anchor.hash) && hashNow() !== p.anchor.hash)
+          || (html && Boolean(p.anchor.text) && (!p.replaced || settled.get(p.key)?.of === anchorOf(p.anchor)));
         if ((el && el.isConnected) || elsewhere) hidden.push(p.key);
         continue;
       }
@@ -327,19 +495,21 @@
       shown.add(p.key);
       // Keep the supplementary label off a local marked element. A whole
       // page or section isn't a control we can fit a note around.
-      if (p.history && at.r.height < innerHeight / 2) spots.set(p.key, at.r);
+      if (p.history && at.r.height < innerHeight / 2) historyBoxes.set(p.key, at.r);
       if (p.key === "new") fresh = at.el;
     }
     for (const [key, b] of drawn) {
       if (!shown.has(key)) { b.remove(); drawn.delete(key); }
     }
-    pinMarks.fitHistory(drawn.values(), { left: 0, top: 0, right: innerWidth, bottom: innerHeight }, spots);
+    pinMarks.fitHistory(drawn.values(), { left: 0, top: 0, right: innerWidth, bottom: innerHeight }, historyBoxes);
     outline(draftBox, fresh);
     outline(hoverBox, picking && hovered);
-    const report = JSON.stringify([missing, hidden]);
+    // Drawn at their old point on a picture that changed, their spot not found.
+    const unsure = [...shown].filter(moved.unsure);
+    const report = JSON.stringify([missing, hidden, unsure]);
     if (report !== reported) {
       reported = report;
-      tell({ type: "placed", missing, hidden });
+      tell({ type: "placed", missing, hidden, unsure });
     }
   }
 
@@ -492,7 +662,13 @@
     if (screen) anchor.screen = screen;
     // Kept only whole: a cut one would never match the page's again.
     if (isHash(hashNow())) anchor.hash = hashNow();
-    tell({ type: "anchor", anchor });
+    // On a picture, what is under the point too (spots.js).
+    const taken = el.matches("img,svg") && !keyboard ? spots.take(el, anchor.x, anchor.y) : Promise.resolve({});
+    taken.then((more) => {
+      // A spot only with the rest of it.
+      if (more.spot) Object.assign(anchor, { spot: more.spot, box: more.box, pic: more.pic });
+      tell({ type: "anchor", anchor });
+    });
     schedule();
   }, true);
   window.addEventListener("pointermove", (e) => {

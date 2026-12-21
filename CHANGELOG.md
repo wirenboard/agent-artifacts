@@ -2,6 +2,58 @@
 
 ## [Unreleased]
 
+## [0.15.2] - 2026-12-21
+
+- A spot of 0.15.0, kept without its square (`box`), is no longer looked for
+  in a changed picture: the pin stays at its point with the note that the
+  picture changed, the card rings the middle of the spot, and `comments
+  --spots` gives no `spot_point` for it.
+
+## [0.15.1] - 2026-12-21
+
+- Two drafts on a replaced page no longer swap places: once one is sent or
+  deleted, the next one no longer goes to where the first was found.
+- A pin on a value the page's script keeps changing (a number, a clock, a
+  date) stays on it, as before 0.15.0.
+- An image shown again in a newer version while the viewer is open looks for
+  its pins' spots again, and the note "picture changed" follows it.
+- A drawing of a page (`svg`) shown at another zoom, or at another width in
+  the same shape, is no longer taken for a changed picture.
+- A pin on a value the page's script changes is kept only for a value without
+  words: "Order #456" is not taken for "Order #123".
+- A pin's spot keeps where its square is in the picture (`box`), so the ring
+  on the card and `spot_point` for the agent stay right. Spots of 0.15.0
+  work as before.
+
+## [0.15.0] - 2026-12-21
+
+- A comment on a picture shows what was under its pin when it was written, once
+  the file has been replaced or the pin is not on what is shown, and says when
+  the picture changed and its spot was not found in it.
+
+- A pin on an image, a screenshot or a drawing of a page keeps a small picture
+  of what is under it. When the file is replaced with a new picture, a pin made
+  before goes to where that spot is now, for example lower under a new header;
+  when the spot is not there any more, the pin stays at its point. The agent
+  gets the picture with `comments ID --spots DIR` and sees what the comment was
+  on; without `--spots` the comments say it is there instead of its bytes.
+
+- A pin on a Markdown item that starts with a WB.CAD specification ID, such as
+  `[Q-FLOW-002]`, follows that ID after the file is replaced: it stays on its
+  item when the item moves or its words change, and shows as not found when the
+  item is gone. Before, it stayed at the old place, on whatever item came there.
+- A pin made before an item got its ID stays on it, also when the item was
+  edited further on, and a pin no longer goes to another item that has an ID of
+  its own.
+- A pin on an HTML page stays on what was commented while the page changes
+  itself. Another screen drawn in the same place, a menu that closes or a second
+  menu that opens no longer moves it to another element: there it shows as on
+  another screen, and it comes back with the screen or the menu. A pin made
+  before the file was replaced does the same once the page has loaded.
+- A pin on a picture of an HTML page (a screenshot, a drawing) goes by the
+  picture's label: after steps are renumbered it finds "Step 8: Rooms" as
+  "Step 10: Rooms", and it is not drawn on another picture that took its place.
+
 ## [0.14.0] - 2026-12-17
 
 - Comments on a file are now open or closed, with no separate mode for adding

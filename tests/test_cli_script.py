@@ -1,5 +1,6 @@
 """The skill's artifacts_cli.py against a real server on a free port."""
 
+import base64
 import hashlib
 import html
 import json
@@ -245,6 +246,60 @@ def test_comments_resolve_delete_and_drop_drafts(server):
     store.add_draft(art_id, "h", author="p", text="unsent", anchor=None)
     assert cli(home, "drop-drafts", art_id, env=env)[1].strip() == "drafts deleted"
     assert store.drafts(art_id, "h") == []
+
+
+def test_comments_save_the_spots_of_pictures(server, tmp_path):
+    url, store, home = server
+    env = {"AGENT_ARTIFACTS_URL": url, "AGENT_ARTIFACTS_KEY": store.add_agent("alice")}
+    page = home / "a.html"
+    page.write_text("<img alt=shot>")
+    art_id = json.loads(cli(home, "upload", str(page), env=env)[1])["id"]
+    webp = b"RIFF\x10\x00\x00\x00WEBPVP8 " + b"\x00" * 8
+    anchor = {
+        "type": "element",
+        "selector": "img",
+        "text": "shot",
+        "x": 0.5,
+        "y": 0.02,
+        "width": 390,
+        "spot": "data:image/webp;base64," + base64.b64encode(webp).decode(),
+        "box": [300, 0, 200],
+        "pic": "800x1600:0123456789abcdef",
+    }
+    store.add_draft(art_id, "h", author="p", text="this", anchor=json.dumps(anchor))
+    store.add_draft(art_id, "h", author="p", text="whole file", anchor=None)
+    store.publish(art_id, "h", author="p", text=None)
+    # Without a folder: a note instead of the picture's bytes.
+    first = json.loads(cli(home, "comments", art_id, env=env)[1])[0]["anchor"]
+    assert "base64" not in first["spot"] and "--spots" in first["spot"]
+    code, out, _ = cli(home, "comments", art_id, "--spots", str(tmp_path / "spots"), env=env)
+    rows = json.loads(out)
+    saved = Path(rows[0]["anchor"]["spot"])
+    assert code == 0 and saved == tmp_path / "spots" / f"{art_id}-1.webp" and saved.read_bytes() == webp
+    # A square of 200 pixels at the top: the point is above its middle.
+    assert rows[0]["anchor"]["spot_point"] == {"x": 0.5, "y": 0.16}
+    assert rows[1]["anchor"] is None
+
+
+def test_comments_save_a_jpeg_spot_and_use_its_box(server, tmp_path):
+    url, store, home = server
+    env = {"AGENT_ARTIFACTS_URL": url, "AGENT_ARTIFACTS_KEY": store.add_agent("alice")}
+    page = home / "a.html"
+    page.write_text("<img alt=shot>")
+    art_id = json.loads(cli(home, "upload", str(page), env=env)[1])["id"]
+    jpeg = "data:image/jpeg;base64," + base64.b64encode(b"\xff\xd8\xff" + b"\x00" * 8).decode()
+    base = {"type": "element", "selector": "img", "text": "shot", "x": 0.5, "y": 0.5, "width": 390}
+    # Where its square was, not where it would be worked out today (300, 300).
+    pic = "800x800:0123456789abcdef"
+    boxed = base | {"spot": jpeg, "box": [350, 250, 200], "pic": pic}
+    store.add_draft(art_id, "h", author="p", text="boxed", anchor=json.dumps(boxed))
+    store.add_draft(art_id, "h", author="p", text="no box", anchor=json.dumps(base | {"spot": jpeg, "pic": pic}))
+    store.publish(art_id, "h", author="p", text=None)
+    code, out, _ = cli(home, "comments", art_id, "--spots", str(tmp_path / "spots"), env=env)
+    first, second = (row["anchor"] for row in json.loads(out))
+    assert code == 0 and first["spot"] == str(tmp_path / "spots" / f"{art_id}-1.jpg")
+    assert first["spot_point"] == {"x": 0.25, "y": 0.75}
+    assert second["spot"].endswith(f"{art_id}-2.jpg") and "spot_point" not in second
 
 
 def test_take_and_reply(server):

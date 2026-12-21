@@ -1029,6 +1029,7 @@ def test_viewer_page_has_comments_on_every_type(env):
             r'<script src="/static/sheet-drag\.js\?v=[0-9a-f]{12}"></script>\n'
             r'<script src="/static/links\.js\?v=[0-9a-f]{12}"></script>\n'
             r'<script src="/static/zoom\.js\?v=[0-9a-f]{12}"></script>\n'
+            r'<script src="/static/spots\.js\?v=[0-9a-f]{12}"></script>\n'
             r'<script src="/static/comments-pins\.js\?v=[0-9a-f]{12}"></script>\n'
             r'<script src="/static/marked\.umd\.js\?v=[0-9a-f]{12}"></script>\n'
             r'<script src="/static/comment-markdown\.js\?v=[0-9a-f]{12}"></script>\n'
@@ -1038,6 +1039,7 @@ def test_viewer_page_has_comments_on_every_type(env):
         assert "connect-src 'self'" in page.headers["content-security-policy"], name
     assert client.get("/static/comments.js").status_code == 200
     assert client.get("/static/pin-marks.js").status_code == 200
+    assert client.get("/static/spots.js").status_code == 200
     assert client.get("/static/comments-model.js").status_code == 200
     assert client.get("/static/sheet-drag.js").status_code == 200
     assert client.get("/static/comments-pins.js").status_code == 200

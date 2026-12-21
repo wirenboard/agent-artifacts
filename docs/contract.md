@@ -1335,6 +1335,23 @@ the file was replaced while it was open.
   sets the page's hash to it first (replacing the history entry, so Back
   leaves the viewer), so a page that routes screens by hash opens that screen,
   and shows the pin once it is drawn. Its item reads "on “screen”" while it is elsewhere.
+  A pin on an image, or on a picture of a page (`img`, `svg`), may also carry
+  `spot`, `box` and `pic` (static/spots.js): `spot` a small picture of what is
+  under the point, a data URL of a WebP, JPEG or PNG of at most 6000 characters
+  (a square around the point, a quarter of the picture's shorter side from 48
+  to 400 of its pixels, inside the picture at its edges, drawn at most 160
+  pixels wide); `box` where that square is, `[left, top, side]` in the
+  picture's pixels (whole numbers up to 99999, the side not 0; a spot without
+  one is not looked for and has no `spot_point`); and `pic` the picture's
+  print, `W×H:` its size in its own pixels and 16 hex digits of its pixels at
+  32×32 in 16 greys (`781x1803:0123456789abcdef`). An `svg` is drawn 800
+  pixels on its longer side, in the shape it is shown, so the zoom and another
+  width in the same shape do not change its print (one shown in another shape
+  since is compared at the size of its print). `box` comes only with `spot`
+  and `pic`, inside the picture.
+  The server checks that the bytes are of the type the URL says. On a page the
+  page's script made them, as it makes the rest of the anchor: the spot is
+  what the page showed, and may be forged by the page.
 - `created_at` of a comment is when it was published. `resolved` is true once a person accepted it or the agent resolved it.
 - `before_replace` is true when the file was replaced after the comment, or
   the draft it came from, was written, so it may be about the old version.
@@ -1489,7 +1506,7 @@ talk only through `postMessage`:
 
 A pin is placed by its selector; if that matches nothing, by the first
 element whose visible text starts with the anchor's `text`; if neither, it is
-not drawn. On a rendered Markdown page, whose markup changes with the service,
+not drawn. An HTML file checks the text too, see below. On a rendered Markdown page, whose markup changes with the service,
 a selector starts with `main` or an id (or is `body`, around the document).
 Another one was made by an earlier
 release and is read in the markup of that release, where front matter was text
@@ -1500,8 +1517,61 @@ anchor on a diagram, its drawing or its controls has the diagram's source as
 `text` and goes by it. When the file was replaced after the comment, a table
 cell and a link keep their selector: the text may be what the comment asked to
 change, and another element often says the same.
+
+A WB.CAD specification ID at the start of the anchor's `text` (`[R-…]`,
+`[AC-…]`, `[D-…]`, `[Q-…]`, the IDs the page draws as labels) places the pin
+by it once the selector's element has other text: on the element that starts
+with that label (of the selector's tag when it has one), or on the label itself
+when the comment was on it; of several, the one nearest to the selector's
+element. With the ID gone from the page the pin is not drawn. An element whose
+text starts with such a label also matches by its text after the label, so a
+comment made before an item got its ID keeps its place. In a replaced file,
+when the selector's element has neither the same start (16 characters) nor at
+least half of the words, an element of its tag that starts as the anchor's
+`text` did for 24 characters or more takes its place (the item edited further
+on; of several, the nearest); without one, the selector's element keeps the pin
+unless it starts with an ID of its own: then another item took the place and
+the pin is not drawn.
+
+On an HTML file the page's script can change the page: draw another screen in
+the same place, make a menu when it opens and remove it when it closes. So an
+element the selector leads to is the commented one only when its whole text (its
+first 200 characters) is the anchor's `text`. Otherwise, and when the selector
+matches nothing, the element of the selector's tag with that text takes its
+place (of several, the one nearest to the selector's element); else one whose
+text reads alike (the same start or half of the words: a counter or a label the
+script changes), or the same text but its numbers when it has no words (a
+value, a clock, a date in numbers the script updates), the selector's element
+itself. A picture (`img`, `svg`,
+`canvas`, `video`, `picture`, `iframe`, `object`) is known by its label (alt, aria-label, title): another
+label is another picture, however alike. A numbered title ("Step 8: Rooms",
+"3. Plan") also matches under another number: as it was, or, at 8 characters or
+more without the number, followed by more words. Without a match the pin is not
+drawn; on a file not replaced since the comment its element is then in another
+state of the page, and is reported as not shown. When the file was replaced
+after the comment, the selector's element other than a picture keeps the pin, as
+the text may be what the comment asked to change, and the text it has then is
+the one the pin follows while the page stays open (for that anchor: a draft's
+key is its place in the list). Text files keep the rules above them.
+
+A pin on a picture (an image file, or an `img` or `svg` of a page) whose
+anchor has `spot`, `box` and `pic`, made before the file was replaced, looks for its
+spot in the picture once the picture's print differs: at the old scale of the
+picture's pixels and at the scale of its new size, by normalized correlation of
+grey levels at about 24 pixels a spot. A match of 0.8 or more that stands out
+from the next best away from it by 0.05 moves the pin there, to where its point
+was in the spot; otherwise, and with a plain spot (an empty field), the pin
+keeps its point, as does one without `box`. The same picture keeps it too. Another version of an image
+file shown in place looks again. A pin kept at its point on a
+changed picture is reported in `unsure` beside `missing` and `hidden`, and its
+comment says "picture changed: the spot may have moved". A comment with a
+`spot` shows it, with a ring at the point (the middle of a spot without
+`box`), when the file was replaced since the
+comment or its pin is not shown: "Under the pin then".
+
 When the element is on the page but not shown (another screen of
-an app, a closed tab), the script reports it in `hidden` beside `missing`
+an app, a closed tab, a closed menu of an HTML file), the script reports it in
+`hidden` beside `missing`
 and the item says "on another screen"; otherwise it says "spot not found" and
 shows the anchor's text. The text match of an element that is not shown uses
 its plain text, so a match by text alone can be less sure there.
@@ -1691,10 +1761,13 @@ and `project-delete ID`. `archive ID`, `restore ID`, `project-archive ID` and
 it back; `list --archived` and `projects --archived` show what is there, and
 refuse the answer of a service from before the archive, which lists other files.
 Comments
-get the commands `comments ID`, `comment ID TEXT [--anchor JSON]`, `take ID`,
+get the commands `comments ID [--spots DIR]`, `comment ID TEXT [--anchor JSON]`, `take ID`,
 `reply ID N TEXT [--wrote|--asked]`,
 `resolve ID N`, `reopen ID N` and `delete-comment ID N`, and `drop-drafts ID`
-deletes every draft on a file. `wait ID [--once] [--take] [--every SECONDS]
+deletes every draft on a file. `comments` never passes a spot's bytes on:
+without `--spots` its `anchor.spot` is a note, with it the path of the saved
+picture (`DIR/ID-N.webp`, `.jpg` or `.png`) and `anchor.spot_point`, where the
+point is in it. `wait ID [--once] [--take] [--every SECONDS]
 [--timeout SECONDS]` polls every 5 seconds by default. `--every` can increase the interval.
 The default is a subscription: it flushes a JSON line per event and keeps
 watching. `waiting` reports threads newly waiting or with a new reply,
@@ -1770,7 +1843,8 @@ teaches:
   and when it goes to the archive (`expires_at`);
 - on "look at the comments": the person finishes their review in the viewer
   first, since drafts are invisible to the agent. Read the comments with
-  `artifacts_cli.py comments ID`; those with `"agent": "waiting"` are the
+  `artifacts_cli.py comments ID` (with `--spots DIR` the pictures of pins on
+  pictures are saved there to look at); those with `"agent": "waiting"` are the
   work, and so are those `working` without a reply from the agent after the
   person's last word (an earlier session may have ended after `take`); the
   others (and the chats) are context. `take ID` first, so the

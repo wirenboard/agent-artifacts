@@ -233,14 +233,15 @@ const pin = (key, selector, text, replaced) => ({ key, label: '1', tone: 'other'
     await alike.stays('main div.diagram:nth-of-type(2) > div.diagram-toolbar > button:nth-of-type(1)', 'flowchart LR M[Сейчас] --> N[Станет] N --> O[Потом]', '.diagram pre', 0, true);
     console.log('passed small documents');
 
-    // An HTML file: the selector has the last word, the text may be what the comment asked to change.
+    // An HTML file replaced since the comment: the selector has the last word, the text may be what the
+    // comment asked to change. Not replaced, the text says which element (html-pin-states.cjs).
     const file = await browser.newPage({ viewport: { width: 1280, height: 844 } });
     await file.addInitScript(openLayer);
     await file.setContent('<iframe style="width:900px;height:600px"></iframe>');
     const own = await (await file.waitForSelector('iframe')).contentFrame();
     await own.setContent('<!doctype html><h2>New name</h2><p>Text.</p><h2>Old name</h2>' + html.slice(html.lastIndexOf('<script>')));
     await own.waitForFunction(() => window.pinRoot);
-    await file.evaluate(list => frames[0].postMessage({ type: 'pins', pins: list }, '*'), [pin('k1', 'h2:nth-of-type(1)', 'Old name')]);
+    await file.evaluate(list => frames[0].postMessage({ type: 'pins', pins: list }, '*'), [pin('k1', 'h2:nth-of-type(1)', 'Old name', true)]);
     await own.waitForFunction(() => window.pinRoot.querySelector('button.pin'));
     assert.ok(await own.evaluate(() => {
       const r = document.querySelector('h2').getBoundingClientRect();

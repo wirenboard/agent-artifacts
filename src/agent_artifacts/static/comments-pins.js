@@ -27,7 +27,9 @@ const commentsPins = ({
   const TONES = { own: " own", other: "", agent: " ag" };
   // The script in a page's frame: `ready` once it said so, `off` once it
   // clearly is not coming; `missing`: keys of pins it did not find.
-  const page = { ready: false, off: false, missing: new Set(), hidden: new Set(), picking: false };
+  // `unsure`: keys of pins drawn at their old point on a picture that changed,
+  // their spot not found in it (spots.js).
+  const page = { ready: false, off: false, missing: new Set(), hidden: new Set(), unsure: new Set(), picking: false };
 
   // The frame gets a draft's place in the list ("d0", "d1"…) as its key,
   // never its id: the page's own scripts can read what the frame gets.
@@ -68,14 +70,33 @@ const commentsPins = ({
       pin.type = "button";
       pin.dataset.key = p.key;
       // Percentages of the layer, which is the size of the image.
-      pin.style.left = `${p.anchor.x * 100}%`;
-      pin.style.top = `${p.anchor.y * 100}%`;
+      const at = pointOf(p);
+      pin.style.left = `${at.x * 100}%`;
+      pin.style.top = `${at.y * 100}%`;
       pin.setAttribute("aria-label", nameOf(p.label, p.history));
       return pin;
     });
     pinLayer.replaceChildren(...drawn);
     pinLayer.hidden = drawn.length === 0;
     fitPins();
+  }
+
+  // A pin made before the image was replaced goes to where its spot is in
+  // the new one (spots.js), once found; until then and without it, to its
+  // old point. Another version shown in place looks again.
+  const moved = spots.follower(() => drawPins());
+  function pointOf(p) {
+    const a = p.anchor;
+    const follows = Boolean(p.replaced && a.spot && a.pic);
+    if (!follows) moved.drop(p.key);
+    const at = follows ? moved.place(p.key, image, a, `${image.src} ${a.x} ${a.y} ${a.pic}`) : a;
+    // The sheet is told after the pins are drawn, not while.
+    const unsure = moved.unsure(p.key);
+    if (unsure !== page.unsure.has(p.key)) {
+      page.unsure[unsure ? "add" : "delete"](p.key);
+      queueMicrotask(() => onChange(true));
+    }
+    return at;
   }
 
   // The layer covers exactly the displayed image. A pin too close to the
@@ -157,11 +178,16 @@ const commentsPins = ({
       const box = image.getBoundingClientRect();
       if (!box.width || !box.height) return;
       const fraction = (v) => Math.round(Math.min(1, Math.max(0, v)) * 10000) / 10000;
-      onSpot({
+      const anchor = {
         type: "point",
         x: fraction((e.clientX - box.left) / box.width),
         y: fraction((e.clientY - box.top) / box.height),
-      });
+      };
+      // What is under the point too (spots.js); the draft opens at once and
+      // gets it when it is ready.
+      onSpot(anchor);
+      // A spot only with the rest of it.
+      spots.take(image, anchor.x, anchor.y).then((more) => { if (more.spot) Object.assign(anchor, more); });
     });
     // While not picking, a plain tap on the image or the space around it,
     // away from the pins, is a tap on an empty spot (the sheet checks
@@ -262,7 +288,16 @@ const commentsPins = ({
     && Number.isInteger(a.width) && a.width > 0 && a.width <= 100000
     && (a.screen === undefined || (typeof a.screen === "string" && [...a.screen].length <= 80))
     && (a.hash === undefined || (typeof a.hash === "string" && [...a.hash].length <= 200
-      && /^#[\x21-\x7e]*$/.test(a.hash)));
+      && /^#[\x21-\x7e]*$/.test(a.hash)))
+    && (a.spot === undefined || isSpot(a.spot)) && (a.pic === undefined || isPic(a.pic))
+    && (a.box === undefined || isBox(a.box));
+  // spots.js: a small picture of the spot, where it is in the picture and a
+  // print of the picture. As comments.py checks them.
+  const isSpot = (v) => typeof v === "string" && v.length <= 6000
+    && /^data:image\/(webp|jpeg|png);base64,[A-Za-z0-9+/]+=*$/.test(v);
+  const isPic = (v) => typeof v === "string" && /^\d{1,5}x\d{1,5}:[0-9a-f]{16}$/.test(v);
+  const isBox = (v) => Array.isArray(v) && v.length === 3 && v.every((n) => Number.isInteger(n) && n >= 0 && n <= 99999)
+    && v[2] > 0;
   const isKey = (k) => typeof k === "string" && /^[A-Za-z0-9_-]{1,24}$/.test(k);
 
   function onFrameMessage(e) {
@@ -280,8 +315,9 @@ const commentsPins = ({
     } else if (!page.ready) {
       // Nothing else counts before the script has said it is there.
     } else if (m.type === "anchor" && page.picking && isAnchor(m.anchor)) {
-      const { selector, text, x, y, width, screen, hash } = m.anchor;
+      const { selector, text, x, y, width, screen, hash, spot, box, pic } = m.anchor;
       const anchor = { type: "element", selector, text, x, y, width };
+      if (spot && box && pic) Object.assign(anchor, { spot, box, pic });
       // Single-line, as the server wants: names come from the page.
       const one = (s) => s.replace(/[\t\n\r]+/g, " ").trim();
       if (screen && one(screen)) anchor.screen = one(screen);
@@ -292,10 +328,13 @@ const commentsPins = ({
       const missing = new Set(m.missing.map(fromFrame));
       const hidden = new Set((Array.isArray(m.hidden) && m.hidden.length <= 500 ? m.hidden : [])
         .filter(isKey).map(fromFrame));
-      const same = missing.size === page.missing.size && [...missing].every((k) => page.missing.has(k))
-        && hidden.size === page.hidden.size && [...hidden].every((k) => page.hidden.has(k));
+      const unsure = new Set((Array.isArray(m.unsure) && m.unsure.length <= 500 ? m.unsure : [])
+        .filter(isKey).map(fromFrame));
+      const alike = (a, b) => a.size === b.size && [...a].every((k) => b.has(k));
+      const same = alike(missing, page.missing) && alike(hidden, page.hidden) && alike(unsure, page.unsure);
       page.missing = missing;
       page.hidden = hidden;
+      page.unsure = unsure;
       if (!same) onChange(true);
     } else if (m.type === "pin" && isKey(m.key)) {
       onPin(fromFrame(m.key));
@@ -387,6 +426,7 @@ const commentsPins = ({
       page.picking = false;
       page.missing = new Set();
       page.hidden = new Set();
+      page.unsure = new Set();
       onChange(false);
       tell({ type: "hello" });
       waitForScript(2000);
