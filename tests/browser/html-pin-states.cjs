@@ -24,6 +24,7 @@ border:1px solid #999;list-style:none;margin:0;padding:4px}.menu li{padding:6px 
 <section><div class="card">Second tab: dates</div></section></div>
 <ul class="menu" id="m2" style="left:400px" hidden><li>Rename</li><li>Copy</li></ul>
 <p><button>Delete project</button></p>
+<p><button id="tick">Count</button></p><div class="value" id="count">1 234</div>
 <script>
 const screens = {home: '<h1>Home</h1><div class="card">Project A</div><div class="card">Project B</div>',
   settings: '<h1>Settings</h1><div class="card">Theme</div><div class="card">Language</div>'};
@@ -39,6 +40,7 @@ document.querySelector('.more').onclick = () => {
   menu.innerHTML = '<li>Export</li><li>Delete</li>';
   document.querySelector('header').append(menu);
 };
+document.getElementById('tick').onclick = () => { document.getElementById('count').textContent = '1 250'; };
 document.querySelector('.more2').onclick = () => { const m = document.getElementById('m2'); m.hidden = !m.hidden; };
 for (const b of document.querySelectorAll('.t')) {
   b.onclick = () => document.querySelectorAll('.tabs section').forEach((s, i) => s.classList.toggle('active', i == b.dataset.t));
@@ -167,6 +169,12 @@ const openShadow = '<script>Element.prototype.attachShadow = ((o) => function (x
     await tap('button.t', 'Tab 2');
     assert.deepEqual(await where(anchors), all);
 
+    // A value the page's script changes keeps its pin.
+    const value = { value: await place('#count') };
+    assert.deepEqual(await where(value), { value: '1 234' });
+    await tap('#tick');
+    assert.deepEqual(await where(value), { value: '1 250' });
+
     // Replaced since: the card renamed as the comment asked keeps the pin by
     // its selector, then goes by what it says now. Another screen in its place
     // does not take it.
@@ -177,6 +185,10 @@ const openShadow = '<script>Element.prototype.attachShadow = ((o) => function (x
     assert.deepEqual(await where(renamed, true), { card: 'hidden' });
     await tap('button', 'Home');
     assert.deepEqual(await where(renamed, true), { card: 'Project B' });
+    // A draft's key is its place in the list: another draft that gets the
+    // same key goes to its own element, not where the first one settled.
+    assert.deepEqual(await where({ d0: renamed.card }, true), { d0: 'Project B' });
+    assert.deepEqual(await where({ d0: { ...anchors.del, text: 'Export' } }, true), { d0: 'missing' });
 
     // Renumbered steps: a screenshot by its label under its new number; a
     // step gone is not drawn on the one in its place.

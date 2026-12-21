@@ -46,8 +46,11 @@
   let texts = new Map();
   // On an HTML page replaced since the comment, the text of the element its
   // pin went to, by key: the page's later states (another screen, a menu)
-  // look for that text, as on a page not replaced. Kept while the page is.
+  // look for that text, as on a page not replaced. Kept while the page is,
+  // with what the anchor was: a draft's key is its place in the list, and
+  // another draft gets it once one is sent or deleted.
   const settled = new Map();
+  const anchorOf = (a) => `${a.selector}\n${a.text}\n${a.x} ${a.y}`;
   const forget = () => { found = new Map(); texts = new Map(); };
   // The pin buttons drawn, by key, kept across
   // layouts so a pin under the pointer stays the same node.
@@ -241,7 +244,8 @@
     return i;
   }
   // Whether an element's text today could be an edit of `want`: the same start
-  // or at least half of the shorter one's words.
+  // or at least half of the shorter one's words. (A text that differs only in
+  // its numbers is `sameShape`.)
   const words = (s) => new Set(s.match(/[\p{L}\p{N}]{3,}/gu) || []);
   function alike(text, want) {
     const a = bareId(text);
@@ -268,6 +272,11 @@
   // another picture, also when it reads alike.
   const PICTURE = "img,svg,canvas,video,picture,iframe,object";
   const same = (x, want) => textOf(x) === want || clean(x.textContent, 200) === want;
+  // A value the page's script keeps changing ("1 234" to "1 250", a clock, a
+  // date in numbers): the same text but its numbers, without words ("Order
+  // #123" is another order than "Order #456").
+  const shape = (t) => t.replace(/\d+(?:[.,:/\s-]\d+)*/g, "0");
+  const sameShape = (text, want) => /\d/.test(want) && !/\p{L}{2,}/u.test(want) && shape(text) === shape(want);
   // "Step 8: Rooms", "Экран 2б: Двери", "3. Plan": a numbered title, its
   // number dropped. Steps get renumbered.
   const NUMBERED = /^\p{L}{0,12}\s*\d+\p{L}?\s*[.:)]\s*/u;
@@ -362,7 +371,7 @@
       if (el) {
         if (same(el, want) || (replaced && !el.matches(PICTURE))) return el;
         return byText(tagOf(anchor.selector) || el.localName, want, el)
-          || (!el.matches(PICTURE) && alike(textOf(el), want) ? el : null);
+          || (!el.matches(PICTURE) && (alike(textOf(el), want) || sameShape(textOf(el), want)) ? el : null);
       }
       el = byText(tagOf(anchor.selector), want, null);
       if (el || !replaced) return el;
@@ -379,10 +388,11 @@
   // takes the property's place): that pin is not found, the others are drawn.
   function find(pin) {
     try {
-      const text = settled.get(pin.key);
-      if (text) return lookup({ ...pin.anchor, text }, false);
+      const was = settled.get(pin.key);
+      if (was && was.of === anchorOf(pin.anchor)) return lookup({ ...pin.anchor, text: was.text }, false);
       const el = lookup(pin.anchor, pin.replaced);
-      if (html && pin.replaced && el && textOf(el)) settled.set(pin.key, textOf(el));
+      if (html && pin.replaced && el && textOf(el)) settled.set(pin.key, { of: anchorOf(pin.anchor), text: textOf(el) });
+      else settled.delete(pin.key);
       return el;
     } catch { return null; }
   }
@@ -390,23 +400,22 @@
 
   // A pin on a picture that the file's replacement changed (a new
   // screenshot) goes to where its spot is now (spots.js), once found; until
-  // then and without it, to its old point. By key: the picture, its source and
-  // the point found.
+  // then and without it, to its old point. By key: the picture, its source,
+  // what the anchor was (see `settled`) and the point found.
   const moved = new Map();
   const srcOf = (el) => (el instanceof HTMLImageElement ? el.currentSrc || el.src : "");
   function pointOf(pin, el) {
     const { anchor, key } = pin;
-    if (!pin.replaced || !anchor.spot || !anchor.pic || !el.matches("img,svg")) return anchor;
+    if (!pin.replaced || !anchor.spot || !anchor.pic || !el.matches("img,svg")) { moved.delete(key); return anchor; }
     const was = moved.get(key);
-    if (was && was.el === el && was.src === srcOf(el)) return was.at || anchor;
-    const entry = { el, src: srcOf(el), at: null, unsure: false };
+    const of = `${srcOf(el)}\n${anchorOf(anchor)}\n${anchor.pic}`;
+    if (was && was.el === el && was.of === of) return was.at || anchor;
+    const entry = { el, of, at: null, unsure: false };
     moved.set(key, entry);
-    spots.samePicture(el, anchor.pic).then(async (same) => {
-      if (same !== false) return;
-      const at = await spots.find(el, anchor);
-      if (moved.get(key) !== entry) return;
+    spots.follow(el, anchor).then((at) => {
+      if (moved.get(key) !== entry || !at) return;
       // Not found in the changed picture: the viewer says so.
-      if (at) entry.at = at; else entry.unsure = true;
+      if (at === "unsure") entry.unsure = true; else entry.at = at;
       schedule(true);
     });
     return anchor;
@@ -478,7 +487,7 @@
     const missing = [];
     // Of the missing, those whose element is there but not shown.
     const hidden = [];
-    const spots = new Map();
+    const historyBoxes = new Map();
     let fresh = null;
     for (const p of pins) {
       const at = located(p);
@@ -489,7 +498,7 @@
         // An HTML page not replaced since has it in another of its states (a
         // screen drawn by its script, a menu made when it opens).
         const elsewhere = (isHash(p.anchor.hash) && hashNow() !== p.anchor.hash)
-          || (html && Boolean(p.anchor.text) && (!p.replaced || settled.has(p.key)));
+          || (html && Boolean(p.anchor.text) && (!p.replaced || settled.get(p.key)?.of === anchorOf(p.anchor)));
         if ((el && el.isConnected) || elsewhere) hidden.push(p.key);
         continue;
       }
@@ -497,13 +506,13 @@
       shown.add(p.key);
       // Keep the supplementary label off a local marked element. A whole
       // page or section isn't a control we can fit a note around.
-      if (p.history && at.r.height < innerHeight / 2) spots.set(p.key, at.r);
+      if (p.history && at.r.height < innerHeight / 2) historyBoxes.set(p.key, at.r);
       if (p.key === "new") fresh = at.el;
     }
     for (const [key, b] of drawn) {
       if (!shown.has(key)) { b.remove(); drawn.delete(key); }
     }
-    pinMarks.fitHistory(drawn.values(), { left: 0, top: 0, right: innerWidth, bottom: innerHeight }, spots);
+    pinMarks.fitHistory(drawn.values(), { left: 0, top: 0, right: innerWidth, bottom: innerHeight }, historyBoxes);
     outline(draftBox, fresh);
     outline(hoverBox, picking && hovered);
     // Drawn at their old point on a picture that changed, their spot not found.
@@ -667,8 +676,8 @@
     // On a picture, what is under the point too (spots.js).
     const taken = el.matches("img,svg") && !keyboard ? spots.take(el, anchor.x, anchor.y) : Promise.resolve({});
     taken.then((more) => {
-      if (more.pic) anchor.pic = more.pic;
-      if (more.spot) anchor.spot = more.spot;
+      // A spot only with the rest of it.
+      if (more.spot) Object.assign(anchor, { spot: more.spot, box: more.box, pic: more.pic });
       tell({ type: "anchor", anchor });
     });
     schedule();

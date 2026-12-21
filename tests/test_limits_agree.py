@@ -76,3 +76,21 @@ def test_frame_keys_agree():
 def test_links_between_files_take_ids_as_the_server_makes_them():
     js = (PACKAGE / "static" / "links.js").read_text()
     assert one(r"const PAGE = /\^\\/\(a\|p\)\\/(.+?)\$/;", js)[0] == store.ID_RE
+
+
+def test_spot_checks_agree():
+    spots_js = (PACKAGE / "static" / "spots.js").read_text()
+    assert number(r"const MAX = (\d+);", spots_js) == comments.MAX_SPOT
+
+    # The same pattern but its groups and JS's escaped slashes.
+    def bare(pattern: str) -> str:
+        return re.sub(r"\(\?P<\w+>|\(\?:|[()]", "", pattern).replace("\\/", "/")
+
+    is_spot = r'const isSpot = \(v\) => typeof v === "string" && v\.length <= (\d+)\s+&& /\^(.+?)\$/\.test'
+    spot = one(is_spot, VIEWER_PINS_JS)
+    assert int(spot[0]) == comments.MAX_SPOT
+    assert bare(spot[1]) == bare(comments._SPOT_RE.pattern)
+    assert bare(one(r"const SPOT = /\^(.+?)\$/;", spots_js)[0]) == bare(comments._SPOT_RE.pattern)
+    pic = one(r'const isPic = \(v\) => typeof v === "string" && /\^(.+?)\$/\.test', VIEWER_PINS_JS)[0]
+    assert pic == comments._PIC_RE.pattern
+    assert number(r"const isBox = .+?n <= (\d+)\)", VIEWER_PINS_JS) == comments.MAX_BOX

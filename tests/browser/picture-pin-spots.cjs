@@ -78,16 +78,16 @@ const doc = (src) => `<!doctype html><html><head><meta charset="utf-8"><title>Sc
     const socketAt = (shift) => ({ x: 420 / 2, y: (600 + shift) / 2 });
     // Where the pin's point is in the picture's own pixels, after the pin
     // has had time to look for its spot.
-    const pinAt = async (anchor) => {
-      await send({ type: 'pins', pins: [{ key: 'c1', label: '1', anchor, replaced: true }] });
+    const pinAt = async (anchor, key = 'c1') => {
+      await send({ type: 'pins', pins: [{ key, label: '1', anchor, replaced: true }] });
       await page.waitForTimeout(1500);
-      return frame().evaluate(() => {
+      return frame().evaluate((key) => {
         const host = [...document.documentElement.children].find((x) => x.shadowRoot);
-        const pin = host.shadowRoot.querySelector('[data-key="c1"]');
+        const pin = host.shadowRoot.querySelector(`[data-key="${key}"]`);
         const r = document.querySelector('img').getBoundingClientRect();
         const k = document.querySelector('img').naturalWidth / r.width;
         return { x: (parseFloat(pin.style.left) - r.left) * k, y: (parseFloat(pin.style.top) - r.top) * k };
-      });
+      }, key);
     };
 
     await load(shots.before);
@@ -100,6 +100,9 @@ const doc = (src) => `<!doctype html><html><head><meta charset="utf-8"><title>Sc
     assert.match(anchor.pic, /^600x1200:[0-9a-f]{16}$/);
     assert.match(anchor.spot, /^data:image\/(webp|jpeg);base64,/);
     assert.ok(anchor.spot.length <= 6000, `spot of ${anchor.spot.length} characters`);
+    // Where its square is: 150 pixels (a quarter of 600) around the socket.
+    const [left, top, side] = anchor.box;
+    assert.ok(side === 150 && Math.abs(left - 345) <= 2 && Math.abs(top - 525) <= 2, `box ${anchor.box}`);
 
     // The same picture: the pin stays at its point.
     let now = await pinAt(anchor);
@@ -109,6 +112,14 @@ const doc = (src) => `<!doctype html><html><head><meta charset="utf-8"><title>Sc
     now = await pinAt(anchor);
     assert.ok(Math.hypot(now.x - 420, now.y - 750) < 12, `moved picture: ${JSON.stringify(now)}`);
     assert.deepEqual(await page.evaluate(() => window.placed.unsure), []);
+    // A draft's key is its place in the list: once the first is sent, the
+    // next one is "d0". It goes to its own point, not where the first went.
+    now = await pinAt(anchor, 'd0');
+    assert.ok(Math.hypot(now.x - 420, now.y - 750) < 12, `draft moved: ${JSON.stringify(now)}`);
+    const { spot, box, pic, ...plain } = anchor;
+    const hall = { ...plain, x: 0.1, y: 0.05 };
+    now = await pinAt(hall, 'd0');
+    assert.ok(Math.hypot(now.x - 60, now.y - 65) < 4, `another draft as d0: ${JSON.stringify(now)}`);
     // The socket gone: the pin stays at its point, the same fractions of the
     // taller picture, not on something else that looks a little alike.
     await load(shots.gone);
@@ -132,8 +143,16 @@ const doc = (src) => `<!doctype html><html><head><meta charset="utf-8"><title>Sc
     await page.waitForFunction(() => window.messages.some((m) => m.type === 'anchor'));
     const drawing = await page.evaluate(() => window.messages.find((m) => m.type === 'anchor').anchor);
     assert.equal(drawing.text, 'Kitchen plan');
-    assert.match(drawing.pic, /^400x300:[0-9a-f]{16}$/);
+    // Drawn 800 pixels wide whatever its size on the screen.
+    assert.match(drawing.pic, /^800x600:[0-9a-f]{16}$/);
     assert.match(drawing.spot, /^data:image\/(webp|jpeg);base64,/);
+    // Shown at another size (another window, a zoom), it is the same drawing:
+    // the pin is not unsure.
+    await frame().evaluate(() => { document.querySelector('svg').setAttribute('width', 600); document.querySelector('svg').setAttribute('height', 450); });
+    await page.evaluate(() => { window.placed = { unsure: [] }; });
+    await send({ type: 'pins', pins: [{ key: 'c2', label: '2', anchor: drawing, replaced: true }] });
+    await page.waitForTimeout(1500);
+    assert.deepEqual(await page.evaluate(() => window.placed.unsure), []);
 
     assert.deepEqual(errors, []);
     console.log('picture-pin-spots: ok');

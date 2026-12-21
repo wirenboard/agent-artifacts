@@ -62,6 +62,8 @@ MAX_SCREEN, MAX_HASH = 80, 200
 MAX_SPOT = 6000
 _SPOT_RE = re.compile(r"data:image/(?P<kind>webp|jpeg|png);base64,(?P<data>[A-Za-z0-9+/]+=*)")
 _PIC_RE = re.compile(r"\d{1,5}x\d{1,5}:[0-9a-f]{16}")
+# Where the spot is in the picture: left, top and side in its pixels.
+MAX_BOX = 99999
 MAX_WIDTH = 100_000  # pixels; any real window is far below
 # Refused in every field: control characters other than tab and line breaks;
 # bidi controls and Unicode line separators, which can disguise a text; lone
@@ -708,7 +710,7 @@ def _anchor(v: object, pin: str | None) -> str | None:
         "point": {"type", "x", "y"},
         "element": {"type", "selector", "text", "x", "y", "width"},
     }
-    optional = {"point": {"spot", "pic"}, "element": {"screen", "hash", "spot", "pic"}}
+    optional = {"point": {"spot", "box", "pic"}, "element": {"screen", "hash", "spot", "box", "pic"}}
     if not isinstance(v, dict) or v.get("type") != pin or not fields[pin] <= set(v) <= fields[pin] | optional[pin]:
         raise ApiError(400, "bad_request", f"anchor must be null or {sorted(fields[pin])} of type {pin!r}")
     anchor: dict = {
@@ -743,6 +745,22 @@ def _anchor(v: object, pin: str | None) -> str | None:
         if not isinstance(v["pic"], str) or not _PIC_RE.fullmatch(v["pic"]):
             raise ApiError(400, "bad_request", "anchor.pic must be WxH:16 hex digits")
         anchor["pic"] = v["pic"]
+    if "box" in v:
+        box = v["box"]
+        if (
+            not isinstance(box, list)
+            or len(box) != 3
+            or not all(isinstance(n, int) and not isinstance(n, bool) and 0 <= n <= MAX_BOX for n in box)
+            or box[2] == 0
+        ):
+            raise ApiError(400, "bad_request", f"anchor.box must be [left, top, side], whole numbers up to {MAX_BOX}")
+        # Where the spot is in the picture: with them, and inside it.
+        if "spot" not in anchor or "pic" not in anchor:
+            raise ApiError(400, "bad_request", "anchor.box comes with anchor.spot and anchor.pic")
+        w, h = (int(n) for n in anchor["pic"].split(":")[0].split("x"))
+        if box[0] + box[2] > w or box[1] + box[2] > h:
+            raise ApiError(400, "bad_request", "anchor.box must be inside the picture of anchor.pic")
+        anchor["box"] = box
     return json.dumps(anchor)
 
 

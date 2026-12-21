@@ -10,7 +10,8 @@ const spots = (() => {
   // The spot is a square of the picture around the point, a quarter of its
   // shorter side (48 to 400 of its pixels), at most 160 pixels in the anchor.
   // The server takes at most 6000 characters of it: a comment's whole body
-  // is 16 KB.
+  // is 16 KB. The anchor keeps where the square was (`box`: left, top, side
+  // in the picture's pixels), so its size here may change.
   const MAX = 6000;
   const sideOf = (w, h) => Math.round(Math.min(400, Math.max(48, Math.min(w, h) / 4)));
   // Where the square is in the picture: around the point, inside the picture.
@@ -19,6 +20,14 @@ const spots = (() => {
     const left = Math.round(Math.min(w - side, Math.max(0, x * w - side / 2)));
     const top = Math.round(Math.min(h - side, Math.max(0, y * h - side / 2)));
     return { side, left, top };
+  }
+  // The anchor's square: its `box`, else (spots of 0.15.0) as worked out then.
+  function squareOf(anchor, was) {
+    const b = anchor.box;
+    if (Array.isArray(b) && b.length === 3 && b.every(Number.isInteger) && b[2] > 0) {
+      return { left: b[0], top: b[1], side: b[2] };
+    }
+    return square(was.w, was.h, anchor.x, anchor.y);
   }
 
   const canvas = (w, h) => {
@@ -37,27 +46,49 @@ const spots = (() => {
       return out;
     } catch { return null; }
   }
-  // An image, a canvas or an <svg> as something to draw, with its size in its
-  // own pixels; null when it has none yet.
-  async function source(el) {
+  // An image or an <svg> as something to draw, with its size in its own
+  // pixels; null when it has none yet. An <svg> is drawn 800 pixels on its
+  // longer side, its shape as shown: the window's width and the zoom do not
+  // make it another picture.
+  const SVG_SIDE = 800;
+  // `size`: another size to draw an <svg> at (the print of 0.15.0 was at its
+  // size on the screen).
+  async function source(el, size) {
     if (el instanceof HTMLImageElement) {
       if (!el.complete) await new Promise((done) => { el.addEventListener("load", done, { once: true }); el.addEventListener("error", done, { once: true }); });
       return el.naturalWidth ? { img: el, w: el.naturalWidth, h: el.naturalHeight } : null;
     }
-    if (el instanceof HTMLCanvasElement) return el.width ? { img: el, w: el.width, h: el.height } : null;
     if (el instanceof SVGSVGElement) {
       const r = el.getBoundingClientRect();
       if (!r.width || !r.height) return null;
+      const k = SVG_SIDE / Math.max(r.width, r.height);
+      const w = size ? size.w : Math.max(1, Math.round((r.width * k) / 4) * 4);
+      const h = size ? size.h : Math.max(1, Math.round((r.height * k) / 4) * 4);
       const copy = el.cloneNode(true);
-      copy.setAttribute("width", r.width);
-      copy.setAttribute("height", r.height);
+      copy.setAttribute("width", w);
+      copy.setAttribute("height", h);
       if (!copy.getAttribute("xmlns")) copy.setAttribute("xmlns", "http://www.w3.org/2000/svg");
+      // Its drawing scaled as a whole. Without a viewBox the page draws it a
+      // unit to a pixel in its box: that box, before any zoom of the page.
+      if (!copy.getAttribute("viewBox")) {
+        copy.setAttribute("viewBox", `0 0 ${el.clientWidth || r.width} ${el.clientHeight || r.height}`);
+        copy.setAttribute("preserveAspectRatio", "none");
+      }
       const img = new Image();
       img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(new XMLSerializer().serializeToString(copy))}`;
       try { await img.decode(); } catch { return null; }
-      return { img, w: Math.round(r.width), h: Math.round(r.height) };
+      return { img, w, h };
     }
     return null;
+  }
+  // The spot as a picture, from its bytes: the viewer's policy takes no data:
+  // images. Rejects one that is not a spot.
+  const SPOT = /^data:(image\/(?:webp|jpeg|png));base64,([A-Za-z0-9+/]+=*)$/;
+  function bitmapOf(spot) {
+    const m = SPOT.exec(typeof spot === "string" ? spot : "");
+    if (!m) return Promise.reject(new Error("not a spot"));
+    const bytes = Uint8Array.from(atob(m[2]), (ch) => ch.charCodeAt(0));
+    return createImageBitmap(new Blob([bytes], { type: m[1] }));
   }
 
   // "W×H:hash" of the picture: its size and its pixels at 32×32 in 16 greys,
@@ -81,7 +112,7 @@ const spots = (() => {
     return m ? { w: +m[1], h: +m[2] } : null;
   };
 
-  // The anchor's `spot` and `pic` for a point (fractions) of `el`; {} when the
+  // The anchor's `spot`, `box` and `pic` for a point (fractions) of `el`; {} when the
   // picture cannot be read.
   async function take(el, x, y) {
     try {
@@ -100,7 +131,7 @@ const spots = (() => {
         for (const q of [0.7, 0.5, 0.35]) {
           let url = c.toDataURL("image/webp", q);
           if (!url.startsWith("data:image/webp")) url = c.toDataURL("image/jpeg", q);
-          if (url.length <= MAX) return { spot: url, pic };
+          if (url.length <= MAX) return { spot: url, box: [left, top, side], pic };
         }
       }
       return { pic };
@@ -112,7 +143,15 @@ const spots = (() => {
   async function samePicture(el, pic) {
     const s = await source(el);
     const now = s && printOf(s);
-    return now ? now === pic : null;
+    if (!now) return null;
+    if (now === pic) return true;
+    // An <svg> pinned in 0.15.0: its print was at the size it was shown.
+    const was = parse(pic);
+    if (el instanceof SVGSVGElement && was && (was.w !== s.w || was.h !== s.h)) {
+      const then = await source(el, was);
+      if (then && printOf(then) === pic) return true;
+    }
+    return false;
   }
 
   // Where the anchor's spot is in `el` now, as fractions; null when it is not
@@ -123,12 +162,9 @@ const spots = (() => {
     try {
       const was = parse(anchor.pic);
       const s = await source(el);
-      if (!was || !s || typeof anchor.spot !== "string") return null;
-      // From its bytes: the viewer's policy takes no data: images.
-      const [head, data] = anchor.spot.split(",");
-      const bytes = Uint8Array.from(atob(data), (ch) => ch.charCodeAt(0));
-      const shot = await createImageBitmap(new Blob([bytes], { type: head.slice(5, head.indexOf(";")) }));
-      const old = square(was.w, was.h, anchor.x, anchor.y);
+      if (!was || !s) return null;
+      const shot = await bitmapOf(anchor.spot);
+      const old = squareOf(anchor, was);
       const T = 24;
       const t = canvas(T, T);
       t.getContext("2d").drawImage(shot, 0, 0, T, T);
@@ -193,25 +229,29 @@ const spots = (() => {
     } catch { return null; }
   }
 
+  // Where a pin made on another picture goes in `el` now: {x, y} where its
+  // spot is found, "unsure" when the picture changed and the spot is not
+  // found, null when it is the same picture or that cannot be told.
+  async function follow(el, anchor) {
+    if ((await samePicture(el, anchor.pic)) !== false) return null;
+    return (await find(el, anchor)) || "unsure";
+  }
+
   // Where the anchor's point is in its spot, as fractions of the square.
   function pointIn(anchor) {
     const was = parse(anchor.pic);
     if (!was) return { x: 0.5, y: 0.5 };
-    const { side, left, top } = square(was.w, was.h, anchor.x, anchor.y);
+    const { side, left, top } = squareOf(anchor, was);
     return { x: (anchor.x * was.w - left) / side, y: (anchor.y * was.h - top) / side };
   }
   // The spot drawn on a canvas `size` pixels wide (in CSS pixels; sharp on
-  // a dense screen), with a ring at the point, for the comment's card. From
-  // its bytes: the viewer's policy takes no data: images.
+  // a dense screen), with a ring at the point, for the comment's card.
   function draw(anchor, size) {
     const scale = Math.min(3, window.devicePixelRatio || 1);
     const c = canvas(size * scale, size * scale);
     c.style.width = `${size}px`;
     c.style.height = `${size}px`;
-    const m = /^data:(image\/(?:webp|jpeg|png));base64,([A-Za-z0-9+/]+=*)$/.exec(anchor.spot || "");
-    if (!m) return c;
-    const bytes = Uint8Array.from(atob(m[2]), (ch) => ch.charCodeAt(0));
-    createImageBitmap(new Blob([bytes], { type: m[1] })).then((shot) => {
+    bitmapOf(anchor.spot).then((shot) => {
       const g = c.getContext("2d");
       g.drawImage(shot, 0, 0, c.width, c.height);
       const at = pointIn(anchor);
@@ -228,5 +268,5 @@ const spots = (() => {
     return c;
   }
 
-  return { take, samePicture, find, draw };
+  return { take, follow, draw, square, squareOf, pointIn };
 })();

@@ -83,19 +83,29 @@ const commentsPins = ({
 
   // A pin made before the image was replaced goes to where its spot is in
   // the new one (spots.js), once found; until then and without it, to its
-  // old point. By key: the point found, or null.
+  // old point. By key: the image's source it was looked for in and the
+  // point found. Another version shown in place looks again.
   const moved = new Map();
+  const srcNow = () => image.src;
   function pointOf(p) {
     const a = p.anchor;
-    if (!p.replaced || !a.spot || !a.pic || typeof spots === "undefined") return a;
-    if (moved.has(p.key)) return moved.get(p.key) || a;
-    moved.set(p.key, null);
-    spots.samePicture(image, a.pic).then(async (same) => {
-      if (same !== false) return;
-      const found = await spots.find(image, a);
-      if (found) { moved.set(p.key, found); drawPins(); return; }
-      page.unsure.add(p.key);
-      onChange(true);
+    // The sheet is told after the pins are drawn, not while.
+    const changed = () => queueMicrotask(() => onChange(true));
+    if (!p.replaced || !a.spot || !a.pic || typeof spots === "undefined") {
+      if (page.unsure.delete(p.key)) changed();
+      return a;
+    }
+    const was = moved.get(p.key);
+    const of = `${srcNow()} ${a.x} ${a.y} ${a.pic}`;
+    if (was && was.of === of) return was.at || a;
+    const entry = { of, at: null };
+    moved.set(p.key, entry);
+    if (page.unsure.delete(p.key)) changed();
+    spots.follow(image, a).then((at) => {
+      if (moved.get(p.key) !== entry || !at) return;
+      if (at === "unsure") { page.unsure.add(p.key); onChange(true); return; }
+      entry.at = at;
+      drawPins();
     });
     return a;
   }
@@ -188,7 +198,8 @@ const commentsPins = ({
       // gets it when it is ready.
       onSpot(anchor);
       if (typeof spots !== "undefined") {
-        spots.take(image, anchor.x, anchor.y).then((more) => Object.assign(anchor, more));
+        // A spot only with the rest of it.
+        spots.take(image, anchor.x, anchor.y).then((more) => { if (more.spot) Object.assign(anchor, more); });
       }
     });
     // While not picking, a plain tap on the image or the space around it,
@@ -291,11 +302,15 @@ const commentsPins = ({
     && (a.screen === undefined || (typeof a.screen === "string" && [...a.screen].length <= 80))
     && (a.hash === undefined || (typeof a.hash === "string" && [...a.hash].length <= 200
       && /^#[\x21-\x7e]*$/.test(a.hash)))
-    && (a.spot === undefined || isSpot(a.spot)) && (a.pic === undefined || isPic(a.pic));
-  // spots.js: a small picture of the spot and a print of the picture.
+    && (a.spot === undefined || isSpot(a.spot)) && (a.pic === undefined || isPic(a.pic))
+    && (a.box === undefined || isBox(a.box));
+  // spots.js: a small picture of the spot, where it is in the picture and a
+  // print of the picture. As comments.py checks them.
   const isSpot = (v) => typeof v === "string" && v.length <= 6000
     && /^data:image\/(webp|jpeg|png);base64,[A-Za-z0-9+/]+=*$/.test(v);
   const isPic = (v) => typeof v === "string" && /^\d{1,5}x\d{1,5}:[0-9a-f]{16}$/.test(v);
+  const isBox = (v) => Array.isArray(v) && v.length === 3 && v.every((n) => Number.isInteger(n) && n >= 0 && n <= 99999)
+    && v[2] > 0;
   const isKey = (k) => typeof k === "string" && /^[A-Za-z0-9_-]{1,24}$/.test(k);
 
   function onFrameMessage(e) {
@@ -313,9 +328,9 @@ const commentsPins = ({
     } else if (!page.ready) {
       // Nothing else counts before the script has said it is there.
     } else if (m.type === "anchor" && page.picking && isAnchor(m.anchor)) {
-      const { selector, text, x, y, width, screen, hash, spot, pic } = m.anchor;
+      const { selector, text, x, y, width, screen, hash, spot, box, pic } = m.anchor;
       const anchor = { type: "element", selector, text, x, y, width };
-      if (spot && pic) Object.assign(anchor, { spot, pic });
+      if (spot && pic) Object.assign(anchor, box ? { spot, box, pic } : { spot, pic });
       // Single-line, as the server wants: names come from the page.
       const one = (s) => s.replace(/[\t\n\r]+/g, " ").trim();
       if (screen && one(screen)) anchor.screen = one(screen);
